@@ -20,6 +20,7 @@ services:
         max-file: "3"
 
   backend:
+    image: ghcr.certdax.com/certdax/certdax/backend:latest
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -51,6 +52,7 @@ services:
         max-file: "3"
 
   frontend:
+    image: ghcr.certdax.com/certdax/certdax/frontend:latest
     build: ./frontend
     restart: unless-stopped
     ports:
