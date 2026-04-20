@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # Frontend URL (used for password reset links)
     FRONTEND_URL: str = ""
 
+    # Update check — checks the GitLab releases API for newer versions
+    UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 

@@ -41,11 +41,17 @@ export default function Layout() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<{ latest: string; release_url: string } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api.get('/auth/me').then(({ data }) => {
       setCurrentUser(data);
+    }).catch(() => {});
+    fetch('/version').then(r => r.json()).then(d => setAppVersion(d.version)).catch(() => {});
+    fetch('/version/check').then(r => r.json()).then(d => {
+      if (d.update_available) setUpdateInfo({ latest: d.latest, release_url: d.release_url });
     }).catch(() => {});
   }, []);
 
@@ -175,6 +181,22 @@ export default function Layout() {
         </nav>
 
         <div className="p-4 border-t border-slate-700">
+          {updateInfo && (
+            <a
+              href={updateInfo.release_url || '#'}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 px-4 py-2 mb-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 transition-colors"
+            >
+              <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+              <span className="text-xs text-amber-400 font-medium">v{updateInfo.latest} available</span>
+            </a>
+          )}
+          {appVersion && (
+            <div className="px-4 py-2 mb-1">
+              <span className="text-xs text-slate-500">v{appVersion}</span>
+            </div>
+          )}
           <button
             onClick={handleLogout}
             className="flex items-center gap-3 px-4 py-3 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors w-full"
