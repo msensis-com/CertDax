@@ -30,10 +30,11 @@ func (s *certdaxSvc) Execute(_ []string, req <-chan svc.ChangeRequest, status ch
 	}()
 
 	// Tell the SCM we are running and which control codes we accept.
-	status <- svc.Status{
+	running := svc.Status{
 		State:   svc.Running,
 		Accepts: svc.AcceptStop | svc.AcceptShutdown,
 	}
+	status <- running
 
 	for c := range req {
 		switch c.Cmd {
@@ -43,6 +44,9 @@ func (s *certdaxSvc) Execute(_ []string, req <-chan svc.ChangeRequest, status ch
 			close(stop)
 			<-done
 			return false, 0
+		case svc.Interrogate:
+			// SCM health-check: echo back current status.
+			status <- running
 		default:
 			log.Printf("[WARN] Unexpected SCM control code: %d", c.Cmd)
 		}
