@@ -1,6 +1,8 @@
 import os
+import time
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -52,3 +54,57 @@ app.include_router(api_router, prefix="/api")
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.get("/version")
+def get_version():
+    return {"version": app.version}
+
+
+_version_cache: dict = {"data": None, "expires": 0.0}
+
+
+def _version_gt(a: str, b: str) -> bool:
+    """Returns True if version a is greater than version b."""
+    def parse(v: str):
+        return tuple(int(x) for x in v.lstrip("v").split(".") if x.isdigit())
+    try:
+        return parse(a) > parse(b)
+    except Exception:
+        return False
+
+
+@app.get("/version/check")
+async def check_version():
+    now = time.time()
+    if _version_cache["data"] and now < _version_cache["expires"]:
+        return _version_cache["data"]
+
+    current = app.version
+    latest = current
+    update_available = False
+    release_url = ""
+
+    if settings.UPDATE_CHECK_URL:
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(settings.UPDATE_CHECK_URL)
+                resp.raise_for_status()
+                data = resp.json()
+                if data:
+                    latest_tag = data[0].get("tag_name", current)
+                    release_url = data[0].get("_links", {}).get("self", "")
+                    latest = latest_tag.lstrip("v")
+                    update_available = _version_gt(latest, current)
+        except Exception:
+            pass
+
+    result = {
+        "current": current,
+        "latest": latest,
+        "update_available": update_available,
+        "release_url": release_url,
+    }
+    _version_cache["data"] = result
+    _version_cache["expires"] = now + 3600  # cache for 1 hour
+    return result
