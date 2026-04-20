@@ -3,7 +3,7 @@ FROM golang:1.24-alpine AS agent-builder
 
 RUN apk upgrade --no-cache
 
-ARG AGENT_VERSION=v1.2.8
+ARG AGENT_VERSION=v1.2.9
 
 WORKDIR /build
 COPY agent/go.mod agent/go.sum ./
