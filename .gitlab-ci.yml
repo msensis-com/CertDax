@@ -20,6 +20,7 @@ variables:
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
   DOCKER_TLS_CERTDIR: ""
   DOCKER_HOST: tcp://docker:2375
+  DOCKER_DRIVER: overlay2
 
 update-version-and-build:
   stage: build
@@ -60,6 +61,8 @@ update-version-and-build:
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --push \
+        --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
+        --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
         --build-arg AGENT_VERSION=${CI_COMMIT_TAG} \
         -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${BACKEND_IMAGE}:latest" \
@@ -70,6 +73,8 @@ update-version-and-build:
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --push \
+        --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
+        --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
         -t "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${FRONTEND_IMAGE}:latest" \
         frontend/
@@ -79,6 +84,8 @@ update-version-and-build:
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --push \
+        --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
+        --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
         -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${OPERATOR_IMAGE}:latest" \
         kubernetes-operator/
