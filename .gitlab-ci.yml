@@ -25,11 +25,16 @@ update-version-and-release:
     - git checkout "$CI_DEFAULT_BRANCH"
     - git pull origin "$CI_DEFAULT_BRANCH"
 
-    # Update ARG AGENT_VERSION in the Dockerfile
+    # Update ARG AGENT_VERSION in the Dockerfile (skip if already up to date)
     - sed -i "s/^ARG AGENT_VERSION=.*/ARG AGENT_VERSION=${CI_COMMIT_TAG}/" backend/Dockerfile
     - git add backend/Dockerfile
-    - git commit -m "Set AGENT_VERSION to ${CI_COMMIT_TAG} [skip ci]"
-    - git push origin "$CI_DEFAULT_BRANCH"
+    - |
+      if git diff --staged --quiet; then
+        echo "Dockerfile already set to ${CI_COMMIT_TAG}, skipping commit"
+      else
+        git commit -m "Set AGENT_VERSION to ${CI_COMMIT_TAG} [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+      fi
 
     # Create a GitLab Release via the REST API
     - |
