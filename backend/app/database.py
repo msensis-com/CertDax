@@ -107,6 +107,8 @@ def _migrate_db():
             ("agent_ip", "VARCHAR(45)"),
             ("pre_deploy_script", "TEXT"),
             ("post_deploy_script", "TEXT"),
+            ("os_type", "VARCHAR(10) DEFAULT 'linux'"),
+            ("recent_logs", "TEXT"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:
@@ -165,6 +167,11 @@ def _migrate_db():
                     conn.execute(text(
                         "ALTER TABLE agent_certificates ALTER COLUMN certificate_id DROP NOT NULL"
                     ))
+        if "pending_removal" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE agent_certificates ADD COLUMN pending_removal BOOLEAN DEFAULT FALSE NOT NULL"
+                ))
 
     if "certificate_deployments" in existing_tables:
         existing_cols = {c["name"] for c in inspector.get_columns("certificate_deployments")}
@@ -234,6 +241,9 @@ def _migrate_db():
         if "timezone" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE app_settings ADD COLUMN timezone VARCHAR(100) DEFAULT 'UTC'"))
+        if "api_base_url" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE app_settings ADD COLUMN api_base_url VARCHAR(500)"))
 
     # --- Auto-renewal & threshold migration ---
     if "certificates" in existing_tables:
@@ -272,6 +282,9 @@ def _migrate_db():
         if "pending_certificates" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN pending_certificates INTEGER DEFAULT 0"))
+        if "available_namespaces_json" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN available_namespaces_json TEXT"))
 
     # --- K8s deployments table ---
     if "k8s_deployments" not in existing_tables:

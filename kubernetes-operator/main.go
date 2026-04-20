@@ -6,6 +6,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -306,6 +307,11 @@ func deleteCertificateCRs(k8sClient client.Client, watchNamespace string, toDele
 	}
 
 	for _, cr := range certList.Items {
+		// Skip dashboard-managed CRs — those are handled by reconcileDesiredCertificates
+		if cr.Labels[dashboardManagedLabel] == "true" {
+			continue
+		}
+
 		// Resolve cert ID the same way as the heartbeat
 		resolvedID := cr.Spec.CertificateID
 		if resolvedID == 0 {
@@ -418,7 +424,7 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 	}
 
 	managed, ready, failed, pending := 0, 0, 0, 0
-	var certs []certdax.ManagedCert
+	certs := []certdax.ManagedCert{}
 	if err := k8sClient.List(ctx, &certList, listOpts...); err == nil {
 		managed = len(certList.Items)
 		for _, c := range certList.Items {
@@ -476,6 +482,31 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 	var memStats runtime.MemStats
 	runtime.ReadMemStats(&memStats)
 
+	// List available namespaces (exclude system and infrastructure namespaces)
+	podNamespace := os.Getenv("POD_NAMESPACE")
+	excludeNs := map[string]bool{
+		"kube-system": true, "kube-public": true, "kube-node-lease": true,
+		"local-path-storage": true,
+	}
+	if podNamespace != "" {
+		excludeNs[podNamespace] = true
+	}
+	var availableNamespaces []string
+	var nsList corev1.NamespaceList
+	if err := k8sClient.List(ctx, &nsList); err == nil {
+		for _, ns := range nsList.Items {
+			name := ns.Name
+			if excludeNs[name] {
+				continue
+			}
+			// Exclude CertDax-related namespaces
+			if strings.HasPrefix(name, "certdax") {
+				continue
+			}
+			availableNamespaces = append(availableNamespaces, name)
+		}
+	}
+
 	return &certdax.HeartbeatPayload{
 		Namespace:           os.Getenv("POD_NAMESPACE"),
 		DeploymentName:      os.Getenv("DEPLOYMENT_NAME"),
@@ -491,6 +522,7 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 		PendingCertificates: pending,
 		FailedCertificates:  failed,
 		Certificates:        certs,
+		AvailableNamespaces: availableNamespaces,
 		LastError:           lastError,
 		RecentLogs:          logBuf.Lines(),
 	}

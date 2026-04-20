@@ -4,6 +4,60 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 
 ![CertDax Dashboard](docs/dashboard.png)
 
+## Table of Contents
+
+- [Features](#features)
+- [Tech Stack](#tech-stack)
+- [Quick Start](#quick-start)
+  - [Docker Compose](#docker-compose)
+  - [Kubernetes / Helm](#kubernetes--helm)
+- [Development Setup](#development-setup)
+- [First Use](#first-use)
+- [Environment Variables](#environment-variables)
+- [Linux Deploy Agent](#linux-deploy-agent)
+  - [Quick Install](#quick-install)
+  - [Manual Installation](#manual-installation)
+  - [Usage Without Config File](#usage-without-config-file)
+  - [Building From Source](#building-from-source)
+- [Windows Deploy Agent](#windows-deploy-agent)
+  - [Prerequisites](#prerequisites)
+  - [Quick Install — PowerShell One-Liner (Recommended)](#quick-install--powershell-one-liner-recommended)
+  - [Manual Installation](#manual-installation-1)
+  - [Managing the Service](#managing-the-service)
+  - [Alternative Install Methods](#alternative-install-methods)
+  - [SmartScreen & Code Signing](#smartscreen--code-signing)
+  - [Certificate Deployment Path](#certificate-deployment-path)
+- [Kubernetes Operator](#kubernetes-operator)
+  - [Installation](#installation)
+  - [Deploy an Existing Certificate](#deploy-an-existing-certificate)
+  - [Request a Self-Signed Certificate via YAML](#request-a-self-signed-certificate-via-yaml)
+  - [Request a CA-Signed Certificate via YAML](#request-a-ca-signed-certificate-via-yaml)
+  - [Request an ACME Certificate via YAML](#request-an-acme-certificate-via-yaml)
+  - [Request a Self-Signed CA Certificate via YAML](#request-a-self-signed-ca-certificate-via-yaml)
+  - [Request Block Fields](#request-block-fields)
+- [DNS Provider Configuration](#dns-provider-configuration)
+  - [Cloudflare](#cloudflare)
+  - [TransIP](#transip)
+  - [Hetzner](#hetzner)
+  - [DigitalOcean](#digitalocean)
+  - [Vultr](#vultr)
+  - [OVH](#ovh)
+  - [AWS Route 53](#aws-route-53)
+  - [Google Cloud DNS](#google-cloud-dns)
+  - [Manual](#manual)
+- [Reverse Proxy](#reverse-proxy)
+  - [Nginx](#nginx)
+  - [Apache2](#apache2)
+  - [HAProxy](#haproxy)
+- [API Endpoints](#api-endpoints)
+  - [Self-Signed Certificate API Examples](#self-signed-certificate-api-examples)
+- [Scaling (Docker Swarm / Kubernetes)](#scaling-docker-swarm--kubernetes)
+  - [Requirements for multi-node](#requirements-for-multi-node)
+  - [Docker Swarm example](#docker-swarm-example)
+  - [Kubernetes](#kubernetes)
+  - [Testing Autoscaling (Podman + Kind)](#testing-autoscaling-podman--kind)
+- [Security](#security)
+
 ## Features
 
 - **Dashboard** — Overview of all certificates with status, expiry timeline, and statistics
@@ -32,7 +86,9 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 | **K8s Operator** | Go, controller-runtime, Helm |
 | **Infrastructure** | Docker, Docker Compose, Nginx |
 
-## Quick Start (Docker Compose)
+## Quick Start
+
+### Docker Compose
 
 ```bash
 # 1. Clone and configure
@@ -50,6 +106,46 @@ nano .env
 docker compose up -d
 
 # 5. Open your browser and create the first admin account
+```
+
+### Kubernetes / Helm
+
+Deploy CertDax to any Kubernetes cluster with a single Helm command. The chart includes the backend, frontend, and a PostgreSQL database. An Ingress resource is created automatically so your existing reverse proxy (Nginx, HAProxy, Apache, Traefik, etc.) can reach CertDax immediately.
+
+```bash
+# 1. Generate secrets
+SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(64))")
+ENCRYPTION_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
+
+# 2. Add the Helm repo
+helm repo add certdax https://charts.certdax.com
+helm repo update
+
+# 3. Install CertDax
+helm install certdax certdax/certdax \
+  --namespace certdax --create-namespace \
+  --set certdax.secretKey="$SECRET_KEY" \
+  --set certdax.encryptionKey="$ENCRYPTION_KEY" \
+  --set postgresql.auth.password="$DB_PASSWORD" \
+  --set ingress.host=certdax.example.com \
+  --set ingress.className=nginx
+
+# 4. Open your browser and create the first admin account
+```
+
+For TLS, add `--set ingress.tls.enabled=true --set ingress.tls.secretName=certdax-tls` (e.g. via cert-manager or the CertDax operator).
+
+Use an external database instead of the built-in PostgreSQL:
+
+```bash
+helm install certdax certdax/certdax \
+  --namespace certdax --create-namespace \
+  --set certdax.secretKey="$SECRET_KEY" \
+  --set certdax.encryptionKey="$ENCRYPTION_KEY" \
+  --set postgresql.enabled=false \
+  --set certdax.externalDatabaseUrl="postgresql://user:pass@db-host:5432/certdax" \
+  --set ingress.host=certdax.example.com
 ```
 
 ## Development Setup
@@ -89,7 +185,7 @@ Open http://localhost:5173 in your browser.
 4. Go to **Providers** and add a DNS provider (e.g. Cloudflare) and/or Certificate Authority
 5. Go to **Certificates** → **New certificate** and request your first ACME certificate
 6. Go to **Self-Signed** to generate internal certificates or create a CA
-7. (Optional) Set up **Agents** and install the deploy agent on your servers
+7. (Optional) Set up **Agents** and install the deploy agent on your servers — see [Linux](#linux-deploy-agent) or [Windows](#windows-deploy-agent)
 8. (Optional) Go to **API** to create API keys for scripting and automation
 
 ## Environment Variables
@@ -110,9 +206,9 @@ Open http://localhost:5173 in your browser.
 | `AGENT_BINARIES_DIR` | No | `agent-dist` | Directory containing agent binaries |
 | `DEBUG` | No | `false` | Enable Swagger/OpenAPI docs at `/docs` and `/redoc` |
 
-## Deploy Agent
+## Linux Deploy Agent
 
-The deploy agent is a statically compiled Go binary that runs on any Linux distribution without dependencies. Available for **amd64**, **arm64**, **arm** and **386** architectures.
+The deploy agent is a statically compiled Go binary that runs on any Linux distribution without dependencies. Available for **amd64**, **arm64**, **arm** and **386** architectures. A [Windows agent](#windows-deploy-agent) is also available (see below).
 
 ### Quick Install
 
@@ -168,6 +264,139 @@ make build
 # Binaries are in dist/
 ls -la dist/
 ```
+
+## Windows Deploy Agent
+
+The Windows agent is the same statically compiled Go binary, packaged for Windows. Available for **x64 (amd64)**, **ARM64**, and **x86 (32-bit)** architectures.
+
+### Prerequisites
+
+- Windows 10 / Windows Server 2016 or later
+- PowerShell 5.1 or later (pre-installed on all supported Windows versions)
+- An elevated (Administrator) PowerShell session
+
+### Quick Install — PowerShell One-Liner (Recommended)
+
+The easiest way is to use the PowerShell one-liner from the CertDax UI:
+
+1. Go to **Agents** in the CertDax dashboard
+2. Click **Add agent** and select **Windows** as the OS type
+3. Select a **Self-Signed CA** to code-sign the agent binary (this suppresses SmartScreen warnings)
+4. Fill in the agent name and hostname, then click **Create**
+5. Click the **Install** button on the newly created agent
+6. Copy the PowerShell one-liner and run it in an **elevated PowerShell** session on the target machine
+
+```powershell
+# Example (actual command comes from the UI with a pre-embedded token):
+iwr -useb "https://certdax.example.com/api/agents/1/install/windows-script?ca_id=1&token=..." | iex
+```
+
+The script will:
+- Automatically detect the CPU architecture (amd64 / ARM64 / x86)
+- Download and verify the signed agent binary
+- Install it to `C:\ProgramData\CertDax\certdax-agent.exe`
+- Create the configuration file at `C:\ProgramData\CertDax\config.yaml`
+- Register and start a **Windows Service** (`CertDaxAgent`) set to start automatically
+
+> **Note:** The NSIS setup wizard (`.exe`) installs the binary to `C:\Program Files\CertDax\` instead.
+
+### Manual Installation
+
+If you prefer to install without running a remote script:
+
+**1. Download the binary**
+
+Download `certdax-agent-windows-amd64.exe` (or `arm64` / `386`) from the CertDax UI:
+
+- Go to **Agents** → your agent → **Install** → *Advanced / scripted install options* → **certdax-agent.exe (signed)**
+
+**2. Place the binary**
+
+```powershell
+# Run as Administrator
+New-Item -ItemType Directory -Force "C:\ProgramData\CertDax"
+Move-Item certdax-agent-windows-amd64.exe "C:\ProgramData\CertDax\certdax-agent.exe"
+```
+
+**3. Create the configuration file**
+
+```powershell
+New-Item -ItemType Directory -Force "C:\ProgramData\CertDax"
+
+@"
+api_url: "https://certdax.example.com"
+agent_token: "your-agent-token-here"
+poll_interval: 30
+"@ | Set-Content "C:\ProgramData\CertDax\config.yaml"
+```
+
+The agent token is shown when you create the agent in the UI. You can also retrieve it from **Agents** → your agent → **Token**.
+
+**4. Install as a Windows Service**
+
+```powershell
+# Create the service
+New-Service -Name "CertDaxAgent" `
+            -DisplayName "CertDax Deploy Agent" `
+            -Description "Deploys certificates from CertDax to this machine" `
+            -BinaryPathName '"C:\ProgramData\CertDax\certdax-agent.exe" --config "C:\ProgramData\CertDax\config.yaml"' `
+            -StartupType Automatic
+
+# Start the service
+Start-Service CertDaxAgent
+
+# Verify it is running
+Get-Service CertDaxAgent
+```
+
+### Managing the Service
+
+```powershell
+# View service status
+Get-Service CertDaxAgent
+
+# Stop / Start / Restart
+Stop-Service CertDaxAgent
+Start-Service CertDaxAgent
+Restart-Service CertDaxAgent
+
+# View recent log output (Windows Event Log)
+Get-EventLog -LogName Application -Source CertDaxAgent -Newest 20
+
+# Uninstall
+Stop-Service CertDaxAgent
+Remove-Service CertDaxAgent           # PowerShell 6+ / Windows Server 2019+
+# Or on older systems:
+sc.exe delete CertDaxAgent
+```
+
+### Alternative Install Methods
+
+| Method | When to use |
+|--------|-------------|
+| **PowerShell one-liner** | Interactive install on a single machine — recommended |
+| **Windows Installer (.exe)** | UI-driven wizard; SmartScreen may warn, right-click → Properties → Unblock if needed |
+| **PowerShell script (.ps1)** | Scripted/RMM deployments (e.g. Intune, PDQ, Ansible) |
+| **Manual binary** | Air-gapped or policy-restricted environments |
+
+All options are available in the **Install** modal of each agent in the CertDax dashboard.
+
+### SmartScreen & Code Signing
+
+Binaries downloaded through the browser may be blocked by Windows SmartScreen. The recommended workaround is to use the **PowerShell one-liner**, which downloads the binary directly from PowerShell and bypasses the browser mark-of-the-web. Alternatively:
+
+- Install the **signing CA** as a Trusted Root on the target machine before downloading the binary — SmartScreen will then trust it automatically
+- Right-click the downloaded `.exe` → **Properties** → **Unblock** → **OK**
+
+### Certificate Deployment Path
+
+By default the agent deploys certificates to:
+
+```
+C:\ProgramData\CertDax\certs\
+```
+
+You can change this in the **Deploy path** field when creating the agent in the UI, or directly in `config.yaml`.
 
 ## Kubernetes Operator
 
@@ -379,7 +608,7 @@ With manual validation, DNS records are shown in the server logs.
 
 ## Reverse Proxy
 
-By default CertDax listens on port **80** (HTTP). Place a reverse proxy in front for SSL termination. The examples below assume CertDax runs on `127.0.0.1:80`.
+By default CertDax listens on port **8081** (HTTP). Place a reverse proxy in front for SSL termination. The examples below assume CertDax runs on `127.0.0.1:8081`.
 
 ### Nginx
 
@@ -392,7 +621,7 @@ server {
     ssl_certificate_key /etc/ssl/private/certdax.key;
 
     location / {
-        proxy_pass http://127.0.0.1:80;
+        proxy_pass http://127.0.0.1:8081;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -427,8 +656,8 @@ sudo systemctl restart apache2
     SSLCertificateKeyFile /etc/ssl/private/certdax.key
 
     ProxyPreserveHost On
-    ProxyPass / http://127.0.0.1:80/
-    ProxyPassReverse / http://127.0.0.1:80/
+    ProxyPass / http://127.0.0.1:8081/
+    ProxyPassReverse / http://127.0.0.1:8081/
 
     RequestHeader set X-Forwarded-Proto "https"
     RequestHeader set X-Forwarded-Port "443"
@@ -454,7 +683,7 @@ frontend https_in
 backend certdax
     option httpchk GET /health
     http-request set-header X-Forwarded-Proto https if { ssl_fc }
-    server certdax 127.0.0.1:80 check
+    server certdax 127.0.0.1:8081 check
 ```
 
 > **Note:** Set `CORS_ORIGINS` and `FRONTEND_URL` in your `.env` to the public URL (e.g. `https://certdax.example.com`).
@@ -574,11 +803,78 @@ docker service scale certdax_backend=3
 
 ### Kubernetes
 
-Use the Docker images with a standard deployment. Key points:
+The recommended way to deploy CertDax on Kubernetes is with the **Helm chart** — see [Quick Start (Kubernetes / Helm)](#quick-start-kubernetes--helm). The chart handles secrets, PostgreSQL, Ingress, and multi-replica backends automatically.
+
+Alternatively, use the Docker images with a standard deployment. Key points:
 - Store `SECRET_KEY`, `ENCRYPTION_KEY`, `DB_PASSWORD` in a K8s Secret
 - Use a `Deployment` with multiple replicas for the backend
 - Point `DATABASE_URL` to a managed PostgreSQL (e.g. CloudSQL, RDS, or an in-cluster instance)
 - Copy agent binaries into `backend/agent-dist/` before building the image
+
+### Testing Autoscaling (Podman + Kind)
+
+The Helm chart includes optional `HorizontalPodAutoscaler` resources for the backend and frontend. Enable them with `backend.autoscaling.enabled=true` and/or `frontend.autoscaling.enabled=true`. You can test autoscaling locally using **Podman** as the container runtime for a **Kind** cluster.
+
+**Prerequisites:** `podman`, `kind`, `kubectl`, `helm`
+
+#### 1. Create a Kind cluster on Podman
+
+```bash
+KIND_EXPERIMENTAL_PROVIDER=podman kind create cluster --name certdax-test
+```
+
+#### 2. Install metrics-server (required for HPA)
+
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+
+# Patch for Kind (no real TLS certs)
+kubectl patch deployment metrics-server -n kube-system \
+  --type=json \
+  -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+```
+
+#### 3. Install CertDax with autoscaling enabled
+
+```bash
+helm repo add certdax https://charts.certdax.com
+helm repo update
+
+helm install certdax certdax/certdax \
+  --namespace certdax --create-namespace \
+  --set certdax.secretKey="$(python3 -c 'import secrets; print(secrets.token_urlsafe(64))')" \
+  --set certdax.encryptionKey="$(python3 -c 'import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
+  --set postgresql.auth.password="testpassword123" \
+  --set backend.autoscaling.enabled=true \
+  --set backend.autoscaling.targetCPUUtilizationPercentage=50 \
+  --set frontend.autoscaling.enabled=true \
+  --set ingress.enabled=false
+```
+
+#### 4. Verify HPA is running
+
+```bash
+kubectl get hpa -n certdax
+# Wait ~60s for metrics-server to start reporting, then watch:
+kubectl get hpa -n certdax -w
+```
+
+#### 5. Generate load to trigger scaling
+
+```bash
+# In another terminal, generate traffic against the backend
+kubectl run -n certdax load-gen --rm -i --tty \
+  --image=busybox -- /bin/sh -c \
+  "while true; do wget -q -O- http://certdax-backend:8000/health; done"
+```
+
+Watch the HPA scale up with `kubectl get hpa -n certdax -w`. You should see `TARGETS` rise and `REPLICAS` increase.
+
+#### 6. Cleanup
+
+```bash
+KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name certdax-test
+```
 
 ## Security
 

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_agent_target
 from app.database import get_db
 from app.models.certificate import Certificate
-from app.models.deployment import CertificateDeployment, DeploymentTarget
+from app.models.deployment import AgentCertificate, CertificateDeployment, DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
 from app.schemas.deployment import (
     AgentDeploymentStatus,
@@ -40,6 +40,9 @@ def agent_heartbeat(
         client_ip = request.client.host
     if client_ip:
         target.agent_ip = client_ip
+    if req.recent_logs is not None:
+        import json
+        target.recent_logs = json.dumps(req.recent_logs[-200:])
     db.commit()
     return {"status": "ok"}
 
@@ -122,6 +125,7 @@ def agent_get_certificate(
             "post_deploy_script": target.post_deploy_script,
             "deploy_format": deploy_format,
             "pfx_data": "",
+            "is_ca": ss_cert.is_ca,
         }
 
         if deploy_format == "pfx" and private_key_pem and ss_cert.certificate_pem:
@@ -173,6 +177,7 @@ def agent_get_certificate(
         "post_deploy_script": target.post_deploy_script,
         "deploy_format": deploy_format,
         "pfx_data": "",
+        "is_ca": False,
     }
 
     if deploy_format == "pfx" and private_key_pem and cert.certificate_pem:
@@ -278,6 +283,21 @@ def agent_report_status(
         deployment.status = "failed"
         deployment.error_message = req.error_message
     elif req.status == "removed":
+        # Delete the AgentCertificate that was kept alive while the agent
+        # processed the removal.  Match on target + cert id + pending_removal.
+        ac_filters = [
+            AgentCertificate.target_id == deployment.target_id,
+            AgentCertificate.pending_removal.is_(True),
+        ]
+        if deployment.certificate_id:
+            ac_filters.append(AgentCertificate.certificate_id == deployment.certificate_id)
+        elif deployment.self_signed_certificate_id:
+            ac_filters.append(
+                AgentCertificate.self_signed_certificate_id == deployment.self_signed_certificate_id
+            )
+        ac = db.query(AgentCertificate).filter(*ac_filters).first()
+        if ac:
+            db.delete(ac)
         db.delete(deployment)
         db.commit()
         return {"status": "ok"}

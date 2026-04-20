@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { format } from 'date-fns';
 import {
@@ -41,6 +41,8 @@ export default function K8sOperatorDetailPage() {
   const [newToken, setNewToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [copied, setCopied] = useState('');
+  const [patchShell, setPatchShell] = useState<'bash' | 'pwsh7' | 'pwsh5'>('bash');
+  const [helmShell, setHelmShell] = useState<'bash' | 'powershell'>('bash');
   const [autoScroll, setAutoScroll] = useState(true);
   const [showSetupGuide, setShowSetupGuide] = useState<boolean | null>(null);
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -65,6 +67,17 @@ export default function K8sOperatorDetailPage() {
   const [deploySubmitting, setDeploySubmitting] = useState(false);
   const [availableCerts, setAvailableCerts] = useState<(Certificate | SelfSignedCertificate)[]>([]);
   const [deployments, setDeployments] = useState<{ id: number; certificate_id: number; certificate_type: string; secret_name: string; namespace: string }[]>([]);
+  const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set());
+  const [showLogsModal, setShowLogsModal] = useState(false);
+
+  const helmInstallCmd = useMemo(() => {
+    const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    const apiUrl = isLocal
+      ? 'http://certdax-backend.certdax.svc.cluster.local:8000/api'
+      : `${window.location.origin}/api`;
+    const esc = helmShell === 'bash' ? '\\' : '`';
+    return `helm install certdax-operator certdax/certdax-operator ${esc}\n  --namespace certdax-system --create-namespace ${esc}\n  --set certdax.apiUrl=${apiUrl} ${esc}\n  --set certdax.apiKey=${credentials.apiKey || '<YOUR_API_KEY>'} ${esc}\n  --set certdax.operatorToken=${credentials.operatorToken || '<OPERATOR_TOKEN>'} ${esc}\n  --set clusterName=${operator?.cluster_name || 'my-cluster'}`;
+  }, [helmShell, credentials.apiKey, credentials.operatorToken, operator?.cluster_name]);
 
   const fetchOperator = async () => {
     try {
@@ -86,6 +99,25 @@ export default function K8sOperatorDetailPage() {
     const interval = setInterval(fetchOperator, 5000);
     return () => clearInterval(interval);
   }, [id]);
+
+  // Clear deletingKeys when deleted certs disappear from the operator's reported list
+  useEffect(() => {
+    if (!operator?.certificates || deletingKeys.size === 0) return;
+    const reportedKeys = new Set(
+      operator.certificates.map((c: any) => `${c.certificate_id}:${c.type}`),
+    );
+    setDeletingKeys((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const key of next) {
+        if (!reportedKeys.has(key)) {
+          next.delete(key);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [operator?.certificates]);
 
   useEffect(() => {
     const newCount = operator?.recent_logs?.length || 0;
@@ -139,7 +171,11 @@ export default function K8sOperatorDetailPage() {
     setDeployCertType('selfsigned');
     setDeployCertId('');
     setDeploySecretName('');
-    setDeployNamespace('default');
+    setDeployNamespace(
+      operator?.available_namespaces?.includes('default')
+        ? 'default'
+        : operator?.available_namespaces?.[0] || 'default'
+    );
     setDeploySyncInterval('1h');
     setDeployIncludeCA(true);
     setShowDeployModal(true);
@@ -164,20 +200,26 @@ export default function K8sOperatorDetailPage() {
     }
   };
 
-  const handleDeleteDeployment = async (certId: number, certType: string) => {
+  const handleDeleteDeployment = async (certId: number, certType: string, dashboardManaged?: boolean) => {
     const dep = deployments.find(d => d.certificate_id === certId && d.certificate_type === certType);
-    if (dep) {
+    const key = `${certId}:${certType}`;
+    if (dep || dashboardManaged) {
       // Dashboard-deployed cert: remove the deployment record
       if (!confirm('Remove this certificate deployment? The operator will delete the TLS secret from the cluster.')) return;
+      setDeletingKeys(prev => new Set(prev).add(key));
       try {
-        await api.delete(`/k8s-operators/${id}/deployments/${dep.id}`);
+        if (dep) {
+          await api.delete(`/k8s-operators/${id}/deployments/${dep.id}`);
+        }
         fetchOperator();
       } catch (err) {
         console.error('Delete deployment failed', err);
+        setDeletingKeys(prev => { const s = new Set(prev); s.delete(key); return s; });
       }
     } else {
       // YAML-created cert: request CR deletion via the operator
       if (!confirm('Delete this certificate CR from the cluster? The operator will remove the TLS secret and the CRD.')) return;
+      setDeletingKeys(prev => new Set(prev).add(key));
       try {
         await api.post(`/k8s-operators/${id}/delete-cr`, {
           certificate_id: certId,
@@ -186,6 +228,7 @@ export default function K8sOperatorDetailPage() {
         fetchOperator();
       } catch (err) {
         console.error('Delete CR failed', err);
+        setDeletingKeys(prev => { const s = new Set(prev); s.delete(key); return s; });
       }
     }
   };
@@ -203,6 +246,7 @@ export default function K8sOperatorDetailPage() {
         include_ca: deployIncludeCA,
       });
       setShowDeployModal(false);
+      fetchOperator();
     } catch (err) {
       console.error('Deploy failed', err);
     }
@@ -264,6 +308,18 @@ export default function K8sOperatorDetailPage() {
             Regenerate token
           </button>
           <button
+            onClick={() => setShowLogsModal(true)}
+            className="flex items-center gap-1.5 px-4 py-2 text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 text-sm font-medium transition-colors"
+          >
+            <ScrollText className="w-4 h-4" />
+            Live Logs
+            {(operator.recent_logs?.length || 0) > 0 && (
+              <span className="inline-flex items-center justify-center w-5 h-5 bg-emerald-100 text-emerald-700 rounded-full text-xs font-bold">
+                {(operator.recent_logs?.length || 0) > 99 ? '99+' : operator.recent_logs?.length}
+              </span>
+            )}
+          </button>
+          <button
             onClick={handleDelete}
             className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors"
           >
@@ -297,6 +353,57 @@ export default function K8sOperatorDetailPage() {
                 <Copy className="w-5 h-5" />
               )}
             </button>
+          </div>
+          <div className="mt-3">
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-xs font-medium text-amber-700">Apply to Kubernetes:</p>
+              <div className="flex rounded-md overflow-hidden border border-amber-300 text-xs">
+                <button
+                  onClick={() => setPatchShell('bash')}
+                  className={`px-2.5 py-0.5 font-medium transition-colors ${patchShell === 'bash' ? 'bg-amber-200 text-amber-900' : 'bg-white text-amber-600 hover:bg-amber-50'}`}
+                >
+                  Bash
+                </button>
+                <button
+                  onClick={() => setPatchShell('pwsh7')}
+                  className={`px-2.5 py-0.5 font-medium transition-colors border-l border-amber-300 ${patchShell === 'pwsh7' ? 'bg-amber-200 text-amber-900' : 'bg-white text-amber-600 hover:bg-amber-50'}`}
+                >
+                  PowerShell 7+
+                </button>
+                <button
+                  onClick={() => setPatchShell('pwsh5')}
+                  className={`px-2.5 py-0.5 font-medium transition-colors border-l border-amber-300 ${patchShell === 'pwsh5' ? 'bg-amber-200 text-amber-900' : 'bg-white text-amber-600 hover:bg-amber-50'}`}
+                >
+                  PowerShell 5
+                </button>
+              </div>
+            </div>
+            <div className="relative bg-slate-900 rounded-lg p-3">
+              <pre className="text-xs text-emerald-400 font-mono whitespace-pre-wrap break-all">
+{patchShell === 'bash'
+  ? `kubectl patch secret certdax-operator-operator-token -n certdax-system \\\n  -p '{"data":{"operator-token":"${btoa(newToken)}"}}' && \\\nkubectl rollout restart deployment certdax-operator -n certdax-system`
+  : patchShell === 'pwsh7'
+  ? `$json = '{"data":{"operator-token":"${btoa(newToken)}"}}'
+kubectl patch secret certdax-operator-operator-token -n certdax-system -p $json
+kubectl rollout restart deployment certdax-operator -n certdax-system`
+  : `kubectl patch secret certdax-operator-operator-token -n certdax-system --% -p "{\\"data\\":{\\"operator-token\\":\\"${btoa(newToken)}\\"}}"
+kubectl rollout restart deployment certdax-operator -n certdax-system`}
+              </pre>
+              <button
+                onClick={() => copyToClipboard(
+                  patchShell === 'bash'
+                    ? `kubectl patch secret certdax-operator-operator-token -n certdax-system \\\n  -p '{"data":{"operator-token":"${btoa(newToken)}"}}' && \\\nkubectl rollout restart deployment certdax-operator -n certdax-system`
+                    : patchShell === 'pwsh7'
+                    ? `$json = '{"data":{"operator-token":"${btoa(newToken)}"}}'\nkubectl patch secret certdax-operator-operator-token -n certdax-system -p $json\nkubectl rollout restart deployment certdax-operator -n certdax-system`
+                    : `kubectl patch secret certdax-operator-operator-token -n certdax-system --% -p "{\\"data\\":{\\"operator-token\\":\\"${btoa(newToken)}\\"}}"
+kubectl rollout restart deployment certdax-operator -n certdax-system`,
+                  'patch-cmd'
+                )}
+                className="absolute top-2 right-2 p-1.5 text-slate-500 hover:text-slate-300 rounded"
+              >
+                {copied === 'patch-cmd' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -342,21 +449,32 @@ helm repo update`}
 
             {/* Step 2 */}
             <div className="mt-4">
-              <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-2">
-                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">2</span>
-                Install the operator
-              </h3>
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">2</span>
+                  Install the operator
+                </h3>
+                <div className="flex rounded-md overflow-hidden border border-slate-300 text-xs">
+                  <button
+                    onClick={() => setHelmShell('bash')}
+                    className={`px-2.5 py-0.5 font-medium transition-colors ${helmShell === 'bash' ? 'bg-indigo-100 text-indigo-800' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                  >
+                    Bash
+                  </button>
+                  <button
+                    onClick={() => setHelmShell('powershell')}
+                    className={`px-2.5 py-0.5 font-medium transition-colors border-l border-slate-300 ${helmShell === 'powershell' ? 'bg-indigo-100 text-indigo-800' : 'bg-white text-slate-600 hover:bg-slate-50'}`}
+                  >
+                    PowerShell
+                  </button>
+                </div>
+              </div>
               <div className="relative bg-slate-900 rounded-lg p-3">
                 <pre className="text-xs text-emerald-400 font-mono whitespace-pre-wrap break-all">
-{`helm install certdax-operator certdax/certdax-operator \\
-  --namespace certdax-system --create-namespace \\
-  --set certdax.apiUrl=${window.location.origin}/api \\
-  --set certdax.apiKey=${credentials.apiKey || '<YOUR_API_KEY>'} \\
-  --set certdax.operatorToken=${credentials.operatorToken || '<OPERATOR_TOKEN>'} \\
-  --set clusterName=${operator.cluster_name || 'my-cluster'}`}
+{helmInstallCmd}
                 </pre>
                 <button
-                  onClick={() => copyToClipboard(`helm install certdax-operator certdax/certdax-operator \\\n  --namespace certdax-system --create-namespace \\\n  --set certdax.apiUrl=${window.location.origin}/api \\\n  --set certdax.apiKey=${credentials.apiKey || '<YOUR_API_KEY>'} \\\n  --set certdax.operatorToken=${credentials.operatorToken || '<OPERATOR_TOKEN>'} \\\n  --set clusterName=${operator.cluster_name || 'my-cluster'}`, 'step2')}
+                  onClick={() => copyToClipboard(helmInstallCmd, 'step2')}
                   className="absolute top-2 right-2 p-1.5 text-slate-500 hover:text-slate-300 rounded"
                 >
                   {copied === 'step2' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
@@ -584,65 +702,72 @@ kubectl get cdxcert`}
         </div>
       )}
 
-      {/* Live logs */}
-      <div className="bg-slate-900 rounded-xl shadow-sm border border-slate-700 mb-6 overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-700">
-          <h2 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
-            <ScrollText className="w-4 h-4 text-emerald-400" />
-            Live Logs
-            <span className="text-xs text-slate-500">
-              ({operator.recent_logs?.length || 0} lines)
-            </span>
-          </h2>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoScroll}
-                onChange={(e) => setAutoScroll(e.target.checked)}
-                className="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
-              />
-              Auto-scroll
-            </label>
-            <button
-              onClick={() => {
-                const text = (operator.recent_logs || []).join('\n');
-                copyToClipboard(text, 'logs');
-              }}
-              className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1"
+      {/* Live Logs modal */}
+      {showLogsModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl flex flex-col max-h-[85vh]">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700 flex-shrink-0">
+              <h2 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                <ScrollText className="w-4 h-4 text-emerald-400" />
+                Live Logs — {operator.name}
+                <span className="text-xs text-slate-500">
+                  ({operator.recent_logs?.length || 0} lines)
+                </span>
+              </h2>
+              <div className="flex items-center gap-4">
+                <label className="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoScroll}
+                    onChange={(e) => setAutoScroll(e.target.checked)}
+                    className="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
+                  />
+                  Auto-scroll
+                </label>
+                <button
+                  onClick={() => {
+                    const text = (operator.recent_logs || []).join('\n');
+                    copyToClipboard(text, 'logs');
+                  }}
+                  className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1"
+                >
+                  {copied === 'logs' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  Copy
+                </button>
+                <button
+                  onClick={() => setShowLogsModal(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div
+              ref={logContainerRef}
+              className="overflow-auto flex-1 p-4 font-mono text-xs leading-5"
             >
-              {copied === 'logs' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              Copy
-            </button>
+              {operator.recent_logs && operator.recent_logs.length > 0 ? (
+                operator.recent_logs.map((line, i) => {
+                  const isError = /\bERROR\b/i.test(line);
+                  const isWarn = /\bWARN/i.test(line);
+                  return (
+                    <div
+                      key={i}
+                      className={isError ? 'text-red-400' : isWarn ? 'text-amber-400' : 'text-slate-300'}
+                    >
+                      {line}
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-slate-500 text-center py-12">
+                  No logs available yet. Logs appear after the first heartbeat.
+                </div>
+              )}
+            </div>
           </div>
         </div>
-        <div ref={logContainerRef} className="overflow-auto max-h-96 p-4 font-mono text-xs leading-5">
-          {operator.recent_logs && operator.recent_logs.length > 0 ? (
-            operator.recent_logs.map((line, i) => {
-              const isError = /\bERROR\b/i.test(line);
-              const isWarn = /\bWARN/i.test(line);
-              return (
-                <div
-                  key={i}
-                  className={
-                    isError
-                      ? 'text-red-400'
-                      : isWarn
-                        ? 'text-amber-400'
-                        : 'text-slate-300'
-                  }
-                >
-                  {line}
-                </div>
-              );
-            })
-          ) : (
-            <div className="text-slate-500 text-center py-8">
-              No logs available yet. Logs appear after the first heartbeat.
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {/* Deployed Certificates */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 mb-6 overflow-hidden">
@@ -671,6 +796,7 @@ kubectl get cdxcert`}
                   <th className="px-6 py-3">Common Name</th>
                   <th className="px-6 py-3">Type</th>
                   <th className="px-6 py-3">Secret</th>
+                  <th className="px-6 py-3">Namespace</th>
                   <th className="px-6 py-3">Ingress</th>
                   <th className="px-6 py-3">Expires</th>
                   <th className="px-6 py-3">Last Synced</th>
@@ -681,12 +807,17 @@ kubectl get cdxcert`}
                 {operator.certificates.map((cert, i) => (
                   <tr key={i} className="hover:bg-slate-50 transition-colors">
                     <td className="px-6 py-3">
-                      {cert.ready ? (
+                      {deletingKeys.has(`${cert.certificate_id}:${cert.type}`) ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full">
+                          <Clock className="w-3.5 h-3.5 animate-spin" />
+                          Deleting
+                        </span>
+                      ) : cert.ready ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
                           <CheckCircle className="w-3.5 h-3.5" />
                           Ready
                         </span>
-                      ) : cert.message === 'Waiting for certificate to be issued' || !cert.message ? (
+                      ) : (cert as any).dashboard_pending || cert.message === 'Waiting for certificate to be issued' || !cert.message ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full" title={cert.message || 'Pending'}>
                           <Clock className="w-3.5 h-3.5" />
                           Pending
@@ -711,7 +842,10 @@ kubectl get cdxcert`}
                       </span>
                     </td>
                     <td className="px-6 py-3 text-sm font-mono text-slate-600">
-                      {cert.namespace}/{cert.secret_name}
+                      {cert.secret_name}
+                    </td>
+                    <td className="px-6 py-3 text-sm font-mono text-slate-600">
+                      {cert.namespace}
                     </td>
                     <td className="px-6 py-3 text-sm text-slate-600">
                       {cert.ingresses && cert.ingresses.length > 0 ? (
@@ -739,8 +873,9 @@ kubectl get cdxcert`}
                     </td>
                     <td className="px-6 py-3">
                       <button
-                        onClick={() => handleDeleteDeployment(cert.certificate_id, cert.type)}
-                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        onClick={() => handleDeleteDeployment(cert.certificate_id, cert.type, cert.dashboard_managed)}
+                        disabled={deletingKeys.has(`${cert.certificate_id}:${cert.type}`)}
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         title="Remove deployment"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -859,13 +994,25 @@ kubectl get cdxcert`}
               {/* Namespace */}
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Namespace</label>
-                <input
-                  type="text"
-                  value={deployNamespace}
-                  onChange={(e) => setDeployNamespace(e.target.value)}
-                  placeholder="default"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-                />
+                {operator.available_namespaces && operator.available_namespaces.length > 0 ? (
+                  <select
+                    value={deployNamespace}
+                    onChange={(e) => setDeployNamespace(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  >
+                    {operator.available_namespaces.map((ns) => (
+                      <option key={ns} value={ns}>{ns}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={deployNamespace}
+                    onChange={(e) => setDeployNamespace(e.target.value)}
+                    placeholder="default"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  />
+                )}
               </div>
 
               {/* Advanced: sync interval + include CA */}

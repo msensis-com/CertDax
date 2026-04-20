@@ -51,6 +51,7 @@ export interface CertificateAuthority {
   contact_email: string | null;
   has_account: boolean;
   has_eab: boolean;
+  is_global: boolean;
   is_active: boolean;
   created_at: string;
 }
@@ -67,6 +68,7 @@ export interface DeploymentTarget {
   id: number;
   name: string;
   hostname: string;
+  os_type: string;
   deploy_path: string;
   reload_command: string | null;
   pre_deploy_script: string | null;
@@ -94,6 +96,7 @@ export interface AgentCertificate {
   expires_at: string | null;
   auto_deploy: boolean;
   deploy_format: string;
+  deployment_status: string | null;
   created_at: string;
 }
 
@@ -103,6 +106,9 @@ export interface AgentDetail extends DeploymentTarget {
   deployment_count: number;
   deployed_count: number;
   failed_count: number;
+  recent_logs: string[];
+  pending_removal_cert_ids: number[];
+  pending_removal_ss_ids: number[];
 }
 
 export interface CertificateDeployment {
@@ -224,6 +230,7 @@ export interface K8sManagedCert {
   last_synced_at: string | null;
   message: string | null;
   ingresses: string[] | null;
+  dashboard_managed?: boolean;
 }
 
 export interface K8sOperator {
@@ -244,6 +251,7 @@ export interface K8sOperator {
   pending_certificates: number;
   failed_certificates: number;
   certificates: K8sManagedCert[];
+  available_namespaces: string[];
   status: string;
   last_seen: string | null;
   last_error: string | null;
