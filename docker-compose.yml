@@ -23,8 +23,6 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-      args:
-        AGENT_VERSION: ${AGENT_VERSION:-dev}
     restart: unless-stopped
     expose:
       - "8000"
