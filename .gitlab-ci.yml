@@ -19,6 +19,9 @@ variables:
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
   DOCKER_TLS_CERTDIR: "/certs"
+  DOCKER_HOST: tcp://docker:2376
+  DOCKER_CERT_PATH: "/certs/client"
+  DOCKER_TLS_VERIFY: "1"
 
 update-version-and-build:
   stage: build
