@@ -16,7 +16,7 @@ update-version-and-release:
   rules:
     - if: $CI_COMMIT_TAG
   before_script:
-    - apk add --no-cache git curl
+    - apk add --no-cache git curl yq
   script:
     - git config user.email "ci@certdax"
     - git config user.name "CertDax CI"
@@ -25,14 +25,21 @@ update-version-and-release:
     - git checkout "$CI_DEFAULT_BRANCH"
     - git pull origin "$CI_DEFAULT_BRANCH"
 
-    # Update ARG AGENT_VERSION in the Dockerfile (skip if already up to date)
+    # Update ARG AGENT_VERSION in the backend Dockerfile
     - sed -i "s/^ARG AGENT_VERSION=.*/ARG AGENT_VERSION=${CI_COMMIT_TAG}/" backend/Dockerfile
-    - git add backend/Dockerfile
+
+    # Update version string in the backend FastAPI app
+    - sed -i "s/version=\"[0-9]*\.[0-9]*\.[0-9]*\"/version=\"${CI_COMMIT_TAG#v}\"/" backend/app/main.py
+
+    # Update appVersion in the operator Helm chart (strips leading 'v' as per semver convention)
+    - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
+
+    - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml
     - |
       if git diff --staged --quiet; then
-        echo "Dockerfile already set to ${CI_COMMIT_TAG}, skipping commit"
+        echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
       else
-        git commit -m "Set AGENT_VERSION to ${CI_COMMIT_TAG} [skip ci]"
+        git commit -m "Set version to ${CI_COMMIT_TAG} [skip ci]"
         git push origin "$CI_DEFAULT_BRANCH"
       fi
 
