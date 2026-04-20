@@ -102,10 +102,17 @@ python3 -c "import secrets; print('DB_PASSWORD=' + secrets.token_urlsafe(32))"
 # 3. Edit .env with the generated values and your domain
 nano .env
 
-# 4. Start the application
+# 4. Pull the images and start the application
+docker compose pull
 docker compose up -d
 
 # 5. Open your browser and create the first admin account
+```
+
+#### Upgrading
+
+```bash
+docker compose pull && docker compose up -d
 ```
 
 ### Kubernetes / Helm

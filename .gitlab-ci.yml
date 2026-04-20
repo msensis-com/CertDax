@@ -1,42 +1,88 @@
 stages:
+  - build
   - release
 
-# Triggers when you push a tag (e.g. v1.2.2).
-# Updates ARG AGENT_VERSION in the Dockerfile to match the tag,
-# commits back to the default branch, and creates a GitLab release.
-# Requires a Project Access Token stored as CI/CD variable: GITLAB_TOKEN
-# (Settings → Access Tokens → api scope,
-#  then Settings → CI/CD → Variables → add as GITLAB_TOKEN)
+# Triggers when you push a tag (e.g. v1.3.0).
+# 1. Updates version numbers in source files
+# 2. Builds and pushes multi-arch Docker images to ghcr.certdax.com
+# 3. Commits the updated version files back to the default branch
+# 4. Creates a GitLab release
 #
-# Uses alpine:latest instead of release-cli image because the runner is arm64
-# (Raspberry Pi) and the release-cli image is amd64-only.
-update-version-and-release:
-  stage: release
-  image: alpine:latest
+# Required CI/CD variables (Settings → CI/CD → Variables):
+#   GITLAB_TOKEN   — Project Access Token with api + write_repository scope
+#   REGISTRY_USER  — Username for ghcr.certdax.com
+#   REGISTRY_PASSWORD — Password/token for ghcr.certdax.com
+
+variables:
+  REGISTRY: ghcr.certdax.com
+  BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
+  FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
+  OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
+  DOCKER_TLS_CERTDIR: "/certs"
+
+update-version-and-build:
+  stage: build
+  image: docker:latest
+  services:
+    - docker:dind
   rules:
     - if: $CI_COMMIT_TAG
   before_script:
     - apk add --no-cache git curl yq
-  script:
     - git config user.email "ci@certdax"
     - git config user.name "CertDax CI"
     - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git fetch origin
     - git checkout "$CI_DEFAULT_BRANCH"
     - git pull origin "$CI_DEFAULT_BRANCH"
-
+    # Login to container registry
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    # Set up buildx for multi-arch builds (amd64 + arm64)
+    - docker run --privileged --rm tonistiigi/binfmt --install all
+    - docker buildx create --use --name multiarch --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
     # Update ARG AGENT_VERSION in the backend Dockerfile
     - sed -i "s/^ARG AGENT_VERSION=.*/ARG AGENT_VERSION=${CI_COMMIT_TAG}/" backend/Dockerfile
 
     # Update version string in the backend FastAPI app
     - sed -i "s/version=\"[0-9]*\.[0-9]*\.[0-9]*\"/version=\"${CI_COMMIT_TAG#v}\"/" backend/app/main.py
 
-    # Update appVersion in the operator Helm chart (strips leading 'v' as per semver convention)
+    # Update appVersion in the operator Helm chart
     - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
 
     # Update appVersion in the main Helm chart
     - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" helm/certdax/Chart.yaml
 
+    # Build and push backend image (build context is repo root)
+    - |
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --push \
+        --build-arg AGENT_VERSION=${CI_COMMIT_TAG} \
+        -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
+        -t "${BACKEND_IMAGE}:latest" \
+        -f backend/Dockerfile .
+
+    # Build and push frontend image
+    - |
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --push \
+        -t "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
+        -t "${FRONTEND_IMAGE}:latest" \
+        frontend/
+
+    # Build and push operator image
+    - |
+      docker buildx build \
+        --platform linux/amd64,linux/arm64 \
+        --push \
+        -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
+        -t "${OPERATOR_IMAGE}:latest" \
+        kubernetes-operator/
+
+    # Commit updated version files back to default branch
     - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
     - |
       if git diff --staged --quiet; then
@@ -46,6 +92,14 @@ update-version-and-release:
         git push origin "$CI_DEFAULT_BRANCH"
       fi
 
+create-release:
+  stage: release
+  image: alpine:latest
+  rules:
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - apk add --no-cache curl
+  script:
     # Create a GitLab Release via the REST API
     - |
       curl --fail --request POST \
