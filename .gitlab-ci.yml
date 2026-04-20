@@ -34,7 +34,10 @@ update-version-and-release:
     # Update appVersion in the operator Helm chart (strips leading 'v' as per semver convention)
     - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
 
-    - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml
+    # Update appVersion in the main Helm chart
+    - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" helm/certdax/Chart.yaml
+
+    - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
     - |
       if git diff --staged --quiet; then
         echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
