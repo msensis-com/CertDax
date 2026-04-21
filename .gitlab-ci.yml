@@ -38,9 +38,6 @@ update-version-and-build:
     - docker buildx create --use --name multiarch --driver docker-container
     - docker buildx inspect --bootstrap
   script:
-    # Update ARG AGENT_VERSION in the backend Dockerfile
-    - sed -i "s/^ARG AGENT_VERSION=.*/ARG AGENT_VERSION=${CI_COMMIT_TAG}/" backend/Dockerfile
-
     # Update version string in the backend FastAPI app
     - sed -i "s/version=\"[0-9]*\.[0-9]*\.[0-9]*\"/version=\"${CI_COMMIT_TAG#v}\"/" backend/app/main.py
 
