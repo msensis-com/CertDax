@@ -50,7 +50,7 @@ update-version-and-build:
     # Update appVersion in the main Helm chart
     - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" helm/certdax/Chart.yaml
 
-    # Build and push backend image (build context is repo root)
+    # Build and push all three images in parallel
     - |
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
@@ -61,10 +61,9 @@ update-version-and-build:
         --build-arg AGENT_VERSION=${CI_COMMIT_TAG} \
         -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${BACKEND_IMAGE}:latest" \
-        -f backend/Dockerfile .
+        -f backend/Dockerfile . &
+      BACKEND_PID=$!
 
-    # Build and push frontend image
-    - |
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
@@ -73,10 +72,9 @@ update-version-and-build:
         --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
         -t "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${FRONTEND_IMAGE}:latest" \
-        frontend/
+        frontend/ &
+      FRONTEND_PID=$!
 
-    # Build and push operator image
-    - |
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
@@ -85,7 +83,14 @@ update-version-and-build:
         --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
         -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${OPERATOR_IMAGE}:latest" \
-        kubernetes-operator/
+        kubernetes-operator/ &
+      OPERATOR_PID=$!
+
+      FAIL=0
+      wait $BACKEND_PID  || { echo "Backend build failed";  FAIL=1; }
+      wait $FRONTEND_PID || { echo "Frontend build failed"; FAIL=1; }
+      wait $OPERATOR_PID || { echo "Operator build failed"; FAIL=1; }
+      [ $FAIL -eq 0 ] || exit 1
 
     # Commit updated version files back to default branch
     - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
