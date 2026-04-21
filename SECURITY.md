@@ -1,13 +1,11 @@
-[![CodeQL](https://github.com/CertDax/CertDax/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/CertDax/CertDax/actions/workflows/github-code-scanning/codeql)
-
 # Security Policy
 
 If you discover a security vulnerability or incident, please notify us as soon as possible. We appreciate responsible disclosure and your help to keep CertDax safe for everyone.
 
 ## Reporting a Vulnerability
 
-- Please contact us via email at **info@squadrasec.com** OR by opening a GitHub Issue on this repository.
-- For sensitive details, prefer email and avoid posting exploit details publicly in GitHub Issues.
+- Please contact us via email at **info@squadrasec.com** OR by opening an issue on this repository.
+- For sensitive details, prefer email and avoid posting exploit details publicly in issues.
 - Include as much detail as possible to help us understand and reproduce the issue.
 
 ## Response Policy

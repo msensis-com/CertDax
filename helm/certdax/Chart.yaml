@@ -13,6 +13,6 @@ keywords:
   - certificate-management
 home: https://certdax.com
 sources:
-  - https://github.com/CertDax/CertDax
+  - https://gitlab.certdax.com/certdax/certdax
 maintainers:
   - name: CertDax
