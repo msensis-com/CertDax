@@ -18,6 +18,10 @@ _scheduler: BackgroundScheduler | None = None
 # sending the same email on every scheduler tick.
 _notified_version: str | None = None
 
+# Maps operator_id → operator major version that was already notified about.
+# Prevents sending a repeat email on every daily tick for the same outdated operator.
+_notified_operator_versions: dict[int, int] = {}
+
 
 def check_renewals():
     if not try_acquire_lock("scheduler:check_renewals", ttl_seconds=600):
@@ -273,7 +277,69 @@ def _auto_renew_selfsigned(db, cert):
         logger.exception(f"Failed to auto-renew self-signed certificate {cert.id} ({cert.common_name})")
 
 
-def check_version_and_notify():\n    \"\"\"Check for a new CertDax release and email admins if one is found.\"\"\"\n    global _notified_version\n    if not settings.UPDATE_CHECK_URL:\n        return\n    if not try_acquire_lock(\"scheduler:check_version\", ttl_seconds=3600):\n        return\n    try:\n        from app.main import app as _app\n        current = _app.version\n\n        with httpx.Client(timeout=10.0) as client:\n            resp = client.get(settings.UPDATE_CHECK_URL)\n            resp.raise_for_status()\n            data = resp.json()\n\n        if not data:\n            return\n\n        latest_tag = data[0].get(\"tag_name\", current)\n        release_url = data[0].get(\"_links\", {}).get(\"self\", \"\")\n        latest = latest_tag.lstrip(\"v\")\n\n        def _parse(v: str):\n            return tuple(int(x) for x in v.lstrip(\"v\").split(\".\") if x.isdigit())\n\n        if _parse(latest) <= _parse(current):\n            return\n\n        # Only notify once per discovered version\n        if _notified_version == latest:\n            return\n        _notified_version = latest\n\n        logger.info(f\"New CertDax version available: {latest} (current: {current})\")\n\n        from app.services.email_service import notify_new_version_available\n        notify_new_version_available(\n            current_version=current,\n            latest_version=latest,\n            release_url=release_url,\n        )\n    except Exception:\n        logger.exception(\"Version check failed\")\n    finally:\n        release_lock(\"scheduler:check_version\")\n\n\ndef start_scheduler():
+def check_version_and_notify():\n    \"\"\"Check for a new CertDax release and email admins if one is found.\"\"\"\n    global _notified_version\n    if not settings.UPDATE_CHECK_URL:\n        return\n    if not try_acquire_lock(\"scheduler:check_version\", ttl_seconds=3600):\n        return\n    try:\n        from app.main import app as _app\n        current = _app.version\n\n        with httpx.Client(timeout=10.0) as client:\n            resp = client.get(settings.UPDATE_CHECK_URL)\n            resp.raise_for_status()\n            data = resp.json()\n\n        if not data:\n            return\n\n        latest_tag = data[0].get(\"tag_name\", current)\n        release_url = data[0].get(\"_links\", {}).get(\"self\", \"\")\n        latest = latest_tag.lstrip(\"v\")\n\n        def _parse(v: str):\n            return tuple(int(x) for x in v.lstrip(\"v\").split(\".\") if x.isdigit())\n\n        if _parse(latest) <= _parse(current):\n            return\n\n        # Only notify once per discovered version\n        if _notified_version == latest:\n            return\n        _notified_version = latest\n\n        logger.info(f\"New CertDax version available: {latest} (current: {current})\")\n\n        from app.services.email_service import notify_new_version_available\n        notify_new_version_available(\n            current_version=current,\n            latest_version=latest,\n            release_url=release_url,\n        )\n    except Exception:\n        logger.exception(\"Version check failed\")\n    finally:\n        release_lock(\"scheduler:check_version\")\n\n\ndef check_operator_versions():
+    """Check all registered K8s operators and remind group members if they are a major version behind."""
+    if not try_acquire_lock("scheduler:check_operator_versions", ttl_seconds=3600):
+        logger.debug("check_operator_versions: skipped, another instance holds the lock")
+        return
+    try:
+        _do_check_operator_versions()
+    finally:
+        release_lock("scheduler:check_operator_versions")
+
+
+def _do_check_operator_versions():
+    global _notified_operator_versions
+    from app.main import app as _app
+    from app.models.k8s_operator import K8sOperator
+
+    def _major(v: str) -> int | None:
+        try:
+            return int(v.lstrip("v").split(".")[0])
+        except (ValueError, IndexError):
+            return None
+
+    current_major = _major(_app.version)
+    if current_major is None:
+        return
+
+    db = SessionLocal()
+    try:
+        operators = db.query(K8sOperator).filter(K8sOperator.operator_version.isnot(None)).all()
+        for op in operators:
+            op_major = _major(op.operator_version or "")
+            if op_major is None:
+                continue
+
+            if current_major <= op_major:
+                # Operator is up to date — clear any stored reminder state
+                _notified_operator_versions.pop(op.id, None)
+                continue
+
+            # Operator is at least one major version behind
+            if _notified_operator_versions.get(op.id) == op_major:
+                continue  # Already sent a reminder for this operator version
+
+            _notified_operator_versions[op.id] = op_major
+            logger.info(
+                f"Operator '{op.name}' (id={op.id}) is on major v{op_major}, "
+                f"current CertDax is v{current_major} — sending reminder to group {op.group_id}"
+            )
+
+            from app.services.email_service import notify_operator_outdated
+            notify_operator_outdated(
+                group_id=op.group_id,
+                operator_name=op.name,
+                operator_version=op.operator_version,
+                current_version=_app.version,
+            )
+    except Exception:
+        logger.exception("Operator version check failed")
+    finally:
+        db.close()
+
+
+def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
     _scheduler.add_job(
@@ -299,6 +365,12 @@ def check_version_and_notify():\n    \"\"\"Check for a new CertDax release and e
         "interval",
         hours=24,
         id="check_version",
+    )
+    _scheduler.add_job(
+        check_operator_versions,
+        "interval",
+        hours=24,
+        id="check_operator_versions",
     )
     _scheduler.start()
     logger.info("Scheduler started")

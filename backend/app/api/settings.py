@@ -307,6 +307,8 @@ _TEMPLATE_VARIABLES: dict[str, list[str]] = {
     "selfsigned_renewed": ["common_name", "renewed_by", "renewed_at", "validity_days"],
     "selfsigned_expired": ["common_name"],
     "selfsigned_deleted": ["common_name", "deleted_by", "deleted_at"],
+    "operator_outdated": ["operator_name", "operator_version", "current_version"],
+    "new_version_available": ["current_version", "latest_version", "release_url"],
 }
 
 
@@ -475,6 +477,34 @@ def _default_templates() -> dict[str, dict]:
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Deleted at</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{deleted_at}}</td></tr>'
                 '</table>'
+            ),
+        },
+        "operator_outdated": {
+            "subject": "Kubernetes Operator '{{operator_name}}' requires an update",
+            "body_html": (
+                '<p>Your Kubernetes Operator <strong>{{operator_name}}</strong> is running a version '
+                'that is at least one major version behind the current CertDax release.</p>'
+                '<table style="width: 100%; border-collapse: collapse;">'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Operator version</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{operator_version}}</td></tr>'
+                '  <tr style="background: #f8fafc;"><td style="padding: 8px 0; color: #64748b;">Current CertDax version</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{current_version}}</td></tr>'
+                '</table>'
+                '<p>Please update your Kubernetes Operator to maintain compatibility with CertDax.</p>'
+            ),
+        },
+        "new_version_available": {
+            "subject": "CertDax {{latest_version}} is available",
+            "body_html": (
+                '<p>A new version of <strong>CertDax</strong> is available.</p>'
+                '<table style="width: 100%; border-collapse: collapse;">'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Current version</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{current_version}}</td></tr>'
+                '  <tr style="background: #f8fafc;"><td style="padding: 8px 0; color: #64748b;">New version</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{latest_version}}</td></tr>'
+                '</table>'
+                '<p><a href="{{release_url}}">View release</a></p>'
+                '<p>Update your CertDax installation to get the latest features and security fixes.</p>'
             ),
         },
     }

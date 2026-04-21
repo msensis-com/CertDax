@@ -390,6 +390,21 @@ def notify_selfsigned_deleted(
     _send_notification(group_id, subject, body_html, resource_type="self_signed")
 
 
+def notify_operator_outdated(
+    group_id: int | None,
+    operator_name: str,
+    operator_version: str,
+    current_version: str,
+):
+    """Notify group members that their Kubernetes Operator is a major version behind."""
+    subject, body_html = _render_template("operator_outdated", {
+        "operator_name": operator_name,
+        "operator_version": operator_version,
+        "current_version": current_version,
+    })
+    _send_notification(group_id, subject, body_html)
+
+
 def notify_new_version_available(current_version: str, latest_version: str, release_url: str = ""):
     """Send an email to all admin users when a new CertDax version is available."""
     db = SessionLocal()
@@ -406,16 +421,11 @@ def notify_new_version_available(current_version: str, latest_version: str, rele
         if not admin_emails:
             return
 
-        release_link = release_url or "https://gitlab.certdax.com"
-        body_html = f"""
-        <p>A new version of <strong>CertDax</strong> is available.</p>
-        <table>
-            <tr><td><strong>Current version</strong></td><td>{current_version}</td></tr>
-            <tr><td><strong>New version</strong></td><td>{latest_version}</td></tr>
-        </table>
-        <p><a href="{release_link}">View release</a></p>
-        <p>Update your CertDax installation to get the latest features and security fixes.</p>
-        """
+        subject, body_html = _render_template("new_version_available", {
+            "current_version": current_version,
+            "latest_version": latest_version,
+            "release_url": release_url or "https://gitlab.certdax.com",
+        })
 
         send_email(
             host=cfg["host"],
@@ -426,7 +436,7 @@ def notify_new_version_available(current_version: str, latest_version: str, rele
             from_email=cfg["from_email"],
             from_name=cfg["from_name"],
             to_emails=admin_emails,
-            subject=f"CertDax {latest_version} is available",
+            subject=subject,
             body_html=body_html,
             bcc=True,
         )

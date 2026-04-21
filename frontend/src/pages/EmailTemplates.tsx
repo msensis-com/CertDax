@@ -34,6 +34,9 @@ const TEMPLATE_LABELS: Record<string, string> = {
   selfsigned_created: 'Self-Signed Created',
   selfsigned_renewed: 'Self-Signed Renewed',
   selfsigned_deleted: 'Self-Signed Deleted',
+  selfsigned_expired: 'Self-Signed Expired',
+  operator_outdated: 'Kubernetes Operator Outdated',
+  new_version_available: 'New Version Available',
 };
 
 const TEMPLATE_DESCRIPTIONS: Record<string, string> = {
@@ -48,6 +51,33 @@ const TEMPLATE_DESCRIPTIONS: Record<string, string> = {
   selfsigned_created: 'Sent when a self-signed certificate is created',
   selfsigned_renewed: 'Sent when a self-signed certificate is renewed',
   selfsigned_deleted: 'Sent when a self-signed certificate is deleted',
+  selfsigned_expired: 'Sent when a self-signed certificate expires',
+  operator_outdated: 'Sent when a Kubernetes Operator is a major version behind CertDax',
+  new_version_available: 'Sent to admins when a new CertDax version is available',
+};
+
+const VARIABLE_DESCRIPTIONS: Record<string, string> = {
+  username: 'The full name or username of the account holder',
+  reset_url: 'The unique URL where the user can reset their password',
+  release_url: 'Link to the release notes for the new CertDax version',
+  common_name: 'The primary domain name (CN) of the certificate, e.g. example.com',
+  operator_name: 'The display name of the Kubernetes Operator registration',
+  operator_version: 'The version the Kubernetes Operator is currently running',
+  current_version: 'The CertDax version currently installed on this server',
+  latest_version: 'The newest available CertDax release version',
+  requested_by: 'The user who initiated the certificate request',
+  requested_at: 'The date and time the certificate was requested',
+  expires_at: 'The date when the certificate expires',
+  issued_by: 'The user or system that triggered the issuance',
+  issued_at: 'The date and time the certificate was issued',
+  renewed_by: 'The user or system that triggered the renewal',
+  renewed_at: 'The date and time the certificate was renewed',
+  created_by: 'The user who created the self-signed certificate',
+  created_at: 'The date and time the certificate was created',
+  deleted_by: 'The user who deleted the certificate',
+  deleted_at: 'The date and time the certificate was deleted',
+  validity_days: 'The number of days the certificate is valid for',
+  error_message: 'The technical error message explaining what went wrong',
 };
 
 // Base wrapper template shown for reference
@@ -233,29 +263,44 @@ export default function EmailTemplates() {
     const formattedDt = dtFmt.format(now);
     const formattedExpiry = dateFmt.format(new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000));
 
-    // Replace {{variable}} with example values for preview
-    const replaced = body.replace(
+    const examples: Record<string, string> = {
+      username: 'John Doe',
+      reset_url: 'https://example.com/reset',
+      release_url: 'https://example.com/releases',
+      common_name: 'example.com',
+      operator_name: 'certdax-operator',
+      operator_version: '1.0.0',
+      current_version: '2.0.0',
+      latest_version: '2.0.0',
+      requested_by: 'John Doe',
+      requested_at: formattedDt,
+      expires_at: formattedExpiry,
+      issued_by: 'John Doe',
+      issued_at: formattedDt,
+      renewed_by: 'John Doe',
+      renewed_at: formattedDt,
+      created_by: 'John Doe',
+      created_at: formattedDt,
+      deleted_by: 'John Doe',
+      deleted_at: formattedDt,
+      validity_days: '365',
+      error_message: 'DNS validation failed',
+    };
+
+    // First pass: replace {{variable}} inside HTML attribute values with plain text,
+    // so we don't inject a <span> element into an attribute like href="..."
+    let replaced = body.replace(
+      /(=\s*"[^"]*)\{\{(\s*\w+\s*)\}\}([^"]*")/g,
+      (_match, before: string, varName: string, after: string) =>
+        `${before}${examples[varName.trim()] ?? varName.trim()}${after}`
+    );
+
+    // Second pass: wrap remaining {{variable}} occurrences with a highlight span
+    replaced = replaced.replace(
       /\{\{(\s*\w+\s*)\}\}/g,
       (_match, varName: string) => {
         const name = varName.trim();
-        const examples: Record<string, string> = {
-          username: 'John Doe',
-          reset_url: '#',
-          common_name: 'example.com',
-          requested_by: 'John Doe',
-          requested_at: formattedDt,
-          expires_at: formattedExpiry,
-          issued_by: 'John Doe',
-          issued_at: formattedDt,
-          renewed_by: 'John Doe',
-          renewed_at: formattedDt,
-          created_by: 'John Doe',
-          created_at: formattedDt,
-          deleted_by: 'John Doe',
-          deleted_at: formattedDt,
-          error_message: 'DNS validation failed',
-        };
-        return `<span style="background: #fef3c7; padding: 1px 4px; border-radius: 2px;">${examples[name] || name}</span>`;
+        return `<span style="background: #fef3c7; padding: 1px 4px; border-radius: 2px;">${examples[name] ?? name}</span>`;
       }
     );
     return replaced;
@@ -374,14 +419,21 @@ export default function EmailTemplates() {
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {tpl.variables.map((v) => (
-                        <code
-                          key={v}
-                          className="text-xs bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-mono cursor-pointer hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 transition-colors"
-                          title={`Click to copy {{${v}}}`}
-                          onClick={() => navigator.clipboard.writeText(`{{${v}}}`)}
-                        >
-                          {`{{${v}}}`}
-                        </code>
+                        <span key={v} className="relative group">
+                          <code
+                            className="text-xs bg-white border border-slate-200 text-slate-700 px-2 py-1 rounded font-mono cursor-pointer hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-700 transition-colors"
+                            onClick={() => navigator.clipboard.writeText(`{{${v}}}`)}
+                          >
+                            {`{{${v}}}`}
+                          </code>
+                          {VARIABLE_DESCRIPTIONS[v] && (
+                            <span className="pointer-events-none absolute bottom-full left-0 mb-2 z-20 w-56 rounded-lg bg-slate-800 px-3 py-2 text-xs text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-lg">
+                              <span className="block font-mono text-emerald-300 mb-1">{`{{${v}}}`}</span>
+                              {VARIABLE_DESCRIPTIONS[v]}
+                              <span className="absolute top-full left-4 border-4 border-transparent border-t-slate-800" />
+                            </span>
+                          )}
+                        </span>
                       ))}
                     </div>
                   </div>
