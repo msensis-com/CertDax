@@ -713,7 +713,7 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 	a.reportStatus(deploymentID, "removed", "")
 }
 
-const updateCheckInterval = 1 * time.Hour
+const updateCheckInterval = 30 * time.Second
 
 // checkAndUpdate queries the server for the latest agent version and triggers
 // a self-update if the server version is newer than the running version.
