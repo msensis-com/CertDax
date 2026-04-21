@@ -319,9 +319,13 @@ def _parse_version(v: str) -> tuple:
 def agent_update_check(
     request: Request,
     target: DeploymentTarget = Depends(get_agent_target),
+    version: str = None,
 ):
     server_version = request.app.version
-    agent_version = target.agent_version or "0.0.0"
+    # Prefer the version reported in the query param (always reflects the
+    # currently running binary) over the DB-cached value which may lag behind
+    # a just-completed self-update.
+    agent_version = version or target.agent_version or "0.0.0"
     update_available = _parse_version(server_version) > _parse_version(agent_version)
     return {
         "update_available": update_available,

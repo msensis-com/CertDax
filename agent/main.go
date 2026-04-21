@@ -718,7 +718,7 @@ const updateCheckInterval = 30 * time.Second
 // checkAndUpdate queries the server for the latest agent version and triggers
 // a self-update if the server version is newer than the running version.
 func (a *Agent) checkAndUpdate() {
-	resp, err := a.apiRequest("GET", "/api/agent/update/check", nil)
+	resp, err := a.apiRequest("GET", "/api/agent/update/check?version="+version, nil)
 	if err != nil {
 		log.Printf("[WARN] Update check failed: %v", err)
 		return
