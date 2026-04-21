@@ -28,9 +28,7 @@ try {
     Remove-Item -Force -Path $new -ErrorAction SilentlyContinue
     Start-Service -Name $svc -ErrorAction SilentlyContinue
 } catch {
-    Write-EventLog -LogName Application -Source 'CertDax Agent' `
-        -EntryType Error -EventId 1 `
-        -Message "Auto-update failed: $_" -ErrorAction SilentlyContinue
+    Write-EventLog -LogName Application -Source 'CertDax Agent' -EntryType Error -EventId 1 -Message "Auto-update failed: $_" -ErrorAction SilentlyContinue
 }
 
 Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
