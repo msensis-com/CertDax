@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Search,
   Filter,
+  ArrowUpCircle,
 } from 'lucide-react';
 import api from '../services/api';
 import type { DeploymentTarget } from '../types';
@@ -58,6 +59,9 @@ export default function Agents() {
   const [filterOs, setFilterOs] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
 
+  // Latest agent version from server
+  const [latestVersion, setLatestVersion] = useState<string | null>(null);
+
   // Install modal Windows state
   const [modalCaId, setModalCaId] = useState<number | ''>('');
   const [modalArch, setModalArch] = useState<'amd64' | 'arm64' | '386'>('amd64');
@@ -91,6 +95,7 @@ export default function Agents() {
 
   useEffect(() => {
     fetchAgents();
+    fetch('/version').then(r => r.json()).then(d => setLatestVersion(d.version)).catch(() => {});
     const interval = setInterval(fetchAgents, 5000);
     return () => clearInterval(interval);
   }, []);
@@ -967,6 +972,27 @@ Start-Service CertDaxAgent`}</pre>
                         {agent.agent_version}
                       </span>
                     )}
+                    {(() => {
+                      if (!agent.agent_version || !latestVersion) return null;
+                      const parse = (v: string) => v.replace(/^v/, '').split('.').map(Number);
+                      const a = parse(agent.agent_version);
+                      const b = parse(latestVersion);
+                      let outdated = false;
+                      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+                        if ((a[i] || 0) < (b[i] || 0)) { outdated = true; break; }
+                        if ((a[i] || 0) > (b[i] || 0)) break;
+                      }
+                      if (!outdated) return null;
+                      return (
+                        <span
+                          title={`Update available: v${latestVersion}`}
+                          className="ml-1.5 inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-amber-100 text-amber-700 rounded text-xs font-medium"
+                        >
+                          <ArrowUpCircle className="w-3 h-3" />
+                          v{latestVersion}
+                        </span>
+                      );
+                    })()}
                   </td>
                   <td className="px-6 py-4 text-sm text-slate-500 font-mono">
                     {agent.agent_ip || '-'}
