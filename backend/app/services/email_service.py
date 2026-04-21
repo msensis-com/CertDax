@@ -388,3 +388,49 @@ def notify_selfsigned_deleted(
         "deleted_at": deleted_at,
     })
     _send_notification(group_id, subject, body_html, resource_type="self_signed")
+
+
+def notify_new_version_available(current_version: str, latest_version: str, release_url: str = ""):
+    """Send an email to all admin users when a new CertDax version is available."""
+    db = SessionLocal()
+    try:
+        cfg = _get_smtp_config(db)
+        if not cfg:
+            return
+
+        admin_emails = [
+            u.email
+            for u in db.query(User).filter(User.is_admin.is_(True)).all()
+            if u.email
+        ]
+        if not admin_emails:
+            return
+
+        release_link = release_url or "https://gitlab.certdax.com"
+        body_html = f"""
+        <p>A new version of <strong>CertDax</strong> is available.</p>
+        <table>
+            <tr><td><strong>Current version</strong></td><td>{current_version}</td></tr>
+            <tr><td><strong>New version</strong></td><td>{latest_version}</td></tr>
+        </table>
+        <p><a href="{release_link}">View release</a></p>
+        <p>Update your CertDax installation to get the latest features and security fixes.</p>
+        """
+
+        send_email(
+            host=cfg["host"],
+            port=cfg["port"],
+            username=cfg["username"],
+            password=cfg["password"],
+            use_tls=cfg["use_tls"],
+            from_email=cfg["from_email"],
+            from_name=cfg["from_name"],
+            to_emails=admin_emails,
+            subject=f"CertDax {latest_version} is available",
+            body_html=body_html,
+            bcc=True,
+        )
+    except Exception:
+        logger.exception("Failed to send new version notification")
+    finally:
+        db.close()
