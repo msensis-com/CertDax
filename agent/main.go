@@ -772,17 +772,24 @@ func (a *Agent) performUpdate() error {
 		return fmt.Errorf("resolve symlinks: %w", err)
 	}
 
-	tmpPath := executable + ".new"
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+	// Write the new binary to the system temp dir to avoid locking issues
+	// on the install directory (especially on Windows where the service holds
+	// an open handle to the executable directory).
+	tmpFile, err := os.CreateTemp("", "certdax-agent-*.new")
 	if err != nil {
 		return fmt.Errorf("create temp file: %w", err)
 	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		f.Close()
+	tmpPath := tmpFile.Name()
+	if _, err := io.Copy(tmpFile, resp.Body); err != nil {
+		tmpFile.Close()
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("write temp file: %w", err)
 	}
-	f.Close()
+	tmpFile.Close()
+	if err := os.Chmod(tmpPath, 0755); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("chmod temp file: %w", err)
+	}
 
 	log.Printf("[INFO] New binary downloaded, replacing %s...", executable)
 	return restartWithNewBinary(executable, tmpPath)

@@ -8,12 +8,12 @@ import (
 	"os/exec"
 )
 
-// restartWithNewBinary launches a detached PowerShell script that waits for
-// this process to exit, copies tmpPath over executable, restarts the
-// CertDaxAgent Windows service, and then deletes the script itself.
+// restartWithNewBinary launches a detached PowerShell script that stops the
+// CertDaxAgent service, copies tmpPath over the executable, restarts the
+// service, and then deletes the script itself.
 // After starting the script, the current process exits via os.Exit(0).
 func restartWithNewBinary(executable, tmpPath string) error {
-	scriptPath := executable + ".update.ps1"
+	scriptPath := os.TempDir() + `\certdax-update.ps1`
 
 	// Escape backslashes for single-quoted PowerShell strings.
 	script := fmt.Sprintf(`
@@ -21,9 +21,9 @@ $old = '%s'
 $new = '%s'
 $svc = 'CertDaxAgent'
 
-Start-Sleep -Seconds 3
-
 try {
+    Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
     Copy-Item -Force -Path $new -Destination $old
     Remove-Item -Force -Path $new -ErrorAction SilentlyContinue
     Start-Service -Name $svc -ErrorAction SilentlyContinue
