@@ -1,15 +1,17 @@
-FROM golang:1.23-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS builder
 WORKDIR /app
 
 ARG OPERATOR_VERSION=dev
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
 
 # Download dependencies first — cached as long as go.mod/go.sum don't change
 COPY go.mod go.sum ./
 RUN go mod download
 
-# Copy source code and build
+# Copy source code and cross-compile natively (no QEMU needed)
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=${OPERATOR_VERSION}" -o /operator ./main.go
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "-X main.version=${OPERATOR_VERSION}" -o /operator ./main.go
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=builder /operator /operator

@@ -1,5 +1,6 @@
 # Stage 1: Build agent binaries for all architectures
-FROM golang:1.24-alpine AS agent-builder
+# Always run on the build machine (amd64) — Go cross-compiles natively, no QEMU needed
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS agent-builder
 
 RUN apk upgrade --no-cache
 
