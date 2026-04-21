@@ -61,7 +61,7 @@ export default function Layout() {
       fetch('/health').then(r => setServerOnline(r.ok)).catch(() => setServerOnline(false));
     };
     checkHealth();
-    const interval = setInterval(checkHealth, 30000);
+    const interval = setInterval(checkHealth, 5000);
     return () => clearInterval(interval);
   }, []);
 
