@@ -80,13 +80,14 @@ update-version-and-build:
 
     # Build and push all three images in parallel
     - |
+      VERSION="${CI_COMMIT_TAG#v}"
       docker buildx build \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
         --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
         --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
-        --build-arg AGENT_VERSION=${CI_COMMIT_TAG} \
+        --build-arg AGENT_VERSION=${VERSION} \
         -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${BACKEND_IMAGE}:latest" \
         -f backend/Dockerfile . &
@@ -109,7 +110,7 @@ update-version-and-build:
         --push \
         --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
         --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
-        --build-arg OPERATOR_VERSION=${CI_COMMIT_TAG} \
+        --build-arg OPERATOR_VERSION=${VERSION} \
         -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${OPERATOR_IMAGE}:latest" \
         kubernetes-operator/ &
