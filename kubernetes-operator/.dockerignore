@@ -1,0 +1,6 @@
+# Exclude Helm charts — these change on every version bump but are not needed in the Docker build context
+helm/
+
+# Exclude documentation and other non-build files
+*.md
+examples/

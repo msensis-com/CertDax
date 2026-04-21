@@ -1,10 +1,15 @@
 FROM golang:1.23-alpine AS builder
-RUN apk add --no-cache yq
 WORKDIR /app
+
+ARG OPERATOR_VERSION=dev
+
+# Download dependencies first — cached as long as go.mod/go.sum don't change
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy source code and build
 COPY . .
-RUN go mod tidy && go mod download
-RUN VERSION=$(yq '.appVersion' helm/certdax-operator/Chart.yaml) && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=${VERSION}" -o /operator ./main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=${OPERATOR_VERSION}" -o /operator ./main.go
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=builder /operator /operator
