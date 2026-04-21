@@ -1,6 +1,8 @@
+import os
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_agent_target
@@ -304,3 +306,47 @@ def agent_report_status(
 
     db.commit()
     return {"status": "ok"}
+
+
+def _parse_version(v: str) -> tuple:
+    try:
+        return tuple(int(x) for x in v.lstrip("v").split(".") if x.isdigit())
+    except Exception:
+        return (0, 0, 0)
+
+
+@router.get("/update/check")
+def agent_update_check(
+    request: Request,
+    target: DeploymentTarget = Depends(get_agent_target),
+):
+    server_version = request.app.version
+    agent_version = target.agent_version or "0.0.0"
+    update_available = _parse_version(server_version) > _parse_version(agent_version)
+    return {
+        "update_available": update_available,
+        "current_version": agent_version,
+        "latest_version": server_version,
+    }
+
+
+@router.get("/update/download")
+def agent_update_download(
+    target: DeploymentTarget = Depends(get_agent_target),
+):
+    agent_os = (target.agent_os or "").lower()
+    agent_arch = target.agent_arch or "amd64"
+
+    goos = "windows" if "windows" in agent_os else "linux"
+    ext = ".exe" if goos == "windows" else ""
+    filename = f"certdax-agent-{goos}-{agent_arch}{ext}"
+
+    binary_path = os.path.join("agent-dist", filename)
+    if not os.path.isfile(binary_path):
+        raise HTTPException(status_code=404, detail=f"Agent binary not found: {filename}")
+
+    return FileResponse(
+        binary_path,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
