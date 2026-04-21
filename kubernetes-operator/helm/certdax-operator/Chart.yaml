@@ -12,6 +12,6 @@ keywords:
   - certdax
 home: https://certdax.com
 sources:
-  - https://github.com/CertDax/CertDax/tree/main/kubernetes-operator
+  - https://gitlab.certdax.com/certdax/certdax/-/tree/main/kubernetes-operator
 maintainers:
   - name: CertDax
