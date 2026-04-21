@@ -61,9 +61,6 @@ export default function AgentDetailPage() {
   const [editPostDeployScript, setEditPostDeployScript] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
 
-  // Latest agent version from server
-  const [latestVersion, setLatestVersion] = useState<string | null>(null);
-
   // Live logs modal
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
@@ -99,7 +96,6 @@ export default function AgentDetailPage() {
   useEffect(() => {
     fetchAgent();
     fetchCertificates();
-    fetch('/version').then(r => r.json()).then(d => setLatestVersion(d.version)).catch(() => {});
     const interval = setInterval(fetchAgent, 5000);
     return () => clearInterval(interval);
   }, [id]);
@@ -355,18 +351,6 @@ export default function AgentDetailPage() {
   const availableAcmeCerts = certificates.filter((c) => !assignedAcmeIds.has(c.id));
   const availableSsCerts = selfSignedCerts.filter((c) => !assignedSsIds.has(c.id));
 
-  const parseVersion = (v: string) => v.replace(/^v/, '').split('.').map(Number);
-  const isAgentOutdated = (() => {
-    if (!agent || !agent.agent_version || !latestVersion) return false;
-    const a = parseVersion(agent.agent_version);
-    const b = parseVersion(latestVersion);
-    for (let i = 0; i < Math.max(a.length, b.length); i++) {
-      if ((a[i] || 0) < (b[i] || 0)) return true;
-      if ((a[i] || 0) > (b[i] || 0)) return false;
-    }
-    return false;
-  })();
-
   if (loading || !agent) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -430,16 +414,6 @@ export default function AgentDetailPage() {
           </button>
         </div>
       </div>
-
-      {/* Update available banner */}
-      {isAgentOutdated && (
-        <div className="mb-4 flex items-center gap-3 px-4 py-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800">
-          <Download className="w-4 h-4 text-amber-500 shrink-0" />
-          <span>
-            Agent update available: <span className="font-mono">{agent.agent_version}</span> → <span className="font-mono">v{latestVersion}</span>. The agent will update itself automatically.
-          </span>
-        </div>
-      )}
 
       {/* Info cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">

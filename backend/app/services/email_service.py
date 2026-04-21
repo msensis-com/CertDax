@@ -388,3 +388,59 @@ def notify_selfsigned_deleted(
         "deleted_at": deleted_at,
     })
     _send_notification(group_id, subject, body_html, resource_type="self_signed")
+
+
+def notify_operator_outdated(
+    group_id: int | None,
+    operator_name: str,
+    operator_version: str,
+    current_version: str,
+):
+    """Notify group members that their Kubernetes Operator is a major version behind."""
+    subject, body_html = _render_template("operator_outdated", {
+        "operator_name": operator_name,
+        "operator_version": operator_version,
+        "current_version": current_version,
+    })
+    _send_notification(group_id, subject, body_html)
+
+
+def notify_new_version_available(current_version: str, latest_version: str, release_url: str = ""):
+    """Send an email to all admin users when a new CertDax version is available."""
+    db = SessionLocal()
+    try:
+        cfg = _get_smtp_config(db)
+        if not cfg:
+            return
+
+        admin_emails = [
+            u.email
+            for u in db.query(User).filter(User.is_admin.is_(True)).all()
+            if u.email
+        ]
+        if not admin_emails:
+            return
+
+        subject, body_html = _render_template("new_version_available", {
+            "current_version": current_version,
+            "latest_version": latest_version,
+            "release_url": release_url or "https://gitlab.certdax.com",
+        })
+
+        send_email(
+            host=cfg["host"],
+            port=cfg["port"],
+            username=cfg["username"],
+            password=cfg["password"],
+            use_tls=cfg["use_tls"],
+            from_email=cfg["from_email"],
+            from_name=cfg["from_name"],
+            to_emails=admin_emails,
+            subject=subject,
+            body_html=body_html,
+            bcc=True,
+        )
+    except Exception:
+        logger.exception("Failed to send new version notification")
+    finally:
+        db.close()
