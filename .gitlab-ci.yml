@@ -78,6 +78,7 @@ update-version-and-build:
         --push \
         --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
         --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
+        --build-arg OPERATOR_VERSION=${CI_COMMIT_TAG} \
         -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
         -t "${OPERATOR_IMAGE}:latest" \
         kubernetes-operator/ &
