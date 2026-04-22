@@ -277,7 +277,55 @@ def _auto_renew_selfsigned(db, cert):
         logger.exception(f"Failed to auto-renew self-signed certificate {cert.id} ({cert.common_name})")
 
 
-def check_version_and_notify():\n    \"\"\"Check for a new CertDax release and email admins if one is found.\"\"\"\n    global _notified_version\n    if not settings.UPDATE_CHECK_URL:\n        return\n    if not try_acquire_lock(\"scheduler:check_version\", ttl_seconds=3600):\n        return\n    try:\n        from app.main import app as _app\n        current = _app.version\n\n        with httpx.Client(timeout=10.0) as client:\n            resp = client.get(settings.UPDATE_CHECK_URL)\n            resp.raise_for_status()\n            data = resp.json()\n\n        if not data:\n            return\n\n        latest_tag = data[0].get(\"tag_name\", current)\n        release_url = data[0].get(\"_links\", {}).get(\"self\", \"\")\n        latest = latest_tag.lstrip(\"v\")\n\n        def _parse(v: str):\n            return tuple(int(x) for x in v.lstrip(\"v\").split(\".\") if x.isdigit())\n\n        if _parse(latest) <= _parse(current):\n            return\n\n        # Only notify once per discovered version\n        if _notified_version == latest:\n            return\n        _notified_version = latest\n\n        logger.info(f\"New CertDax version available: {latest} (current: {current})\")\n\n        from app.services.email_service import notify_new_version_available\n        notify_new_version_available(\n            current_version=current,\n            latest_version=latest,\n            release_url=release_url,\n        )\n    except Exception:\n        logger.exception(\"Version check failed\")\n    finally:\n        release_lock(\"scheduler:check_version\")\n\n\ndef check_operator_versions():
+def check_version_and_notify():
+    """Check for a new CertDax release and email admins if one is found."""
+    global _notified_version
+    if not settings.UPDATE_CHECK_URL:
+        return
+    if not try_acquire_lock("scheduler:check_version", ttl_seconds=3600):
+        return
+    try:
+        from app.main import app as _app
+        current = _app.version
+
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.get(settings.UPDATE_CHECK_URL)
+            resp.raise_for_status()
+            data = resp.json()
+
+        if not data:
+            return
+
+        latest_tag = data[0].get("tag_name", current)
+        release_url = data[0].get("_links", {}).get("self", "")
+        latest = latest_tag.lstrip("v")
+
+        def _parse(v: str):
+            return tuple(int(x) for x in v.lstrip("v").split(".") if x.isdigit())
+
+        if _parse(latest) <= _parse(current):
+            return
+
+        # Only notify once per discovered version
+        if _notified_version == latest:
+            return
+        _notified_version = latest
+
+        logger.info(f"New CertDax version available: {latest} (current: {current})")
+
+        from app.services.email_service import notify_new_version_available
+        notify_new_version_available(
+            current_version=current,
+            latest_version=latest,
+            release_url=release_url,
+        )
+    except Exception:
+        logger.exception("Version check failed")
+    finally:
+        release_lock("scheduler:check_version")
+
+
+def check_operator_versions():
     """Check all registered K8s operators and remind group members if they are a major version behind."""
     if not try_acquire_lock("scheduler:check_operator_versions", ttl_seconds=3600):
         logger.debug("check_operator_versions: skipped, another instance holds the lock")
