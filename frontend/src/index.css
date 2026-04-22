@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
+body {
+  background-color: #f8fafc; /* slate-50 */
+}
+
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
