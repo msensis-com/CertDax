@@ -94,7 +94,7 @@ export default function Layout() {
   };
 
   return (
-    <div className="flex h-screen">
+    <div className="flex h-screen h-dvh">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
