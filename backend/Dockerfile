@@ -4,7 +4,7 @@ FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS agent-builder
 
 RUN apk upgrade --no-cache
 
-ARG AGENT_VERSION=v1.2.1
+ARG AGENT_VERSION=v1.3.6
 
 WORKDIR /build
 COPY agent/go.mod agent/go.sum ./
