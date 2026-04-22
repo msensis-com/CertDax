@@ -964,7 +964,7 @@ Start-Service CertDaxAgent`}</pre>
                       : '-'}
                     {agent.agent_version && (
                       <span className="ml-1 text-xs text-slate-400">
-                        {agent.agent_version}
+                        v{agent.agent_version}
                       </span>
                     )}
                   </td>

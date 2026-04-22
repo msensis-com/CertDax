@@ -440,7 +440,7 @@ export default function AgentDetailPage() {
             {agent.agent_os || 'Unknown'}
           </p>
           <p className="text-xs text-slate-500">
-            {[agent.agent_arch, agent.agent_version ?? null]
+            {[agent.agent_arch, agent.agent_version ? `v${agent.agent_version}` : null]
               .filter(Boolean)
               .join(' · ') || 'Agent update needed'}
           </p>
