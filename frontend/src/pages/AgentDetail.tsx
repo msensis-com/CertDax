@@ -246,19 +246,25 @@ export default function AgentDetailPage() {
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = async (force = false) => {
     if (!agent) return;
     if (agent.protected && !isAdmin) {
       alert('This agent is locked. Ask an administrator to unlock it before deleting.');
       return;
     }
     const isOnline = agent.status === 'online';
-    const message = isOnline
-      ? 'Delete agent?\n\nThe agent is online, so CertDax will ask it to uninstall itself from the target host (stop the service and remove its files), then delete this record. This cannot be undone.'
-      : 'Delete agent?\n\nThe agent is offline, so this record will be removed immediately. Any leftover files on the host will need to be cleaned up manually. This cannot be undone.';
+    let message: string;
+    if (force) {
+      message = 'Force delete agent?\n\nThis will remove the record immediately without waiting for the agent to self-uninstall. Use this when the agent is running an old version that does not support remote uninstall, or is otherwise unable to clean itself up. Any remaining files on the host will need to be removed manually. This cannot be undone.';
+    } else if (isOnline) {
+      message = 'Delete agent?\n\nThe agent is online, so CertDax will ask it to uninstall itself from the target host (stop the service and remove its files), then delete this record. This cannot be undone.';
+    } else {
+      message = 'Delete agent?\n\nThe agent is offline, so this record will be removed immediately. Any leftover files on the host will need to be cleaned up manually. This cannot be undone.';
+    }
     if (!confirm(message)) return;
     try {
-      const { data } = await api.delete(`/agents/${id}`);
+      const url = force ? `/agents/${id}?force=true` : `/agents/${id}`;
+      const { data } = await api.delete(url);
       if (data?.pending_uninstall) {
         alert('Uninstall requested. The agent will remove itself from the host and the record will disappear within a minute.');
       }
@@ -483,14 +489,24 @@ export default function AgentDetailPage() {
               Uninstalling…
             </span>
           )}
-          <button
-            onClick={handleDelete}
-            disabled={agent.protected && !isAdmin}
-            title={agent.protected && !isAdmin ? 'Locked by an administrator' : 'Delete this agent and uninstall it from the target host'}
-            className="px-3 py-1.5 text-red-500 border border-red-200 rounded-lg hover:bg-red-50 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Delete
-          </button>
+          {agent.pending_uninstall && isAdmin ? (
+            <button
+              onClick={() => handleDelete(true)}
+              title="Force delete this record without waiting for the agent to self-uninstall (use for old agent versions that do not support remote uninstall)."
+              className="px-3 py-1.5 text-white bg-red-600 border border-red-700 rounded-lg hover:bg-red-700 text-sm font-medium"
+            >
+              Force delete
+            </button>
+          ) : (
+            <button
+              onClick={() => handleDelete(false)}
+              disabled={(agent.protected && !isAdmin) || agent.pending_uninstall}
+              title={agent.protected && !isAdmin ? 'Locked by an administrator' : agent.pending_uninstall ? 'Uninstall already in progress' : 'Delete this agent and uninstall it from the target host'}
+              className="px-3 py-1.5 text-red-500 border border-red-200 rounded-lg hover:bg-red-50 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
