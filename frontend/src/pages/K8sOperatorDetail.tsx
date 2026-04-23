@@ -148,19 +148,25 @@ export default function K8sOperatorDetailPage() {
     }
   }, [operator?.last_seen]);
 
-  const handleDelete = async () => {
+  const handleDelete = async (force = false) => {
     if (!operator) return;
     if (operator.protected && !isAdmin) {
       alert('This operator is locked. Ask an administrator to unlock it before deleting.');
       return;
     }
     const isOnline = operator.status === 'online';
-    const message = isOnline
-      ? 'Delete this operator?\n\nThe operator is online, so CertDax will ask it to remove itself from the cluster (delete its own Deployment), then delete this record. This cannot be undone.'
-      : 'Delete this operator?\n\nThe operator is offline, so this record will be removed immediately. Any remaining in-cluster resources (helm release, ServiceAccount, RBAC) will need to be cleaned up manually. This cannot be undone.';
+    let message: string;
+    if (force) {
+      message = 'Force delete operator?\n\nThis will remove the record immediately without waiting for the operator to delete its own Deployment. Use this when the operator is running an old version that does not support remote uninstall. Any remaining in-cluster resources (Deployment, helm release, RBAC) will need to be cleaned up manually. This cannot be undone.';
+    } else if (isOnline) {
+      message = 'Delete this operator?\n\nThe operator is online, so CertDax will ask it to remove itself from the cluster (delete its own Deployment), then delete this record. This cannot be undone.';
+    } else {
+      message = 'Delete this operator?\n\nThe operator is offline, so this record will be removed immediately. Any remaining in-cluster resources (helm release, ServiceAccount, RBAC) will need to be cleaned up manually. This cannot be undone.';
+    }
     if (!confirm(message)) return;
     try {
-      const { data } = await api.delete(`/k8s-operators/${id}`);
+      const url = force ? `/k8s-operators/${id}?force=true` : `/k8s-operators/${id}`;
+      const { data } = await api.delete(url);
       if (data?.pending_uninstall) {
         alert('Uninstall requested. The operator will delete its own Deployment and the record will disappear within a minute.');
       }
@@ -394,15 +400,26 @@ export default function K8sOperatorDetailPage() {
               Uninstalling…
             </span>
           )}
-          <button
-            onClick={handleDelete}
-            disabled={operator.protected && !isAdmin}
-            title={operator.protected && !isAdmin ? 'Locked by an administrator' : 'Delete this operator and remove it from the cluster'}
-            className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Trash2 className="w-4 h-4" />
-            Delete
-          </button>
+          {operator.pending_uninstall && isAdmin ? (
+            <button
+              onClick={() => handleDelete(true)}
+              title="Force delete this record without waiting for the operator to self-uninstall (use for old operator versions that do not support remote uninstall)."
+              className="flex items-center gap-2 px-4 py-2 text-white bg-red-600 hover:bg-red-700 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              Force delete
+            </button>
+          ) : (
+            <button
+              onClick={() => handleDelete(false)}
+              disabled={(operator.protected && !isAdmin) || operator.pending_uninstall}
+              title={operator.protected && !isAdmin ? 'Locked by an administrator' : operator.pending_uninstall ? 'Uninstall already in progress' : 'Delete this operator and remove it from the cluster'}
+              className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
