@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -41,6 +45,53 @@ import (
 var version = "dev"
 
 var scheme = k8sruntime.NewScheme()
+
+// Cluster external IP discovery is cached to avoid hitting the external
+// service on every heartbeat. The value is refreshed periodically.
+var (
+	externalIPCache     string
+	externalIPExpiresAt time.Time
+	externalIPMu        sync.Mutex
+)
+
+// discoverClusterExternalIP returns the public egress IP of the cluster.
+// It queries a public IP echo service with a short timeout. Results are
+// cached for 1 hour. On failure an empty string is returned and the call
+// is retried on the next heartbeat after a short back-off.
+func discoverClusterExternalIP() string {
+	externalIPMu.Lock()
+	defer externalIPMu.Unlock()
+
+	if time.Now().Before(externalIPExpiresAt) && externalIPCache != "" {
+		return externalIPCache
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("https://api.ipify.org")
+	if err != nil {
+		// Back off for 5 minutes on failure
+		externalIPExpiresAt = time.Now().Add(5 * time.Minute)
+		return externalIPCache
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		externalIPExpiresAt = time.Now().Add(5 * time.Minute)
+		return externalIPCache
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64))
+	if err != nil {
+		externalIPExpiresAt = time.Now().Add(5 * time.Minute)
+		return externalIPCache
+	}
+	ip := strings.TrimSpace(string(body))
+	if net.ParseIP(ip) == nil {
+		externalIPExpiresAt = time.Now().Add(5 * time.Minute)
+		return externalIPCache
+	}
+	externalIPCache = ip
+	externalIPExpiresAt = time.Now().Add(1 * time.Hour)
+	return externalIPCache
+}
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
@@ -467,7 +518,9 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 				DashboardManaged: isDashboardManaged,
 			})
 		}
-	}
+	}PodIP:               os.Getenv("POD_IP"),
+		NodeName:            os.Getenv("NODE_NAME"),
+		ClusterExternalIP:   discoverClusterExternalIP(
 
 	// Collect last error from any failed cert (skip pending/waiting states)
 	var lastError string

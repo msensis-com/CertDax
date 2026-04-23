@@ -28,7 +28,9 @@ class K8sHeartbeat(BaseModel):
     operator_version: str | None = None
     kubernetes_version: str | None = None
     pod_name: str | None = None
+    pod_ip: str | None = None
     node_name: str | None = None
+    cluster_external_ip: str | None = None
     cpu_usage: str | None = None
     memory_usage: str | None = None
     memory_limit: str | None = None
@@ -70,7 +72,10 @@ def heartbeat(
     operator.operator_version = data.operator_version
     operator.kubernetes_version = data.kubernetes_version
     operator.pod_name = data.pod_name
+    operator.pod_ip = data.pod_ip
     operator.node_name = data.node_name
+    if data.cluster_external_ip:
+        operator.cluster_external_ip = data.cluster_external_ip
     if data.cpu_usage:
         operator.cpu_usage = data.cpu_usage
     operator.memory_usage = data.memory_usage

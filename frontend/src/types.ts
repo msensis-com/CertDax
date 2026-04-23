@@ -242,7 +242,9 @@ export interface K8sOperator {
   operator_version: string | null;
   kubernetes_version: string | null;
   pod_name: string | null;
+  pod_ip: string | null;
   node_name: string | null;
+  cluster_external_ip: string | null;
   cpu_usage: string | null;
   memory_usage: string | null;
   memory_limit: string | null;

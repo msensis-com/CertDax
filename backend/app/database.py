@@ -285,6 +285,12 @@ def _migrate_db():
         if "available_namespaces_json" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN available_namespaces_json TEXT"))
+        if "pod_ip" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN pod_ip VARCHAR(45)"))
+        if "cluster_external_ip" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN cluster_external_ip VARCHAR(45)"))
 
     # --- K8s deployments table ---
     if "k8s_deployments" not in existing_tables:
