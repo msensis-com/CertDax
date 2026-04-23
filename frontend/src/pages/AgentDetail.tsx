@@ -22,6 +22,8 @@ import {
   Monitor,
   ChevronRight,
   ScrollText,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import api from '../services/api';
 import type { AgentDetail, Certificate, SelfSignedCertificate } from '../types';
@@ -77,6 +79,17 @@ export default function AgentDetailPage() {
   // Keys that have been confirmed removed — shown briefly with a green
   // "Removed" badge before the row disappears.
   const [removedKeys, setRemovedKeys] = useState<Set<string>>(new Set());
+
+  // Admin status (controls the protection-lock toggle).
+  const [isAdmin, setIsAdmin] = useState(false);
+  // Whether we're currently toggling the lock — disables the button.
+  const [togglingLock, setTogglingLock] = useState(false);
+
+  useEffect(() => {
+    api.get('/auth/me')
+      .then(({ data }) => setIsAdmin(!!data?.is_admin))
+      .catch(() => setIsAdmin(false));
+  }, []);
 
   const fetchAgent = async () => {
     const { data } = await api.get(`/agents/${id}`);
@@ -234,9 +247,40 @@ export default function AgentDetailPage() {
   };
 
   const handleDelete = async () => {
-    if (!confirm('Delete agent? This cannot be undone.')) return;
-    await api.delete(`/agents/${id}`);
-    navigate('/agents');
+    if (!agent) return;
+    if (agent.protected && !isAdmin) {
+      alert('This agent is locked. Ask an administrator to unlock it before deleting.');
+      return;
+    }
+    const isOnline = agent.status === 'online';
+    const message = isOnline
+      ? 'Delete agent?\n\nThe agent is online, so CertDax will ask it to uninstall itself from the target host (stop the service and remove its files), then delete this record. This cannot be undone.'
+      : 'Delete agent?\n\nThe agent is offline, so this record will be removed immediately. Any leftover files on the host will need to be cleaned up manually. This cannot be undone.';
+    if (!confirm(message)) return;
+    try {
+      const { data } = await api.delete(`/agents/${id}`);
+      if (data?.pending_uninstall) {
+        alert('Uninstall requested. The agent will remove itself from the host and the record will disappear within a minute.');
+      }
+      navigate('/agents');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { detail?: string } }; message?: string };
+      alert(e?.response?.data?.detail || e?.message || 'Failed to delete agent');
+    }
+  };
+
+  const handleToggleLock = async () => {
+    if (!agent) return;
+    setTogglingLock(true);
+    try {
+      await api.put(`/agents/${id}/protected`, { protected: !agent.protected });
+      await fetchAgent();
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { detail?: string } }; message?: string };
+      alert(e?.response?.data?.detail || e?.message || 'Failed to toggle lock');
+    } finally {
+      setTogglingLock(false);
+    }
   };
 
   const startEditSettings = () => {
@@ -406,9 +450,44 @@ export default function AgentDetailPage() {
               </span>
             )}
           </button>
+          {isAdmin && (
+            <button
+              onClick={handleToggleLock}
+              disabled={togglingLock}
+              title={agent.protected ? 'Unlock: allow this agent to be deleted' : 'Lock: prevent this agent from being deleted by non-administrators'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-sm font-medium disabled:opacity-50 ${
+                agent.protected
+                  ? 'text-amber-700 border-amber-200 hover:bg-amber-50 bg-amber-50'
+                  : 'text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {agent.protected ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+              {agent.protected ? 'Locked' : 'Unlocked'}
+            </button>
+          )}
+          {agent.protected && !isAdmin && (
+            <span
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-sm font-medium"
+              title="This agent is locked by an administrator and cannot be deleted."
+            >
+              <Lock className="w-4 h-4" />
+              Locked
+            </span>
+          )}
+          {agent.pending_uninstall && (
+            <span
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-orange-700 border border-orange-200 rounded-lg text-sm font-medium"
+              title="Uninstall requested; waiting for the agent to remove itself from the host."
+            >
+              <Trash2 className="w-4 h-4" />
+              Uninstalling…
+            </span>
+          )}
           <button
             onClick={handleDelete}
-            className="px-3 py-1.5 text-red-500 border border-red-200 rounded-lg hover:bg-red-50 text-sm font-medium"
+            disabled={agent.protected && !isAdmin}
+            title={agent.protected && !isAdmin ? 'Locked by an administrator' : 'Delete this agent and uninstall it from the target host'}
+            className="px-3 py-1.5 text-red-500 border border-red-200 rounded-lg hover:bg-red-50 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Delete
           </button>

@@ -79,6 +79,8 @@ export interface DeploymentTarget {
   agent_arch: string | null;
   agent_version: string | null;
   agent_ip: string | null;
+  protected: boolean;
+  pending_uninstall: boolean;
   created_at: string;
 }
 
@@ -258,6 +260,8 @@ export interface K8sOperator {
   last_seen: string | null;
   last_error: string | null;
   recent_logs: string[];
+  protected: boolean;
+  pending_uninstall: boolean;
   created_at: string;
 }
 

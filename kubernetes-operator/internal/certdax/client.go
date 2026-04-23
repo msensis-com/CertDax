@@ -144,6 +144,7 @@ type HeartbeatResponse struct {
 	Status              string               `json:"status"`
 	DesiredCertificates []DesiredCertificate  `json:"desired_certificates,omitempty"`
 	DeleteCertificates  []DeleteCertificate   `json:"delete_certificates,omitempty"`
+	PendingUninstall    bool                 `json:"pending_uninstall,omitempty"`
 }
 
 // DeleteCertificate represents a certificate CR to delete from the cluster.
@@ -191,6 +192,30 @@ func (c *Client) SendHeartbeat(payload *HeartbeatPayload) (*HeartbeatResponse, e
 	}
 
 	return &hbResp, nil
+}
+
+// AckUninstalled tells the server the operator acknowledges the self-uninstall
+// request. The server deletes the operator's DB record upon this call, so the
+// operator's token becomes invalid immediately after.
+func (c *Client) AckUninstalled() error {
+	url := fmt.Sprintf("%s/k8s-operator/uninstalled", c.BaseURL)
+	req, err := http.NewRequest("POST", url, bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return fmt.Errorf("creating uninstall ack request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("sending uninstall ack: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("uninstall ack returned %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
 }
 
 // CertificateRequestPayload is sent to POST /k8s/certificates/request.

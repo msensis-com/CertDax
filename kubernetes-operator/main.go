@@ -16,6 +16,7 @@ import (
 
 	networkingv1 "k8s.io/api/networking/v1"
 	corev1 "k8s.io/api/core/v1"
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -231,6 +232,12 @@ func runHeartbeat(heartbeatClient *certdax.Client, k8sClient client.Client, watc
 			continue
 		}
 
+		// Handle dashboard-initiated self-uninstall request.
+		if hbResp.PendingUninstall {
+			handleSelfUninstall(heartbeatClient, k8sClient, logger)
+			return
+		}
+
 		// Reconcile desired certificates from the dashboard
 		if len(hbResp.DesiredCertificates) > 0 || true {
 			reconcileDesiredCertificates(k8sClient, watchNamespace, hbResp.DesiredCertificates, logger)
@@ -241,6 +248,57 @@ func runHeartbeat(heartbeatClient *certdax.Client, k8sClient client.Client, watc
 			deleteCertificateCRs(k8sClient, watchNamespace, hbResp.DeleteCertificates, logger)
 		}
 	}
+}
+
+// handleSelfUninstall is invoked when the CertDax backend requests that this
+// operator remove itself from the cluster. The operator acknowledges the
+// request (which causes the server to delete its DB record), then deletes its
+// own Deployment resource. Kubernetes terminates the pod shortly after, so we
+// also exit the process as a fallback.
+func handleSelfUninstall(apiClient *certdax.Client, k8sClient client.Client, logger logr.Logger) {
+	logger.Info("Received self-uninstall request from CertDax dashboard")
+
+	// Acknowledge first so the server deletes our record even if the in-cluster
+	// cleanup fails.
+	if err := apiClient.AckUninstalled(); err != nil {
+		logger.Error(err, "Failed to acknowledge uninstall (will continue cleanup regardless)")
+	} else {
+		logger.Info("CertDax server acknowledged uninstall; operator record deleted")
+	}
+
+	// Delete our own Deployment so the cluster stops running us.
+	podNamespace := os.Getenv("POD_NAMESPACE")
+	deploymentName := os.Getenv("DEPLOYMENT_NAME")
+	if podNamespace == "" || deploymentName == "" {
+		logger.Info("POD_NAMESPACE or DEPLOYMENT_NAME env var missing; cannot auto-delete own Deployment. Remove the helm release manually.",
+			"namespace", podNamespace, "deployment", deploymentName)
+	} else {
+		dep := &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      deploymentName,
+				Namespace: podNamespace,
+			},
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := k8sClient.Delete(ctx, dep); err != nil {
+			if k8serrors.IsNotFound(err) {
+				logger.Info("Operator Deployment already gone", "deployment", deploymentName, "namespace", podNamespace)
+			} else {
+				logger.Error(err, "Failed to delete operator Deployment",
+					"deployment", deploymentName, "namespace", podNamespace)
+			}
+		} else {
+			logger.Info("Deleted operator Deployment; pod will be terminated by kubelet",
+				"deployment", deploymentName, "namespace", podNamespace)
+		}
+	}
+
+	// Give the API server a moment to propagate the deletion, then exit the
+	// process so the pod is replaced with nothing (since the Deployment is gone).
+	time.Sleep(5 * time.Second)
+	logger.Info("Operator exiting after self-uninstall")
+	os.Exit(0)
 }
 
 const dashboardManagedLabel = "certdax.com/dashboard-managed"

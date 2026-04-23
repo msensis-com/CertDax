@@ -46,7 +46,22 @@ def agent_heartbeat(
         import json
         target.recent_logs = json.dumps(req.recent_logs[-200:])
     db.commit()
-    return {"status": "ok"}
+    return {"status": "ok", "pending_uninstall": bool(target.pending_uninstall)}
+
+
+@router.post("/uninstalled")
+def agent_uninstalled(
+    target: DeploymentTarget = Depends(get_agent_target),
+    db: Session = Depends(get_db),
+):
+    """Agent acknowledges that it has uninstalled itself from the host.
+
+    After this call, the server deletes the DB record. The agent should exit
+    its process immediately after calling this endpoint (its token is now invalid).
+    """
+    db.delete(target)
+    db.commit()
+    return {"status": "deleted"}
 
 
 @router.get("/poll", response_model=list[CertificateDeploymentResponse])

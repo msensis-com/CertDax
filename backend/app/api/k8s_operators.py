@@ -8,7 +8,7 @@ import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -128,6 +128,8 @@ def _operator_response(op: K8sOperator, db: Session | None = None) -> dict:
         "recent_logs": _parse_logs(op.recent_logs),
         "certificates": certificates,
         "available_namespaces": available_namespaces,
+        "protected": bool(op.protected),
+        "pending_uninstall": bool(op.pending_uninstall),
         "created_at": op.created_at.isoformat() if op.created_at else None,
     }
 
@@ -210,6 +212,7 @@ def get_operator(
 @router.delete("/{operator_id}", summary="Delete K8s operator")
 def delete_operator(
     operator_id: int,
+    force: bool = Query(default=False, description="Force immediate DB deletion without waiting for operator self-uninstall (admin only)"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -221,6 +224,32 @@ def delete_operator(
     )
     if not op:
         raise HTTPException(status_code=404, detail="Operator not found")
+
+    # Protection lock: only admins may delete a protected operator.
+    if op.protected and not user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="This operator is locked. Ask an administrator to unlock it before deleting.",
+        )
+    if force and not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only administrators may force deletion.")
+
+    # If operator is online, request remote self-uninstall.
+    is_online = False
+    if op.last_seen is not None:
+        last_seen = op.last_seen
+        if last_seen.tzinfo is None:
+            last_seen = last_seen.replace(tzinfo=timezone.utc)
+        is_online = (datetime.now(timezone.utc) - last_seen) < timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
+
+    if is_online and not force:
+        op.pending_uninstall = True
+        db.commit()
+        return {
+            "detail": "Uninstall requested. The operator will remove its in-cluster resources, then this record will be deleted.",
+            "pending_uninstall": True,
+        }
+
     # Delete the linked API key
     if op.api_key_id:
         linked_key = db.query(ApiKey).filter(ApiKey.id == op.api_key_id).first()
@@ -229,6 +258,36 @@ def delete_operator(
     db.delete(op)
     db.commit()
     return {"status": "deleted"}
+
+
+@router.put("/{operator_id}/protected", summary="Toggle K8s operator protection lock (admin only)")
+def set_operator_protected(
+    operator_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Toggle the protection lock on an operator. Admin only."""
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    gids = visible_group_ids(db, user, "k8s_operators")
+    op = (
+        db.query(K8sOperator)
+        .filter(K8sOperator.id == operator_id, K8sOperator.group_id.in_(gids))
+        .first()
+    )
+    if not op:
+        raise HTTPException(status_code=404, detail="Operator not found")
+
+    value = payload.get("protected")
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=400, detail="'protected' must be a boolean")
+
+    op.protected = value
+    db.commit()
+    db.refresh(op)
+    return {"protected": bool(op.protected)}
 
 
 @router.post("/{operator_id}/regenerate-token", summary="Regenerate operator token")

@@ -37,6 +37,12 @@ class K8sOperator(Base):
     managed_certs_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     available_namespaces_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     pending_cr_deletions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    protected: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    pending_uninstall: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     api_key_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True
     )
