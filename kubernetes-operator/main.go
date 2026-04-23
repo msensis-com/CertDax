@@ -518,9 +518,7 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 				DashboardManaged: isDashboardManaged,
 			})
 		}
-	}PodIP:               os.Getenv("POD_IP"),
-		NodeName:            os.Getenv("NODE_NAME"),
-		ClusterExternalIP:   discoverClusterExternalIP(
+	}
 
 	// Collect last error from any failed cert (skip pending/waiting states)
 	var lastError string
@@ -567,7 +565,9 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 		OperatorVersion:     version,
 		KubernetesVersion:   k8sVersion,
 		PodName:             os.Getenv("POD_NAME"),
+		PodIP:               os.Getenv("POD_IP"),
 		NodeName:            os.Getenv("NODE_NAME"),
+		ClusterExternalIP:   discoverClusterExternalIP(),
 		CPUUsage:            cpuPercent,
 		MemoryUsage:         fmt.Sprintf("%.1f MiB", float64(memStats.Alloc)/1024/1024),
 		ManagedCertificates: managed,
