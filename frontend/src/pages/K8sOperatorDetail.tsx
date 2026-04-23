@@ -602,6 +602,10 @@ kubectl get cdxcert`}
               <dt className="text-sm text-slate-500">Kubernetes version</dt>
               <dd className="text-sm font-medium text-slate-900">{operator.kubernetes_version || '-'}</dd>
             </div>
+            <div className="flex justify-between">
+              <dt className="text-sm text-slate-500">External IP</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.cluster_external_ip || '-'}</dd>
+            </div>
           </dl>
         </div>
 
@@ -615,6 +619,10 @@ kubectl get cdxcert`}
             <div className="flex justify-between">
               <dt className="text-sm text-slate-500">Pod name</dt>
               <dd className="text-sm font-medium text-slate-900 font-mono">{operator.pod_name || '-'}</dd>
+            </div>
+            <div className="flex justify-between">
+              <dt className="text-sm text-slate-500">Pod IP</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.pod_ip || '-'}</dd>
             </div>
             <div className="flex justify-between">
               <dt className="text-sm text-slate-500">Node</dt>

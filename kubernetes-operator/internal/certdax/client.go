@@ -112,7 +112,9 @@ type HeartbeatPayload struct {
 	OperatorVersion     string        `json:"operator_version,omitempty"`
 	KubernetesVersion   string        `json:"kubernetes_version,omitempty"`
 	PodName             string        `json:"pod_name,omitempty"`
+	PodIP               string        `json:"pod_ip,omitempty"`
 	NodeName            string        `json:"node_name,omitempty"`
+	ClusterExternalIP   string        `json:"cluster_external_ip,omitempty"`
 	CPUUsage            string        `json:"cpu_usage,omitempty"`
 	MemoryUsage         string        `json:"memory_usage,omitempty"`
 	MemoryLimit         string        `json:"memory_limit,omitempty"`
