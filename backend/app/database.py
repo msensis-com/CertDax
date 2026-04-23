@@ -109,6 +109,8 @@ def _migrate_db():
             ("post_deploy_script", "TEXT"),
             ("os_type", "VARCHAR(10) DEFAULT 'linux'"),
             ("recent_logs", "TEXT"),
+            ("protected", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("pending_uninstall", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:
@@ -291,6 +293,12 @@ def _migrate_db():
         if "cluster_external_ip" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN cluster_external_ip VARCHAR(45)"))
+        if "protected" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN protected BOOLEAN NOT NULL DEFAULT FALSE"))
+        if "pending_uninstall" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN pending_uninstall BOOLEAN NOT NULL DEFAULT FALSE"))
 
     # --- K8s deployments table ---
     if "k8s_deployments" not in existing_tables:

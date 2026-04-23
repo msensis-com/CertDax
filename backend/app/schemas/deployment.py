@@ -36,6 +36,8 @@ class DeploymentTargetResponse(BaseModel):
     agent_arch: str | None = None
     agent_version: str | None = None
     agent_ip: str | None = None
+    protected: bool = False
+    pending_uninstall: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}

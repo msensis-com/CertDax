@@ -141,4 +141,25 @@ def heartbeat(
         {"certificate_id": p["certificate_id"], "type": p["certificate_type"]}
         for p in filtered_pending
     ]
-    return {"status": "ok", "desired_certificates": desired, "delete_certificates": delete_certs}
+    return {"status": "ok", "desired_certificates": desired, "delete_certificates": delete_certs, "pending_uninstall": bool(operator.pending_uninstall)}
+
+
+@router.post("/uninstalled", summary="K8s operator self-uninstall acknowledgement")
+def operator_uninstalled(
+    db: Session = Depends(get_db),
+    operator: K8sOperator = Depends(get_k8s_operator),
+):
+    """Operator confirms it has deleted its own in-cluster resources.
+
+    The server removes the operator DB record after this call. The operator pod
+    should exit (and will be terminated by the API server when its Deployment
+    is removed).
+    """
+    from app.models.api_key import ApiKey
+    if operator.api_key_id:
+        linked_key = db.query(ApiKey).filter(ApiKey.id == operator.api_key_id).first()
+        if linked_key:
+            db.delete(linked_key)
+    db.delete(operator)
+    db.commit()
+    return {"status": "deleted"}

@@ -18,6 +18,7 @@ import {
   Server,
   ScrollText,
   Lock,
+  Unlock,
   CheckCircle,
   XCircle,
   Clock,
@@ -47,6 +48,16 @@ export default function K8sOperatorDetailPage() {
   const [showSetupGuide, setShowSetupGuide] = useState<boolean | null>(null);
   const logContainerRef = useRef<HTMLDivElement>(null);
   const prevLogCountRef = useRef(0);
+
+  // Admin flag controls whether the lock toggle is shown.
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [togglingLock, setTogglingLock] = useState(false);
+
+  useEffect(() => {
+    api.get('/auth/me')
+      .then(({ data }) => setIsAdmin(!!data?.is_admin))
+      .catch(() => setIsAdmin(false));
+  }, []);
 
   // Credentials passed from create flow (only available once)
   const initialCredentials = useRef(
@@ -138,9 +149,40 @@ export default function K8sOperatorDetailPage() {
   }, [operator?.last_seen]);
 
   const handleDelete = async () => {
-    if (!confirm('Delete this operator? This cannot be undone.')) return;
-    await api.delete(`/k8s-operators/${id}`);
-    navigate('/k8s-operators');
+    if (!operator) return;
+    if (operator.protected && !isAdmin) {
+      alert('This operator is locked. Ask an administrator to unlock it before deleting.');
+      return;
+    }
+    const isOnline = operator.status === 'online';
+    const message = isOnline
+      ? 'Delete this operator?\n\nThe operator is online, so CertDax will ask it to remove itself from the cluster (delete its own Deployment), then delete this record. This cannot be undone.'
+      : 'Delete this operator?\n\nThe operator is offline, so this record will be removed immediately. Any remaining in-cluster resources (helm release, ServiceAccount, RBAC) will need to be cleaned up manually. This cannot be undone.';
+    if (!confirm(message)) return;
+    try {
+      const { data } = await api.delete(`/k8s-operators/${id}`);
+      if (data?.pending_uninstall) {
+        alert('Uninstall requested. The operator will delete its own Deployment and the record will disappear within a minute.');
+      }
+      navigate('/k8s-operators');
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { detail?: string } }; message?: string };
+      alert(e?.response?.data?.detail || e?.message || 'Failed to delete operator');
+    }
+  };
+
+  const handleToggleLock = async () => {
+    if (!operator) return;
+    setTogglingLock(true);
+    try {
+      await api.put(`/k8s-operators/${id}/protected`, { protected: !operator.protected });
+      await fetchOperator();
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { detail?: string } }; message?: string };
+      alert(e?.response?.data?.detail || e?.message || 'Failed to toggle lock');
+    } finally {
+      setTogglingLock(false);
+    }
   };
 
   const handleRegenerateToken = async () => {
@@ -319,9 +361,44 @@ export default function K8sOperatorDetailPage() {
               </span>
             )}
           </button>
+          {isAdmin && (
+            <button
+              onClick={handleToggleLock}
+              disabled={togglingLock}
+              title={operator.protected ? 'Unlock: allow this operator to be deleted' : 'Lock: prevent this operator from being deleted by non-administrators'}
+              className={`flex items-center gap-2 px-4 py-2 border rounded-lg text-sm font-medium transition-colors disabled:opacity-50 ${
+                operator.protected
+                  ? 'text-amber-700 border-amber-200 bg-amber-50 hover:bg-amber-100'
+                  : 'text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {operator.protected ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+              {operator.protected ? 'Locked' : 'Unlocked'}
+            </button>
+          )}
+          {operator.protected && !isAdmin && (
+            <span
+              className="flex items-center gap-2 px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-sm font-medium"
+              title="This operator is locked by an administrator and cannot be deleted."
+            >
+              <Lock className="w-4 h-4" />
+              Locked
+            </span>
+          )}
+          {operator.pending_uninstall && (
+            <span
+              className="flex items-center gap-2 px-4 py-2 bg-orange-50 text-orange-700 border border-orange-200 rounded-lg text-sm font-medium"
+              title="Uninstall requested; waiting for the operator to remove itself from the cluster."
+            >
+              <Trash2 className="w-4 h-4" />
+              Uninstalling…
+            </span>
+          )}
           <button
             onClick={handleDelete}
-            className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors"
+            disabled={operator.protected && !isAdmin}
+            title={operator.protected && !isAdmin ? 'Locked by an administrator' : 'Delete this operator and remove it from the cluster'}
+            className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Trash2 className="w-4 h-4" />
             Delete

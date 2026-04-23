@@ -333,6 +333,7 @@ def update_agent(
 @router.delete("/{agent_id}")
 def delete_agent(
     agent_id: int,
+    force: bool = Query(default=False, description="Force immediate DB deletion without waiting for agent self-uninstall (admin only)"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -340,9 +341,70 @@ def delete_agent(
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
 
+    # Protection lock: only admins may delete a protected agent.
+    if target.protected and not user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="This agent is locked. Ask an administrator to unlock it before deleting.",
+        )
+
+    if force and not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only administrators may force deletion.")
+
+    # Determine if agent is reachable: online -> request remote self-uninstall.
+    now = datetime.now(timezone.utc)
+    is_online = False
+    if target.last_seen is not None:
+        last_seen = target.last_seen
+        if last_seen.tzinfo is None:
+            last_seen = last_seen.replace(tzinfo=timezone.utc)
+        is_online = (now - last_seen) < timedelta(seconds=OFFLINE_THRESHOLD_SECONDS)
+
+    if is_online and not force:
+        # Request remote self-uninstall. The DB row will be deleted once the
+        # agent acknowledges via POST /api/agent/uninstalled.
+        target.pending_uninstall = True
+        db.commit()
+        return {
+            "detail": "Uninstall requested. The agent will remove itself from the target host and then this record will be deleted.",
+            "pending_uninstall": True,
+        }
+
     db.delete(target)
     db.commit()
     return {"detail": "Agent deleted"}
+
+
+@router.put("/{agent_id}/protected")
+def set_agent_protected(
+    agent_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Toggle the protection lock on an agent. Admin only.
+
+    When protected=True, non-admin users cannot delete the agent until the
+    lock is cleared.
+    """
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    target = db.query(DeploymentTarget).filter(
+        DeploymentTarget.id == agent_id,
+        DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    value = payload.get("protected")
+    if not isinstance(value, bool):
+        raise HTTPException(status_code=400, detail="'protected' must be a boolean")
+
+    target.protected = value
+    db.commit()
+    db.refresh(target)
+    return {"protected": target.protected}
 
 
 @router.post("/{agent_id}/regenerate-token")
