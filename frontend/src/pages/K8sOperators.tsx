@@ -7,6 +7,8 @@ import {
   Wifi,
   WifiOff,
   ChevronRight,
+  Search,
+  Filter,
 } from 'lucide-react';
 import api from '../services/api';
 import type { K8sOperator } from '../types';
@@ -17,6 +19,8 @@ export default function K8sOperators() {
   const [operators, setOperators] = useState<K8sOperator[]>([]);
   const [loading, setLoading] = useState(true);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('');
 
   // Form state
   const [name, setName] = useState('');
@@ -163,7 +167,58 @@ export default function K8sOperators() {
       )}
 
       {/* Operator list */}
+      {(() => {
+        const q = filterQuery.toLowerCase();
+        const filtered = operators.filter((op) => {
+          if (q) {
+            const haystack = [
+              op.name,
+              op.cluster_name,
+              op.namespace,
+              op.pod_name,
+              op.pod_ip,
+              op.cluster_external_ip,
+              op.node_name,
+            ]
+              .filter(Boolean)
+              .join(' ')
+              .toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
+          if (filterStatus && op.status !== filterStatus) return false;
+          return true;
+        });
+        return (
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-clip">
+        {/* Filter bar */}
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap gap-2 items-center bg-slate-50">
+          <div className="relative flex-1 min-w-48">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            <input
+              type="text"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              placeholder="Search name, cluster, namespace or IP..."
+              className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white"
+            />
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+            {[{ value: '', label: 'All' }, { value: 'online', label: 'Online' }, { value: 'offline', label: 'Offline' }].map((f) => (
+              <button
+                key={f.value}
+                onClick={() => setFilterStatus(f.value)}
+                className={`px-2.5 py-1 text-xs rounded-md border transition-colors ${
+                  filterStatus === f.value
+                    ? 'bg-emerald-500 text-white border-emerald-500'
+                    : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="overflow-x-auto">
         <table className="w-full min-w-[600px]">
           <thead className="bg-slate-50">
@@ -201,8 +256,14 @@ export default function K8sOperators() {
                   </p>
                 </td>
               </tr>
+            ) : filtered.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
+                  <p className="font-medium">No operators match the current filters</p>
+                </td>
+              </tr>
             ) : (
-              operators.map((op) => (
+              filtered.map((op) => (
                 <tr
                   key={op.id}
                   className="hover:bg-slate-50 cursor-pointer"
@@ -253,6 +314,8 @@ export default function K8sOperators() {
         </table>
         </div>
       </div>
+        );
+      })()}
     </div>
   );
 }

@@ -825,7 +825,7 @@ Start-Service CertDaxAgent`}</pre>
       {(() => {
         const q = filterName.toLowerCase();
         const filtered = agents.filter((a) => {
-          if (q && !a.name.toLowerCase().includes(q) && !a.hostname.toLowerCase().includes(q)) return false;
+          if (q && !a.name.toLowerCase().includes(q) && !a.hostname.toLowerCase().includes(q) && !(a.agent_ip ?? '').toLowerCase().includes(q)) return false;
           if (filterOs && a.os_type !== filterOs) return false;
           if (filterStatus && a.status !== filterStatus) return false;
           return true;
@@ -840,7 +840,7 @@ Start-Service CertDaxAgent`}</pre>
               type="text"
               value={filterName}
               onChange={(e) => setFilterName(e.target.value)}
-              placeholder="Search name or hostname..."
+              placeholder="Search name, hostname or IP..."
               className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white"
             />
           </div>
