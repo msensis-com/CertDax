@@ -1,5 +1,19 @@
 # Changelog
 
+## v5.1.10 — 2026-04-24
+
+### 🐛 Fixes
+- fix(agent/windows): detach uninstaller from service job object (b8f91f2)
+
+### 🔧 Other changes
+- update (c65794c)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.9...v5.1.10)
+
+---
+
+
 ## v5.1.9 — 2026-04-24
 
 ### 🐛 Fixes
