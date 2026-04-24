@@ -62,6 +62,9 @@ def create_user(
     if db.query(User).filter(User.username == req.username).first():
         raise HTTPException(status_code=400, detail="Username already exists")
 
+    if req.email and db.query(User).filter(User.email == req.email).first():
+        raise HTTPException(status_code=400, detail="Email already exists")
+
     if req.group_id:
         group = db.query(Group).filter(Group.id == req.group_id).first()
         if not group:
@@ -114,6 +117,8 @@ def update_user(
         user.username = req.username
 
     if req.email is not None:
+        if req.email and db.query(User).filter(User.email == req.email, User.id != user_id).first():
+            raise HTTPException(status_code=400, detail="Email already exists")
         user.email = req.email
 
     if req.password is not None:
