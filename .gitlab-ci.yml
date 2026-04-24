@@ -1,5 +1,6 @@
 stages:
   - update-deps
+  - sync
   - build
   - release
 
@@ -49,6 +50,45 @@ variables:
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
+
+# Fast-forward (or merge) the tagged commit into the default branch before
+# the release is built. This keeps `main` in sync with `develop` whenever a
+# tag is pushed, so the tagged commit is reachable from the default branch.
+sync-to-default-branch:
+  stage: sync
+  rules:
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin --tags --prune
+  script:
+    - |
+      set -eu
+
+      # Resolve the commit the tag points to (CI checks out a detached HEAD).
+      TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+      DEFAULT="$CI_DEFAULT_BRANCH"
+
+      git checkout "$DEFAULT"
+      git pull --ff-only origin "$DEFAULT"
+
+      if git merge-base --is-ancestor "$TAG_SHA" "HEAD"; then
+        echo "Tag ${CI_COMMIT_TAG} (${TAG_SHA}) is already contained in ${DEFAULT}; nothing to do."
+        exit 0
+      fi
+
+      # Prefer a fast-forward if possible; otherwise create a merge commit.
+      if git merge-base --is-ancestor "HEAD" "$TAG_SHA"; then
+        echo "Fast-forwarding ${DEFAULT} to ${CI_COMMIT_TAG}."
+        git merge --ff-only "$TAG_SHA"
+      else
+        echo "Merging ${CI_COMMIT_TAG} into ${DEFAULT} (non-fast-forward)."
+        git merge --no-ff "$TAG_SHA" -m "Merge tag ${CI_COMMIT_TAG} into ${DEFAULT} [skip ci]"
+      fi
+
+      git push origin "$DEFAULT"
 
 update-version-and-build:
   stage: build
