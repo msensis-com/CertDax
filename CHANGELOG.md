@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.11 — 2026-04-24
+
+### ✨ Features
+- feat(ci): sync tagged commit into default branch before build (6638354)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.10...v5.1.11)
+
+---
+
+
 ## v5.1.10 — 2026-04-24
 
 ### 🐛 Fixes
