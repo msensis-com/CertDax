@@ -167,12 +167,13 @@ create-release:
         || true)
 
       # Categorize conventional-commit style subjects; everything else goes to "Other".
-      FEATURES=""
-      FIXES=""
-      OPS=""      # chore / ci / build / refactor / perf / docs / style / test
-      OTHER=""
+      # Use per-category temp files so we never rely on multi-line shell strings
+      # (which would break the YAML block scalar indentation).
+      : > /tmp/features.txt
+      : > /tmp/fixes.txt
+      : > /tmp/ops.txt
+      : > /tmp/other.txt
 
-      # Use a temp file so we can loop safely in POSIX sh.
       echo "$COMMITS" > /tmp/commits.txt
 
       while IFS='|' read -r subject sha; do
@@ -181,17 +182,13 @@ create-release:
         line="- ${subject} (${sha})"
         case "$lower" in
           feat:*|feat\(*|feature:*)
-            FEATURES="${FEATURES}${line}
-" ;;
+            echo "$line" >> /tmp/features.txt ;;
           fix:*|fix\(*|bugfix:*|hotfix:*)
-            FIXES="${FIXES}${line}
-" ;;
+            echo "$line" >> /tmp/fixes.txt ;;
           chore:*|chore\(*|ci:*|ci\(*|build:*|build\(*|refactor:*|refactor\(*|perf:*|perf\(*|docs:*|docs\(*|style:*|style\(*|test:*|test\(*)
-            OPS="${OPS}${line}
-" ;;
+            echo "$line" >> /tmp/ops.txt ;;
           *)
-            OTHER="${OTHER}${line}
-" ;;
+            echo "$line" >> /tmp/other.txt ;;
         esac
       done < /tmp/commits.txt
 
@@ -205,21 +202,25 @@ create-release:
         fi
         echo
 
-        if [ -n "$FEATURES" ]; then
+        if [ -s /tmp/features.txt ]; then
           echo "### ✨ Features"
-          printf '%s\n' "$FEATURES"
+          cat /tmp/features.txt
+          echo
         fi
-        if [ -n "$FIXES" ]; then
+        if [ -s /tmp/fixes.txt ]; then
           echo "### 🐛 Fixes"
-          printf '%s\n' "$FIXES"
+          cat /tmp/fixes.txt
+          echo
         fi
-        if [ -n "$OTHER" ]; then
+        if [ -s /tmp/other.txt ]; then
           echo "### 🔧 Other changes"
-          printf '%s\n' "$OTHER"
+          cat /tmp/other.txt
+          echo
         fi
-        if [ -n "$OPS" ]; then
+        if [ -s /tmp/ops.txt ]; then
           echo "### 🏗️ Chores & maintenance"
-          printf '%s\n' "$OPS"
+          cat /tmp/ops.txt
+          echo
         fi
 
         if [ -n "$PREV_TAG" ]; then
