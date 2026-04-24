@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
-	networkingv1 "k8s.io/api/networking/v1"
-	corev1 "k8s.io/api/core/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -28,8 +28,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"k8s.io/client-go/discovery"
 
@@ -54,6 +54,20 @@ var (
 	externalIPExpiresAt time.Time
 	externalIPMu        sync.Mutex
 )
+
+// formatMemoryLimit turns a byte count string (as produced by the downward
+// API via resourceFieldRef on limits.memory) into a human-readable MiB value.
+// Returns an empty string when no limit is set.
+func formatMemoryLimit(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	bytes, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || bytes <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%.0f MiB", float64(bytes)/1024/1024)
+}
 
 // discoverClusterExternalIP returns the public egress IP of the cluster.
 // It queries a public IP echo service with a short timeout. Results are
@@ -354,7 +368,7 @@ func reconcileDesiredCertificates(k8sClient client.Client, watchNamespace string
 				Name:      crName,
 				Namespace: ns,
 				Labels: map[string]string{
-					dashboardManagedLabel:     "true",
+					dashboardManagedLabel:       "true",
 					"certdax.com/deployment-id": strconv.Itoa(id),
 				},
 			},
@@ -628,6 +642,7 @@ func buildHeartbeatPayload(k8sClient client.Client, watchNamespace string, cpuPe
 		ClusterExternalIP:   discoverClusterExternalIP(),
 		CPUUsage:            cpuPercent,
 		MemoryUsage:         fmt.Sprintf("%.1f MiB", float64(memStats.Alloc)/1024/1024),
+		MemoryLimit:         formatMemoryLimit(os.Getenv("MEMORY_LIMIT")),
 		ManagedCertificates: managed,
 		ReadyCertificates:   ready,
 		PendingCertificates: pending,
