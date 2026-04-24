@@ -1,5 +1,6 @@
 stages:
   - update-deps
+  - sync
   - build
   - release
 
@@ -49,6 +50,45 @@ variables:
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
+
+# Fast-forward (or merge) the tagged commit into the default branch before
+# the release is built. This keeps `main` in sync with `develop` whenever a
+# tag is pushed, so the tagged commit is reachable from the default branch.
+sync-to-default-branch:
+  stage: sync
+  rules:
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin --tags --prune
+  script:
+    - |
+      set -eu
+
+      # Resolve the commit the tag points to (CI checks out a detached HEAD).
+      TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+      DEFAULT="$CI_DEFAULT_BRANCH"
+
+      git checkout "$DEFAULT"
+      git pull --ff-only origin "$DEFAULT"
+
+      if git merge-base --is-ancestor "$TAG_SHA" "HEAD"; then
+        echo "Tag ${CI_COMMIT_TAG} (${TAG_SHA}) is already contained in ${DEFAULT}; nothing to do."
+        exit 0
+      fi
+
+      # Prefer a fast-forward if possible; otherwise create a merge commit.
+      if git merge-base --is-ancestor "HEAD" "$TAG_SHA"; then
+        echo "Fast-forwarding ${DEFAULT} to ${CI_COMMIT_TAG}."
+        git merge --ff-only "$TAG_SHA"
+      else
+        echo "Merging ${CI_COMMIT_TAG} into ${DEFAULT} (non-fast-forward)."
+        git merge --no-ff "$TAG_SHA" -m "Merge tag ${CI_COMMIT_TAG} into ${DEFAULT} [skip ci]"
+      fi
+
+      git push origin "$DEFAULT"
 
 update-version-and-build:
   stage: build
@@ -136,11 +176,160 @@ create-release:
   stage: release
   rules:
     - if: $CI_COMMIT_TAG
-  script:
-    # Create a GitLab Release via the REST API
+  before_script:
+    # Required tools (git, curl, jq) must be preinstalled on the runner host.
     - |
-      curl --fail --request POST \
+      for t in git curl jq; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t — install it on the runner host"; exit 1; }
+      done
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    # Fetch full history + all tags so we can diff against the previous tag
+    - git fetch --tags --unshallow 2>/dev/null || git fetch --tags
+  script:
+    - |
+      set -eu
+
+      TAG="${CI_COMMIT_TAG}"
+
+      # Find the previous tag (nearest ancestor tag before this one).
+      PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+
+      if [ -n "$PREV_TAG" ]; then
+        RANGE="${PREV_TAG}..${TAG}"
+        echo "Generating release notes for ${RANGE}"
+      else
+        RANGE="${TAG}"
+        echo "No previous tag found; including all commits up to ${TAG}"
+      fi
+
+      # Collect commit subjects, skipping merge commits and CI noise.
+      COMMITS=$(git log --no-merges --pretty=format:'%s|%h' "${RANGE}" \
+        | grep -viE '^\[?skip ci\]?|\[skip ci\]$' \
+        || true)
+
+      # Categorize conventional-commit style subjects; everything else goes to "Other".
+      # Use per-category temp files so we never rely on multi-line shell strings
+      # (which would break the YAML block scalar indentation).
+      : > /tmp/features.txt
+      : > /tmp/fixes.txt
+      : > /tmp/ops.txt
+      : > /tmp/other.txt
+
+      echo "$COMMITS" > /tmp/commits.txt
+
+      while IFS='|' read -r subject sha; do
+        [ -z "${subject:-}" ] && continue
+        lower=$(echo "$subject" | tr '[:upper:]' '[:lower:]')
+        line="- ${subject} (${sha})"
+        case "$lower" in
+          feat:*|feat\(*|feature:*)
+            echo "$line" >> /tmp/features.txt ;;
+          fix:*|fix\(*|bugfix:*|hotfix:*)
+            echo "$line" >> /tmp/fixes.txt ;;
+          chore:*|chore\(*|ci:*|ci\(*|build:*|build\(*|refactor:*|refactor\(*|perf:*|perf\(*|docs:*|docs\(*|style:*|style\(*|test:*|test\(*)
+            echo "$line" >> /tmp/ops.txt ;;
+          *)
+            echo "$line" >> /tmp/other.txt ;;
+        esac
+      done < /tmp/commits.txt
+
+      {
+        echo "## CertDax ${TAG}"
+        echo
+        if [ -n "$PREV_TAG" ]; then
+          echo "Changes since **${PREV_TAG}**."
+        else
+          echo "Initial release notes."
+        fi
+        echo
+
+        if [ -s /tmp/features.txt ]; then
+          echo "### ✨ Features"
+          cat /tmp/features.txt
+          echo
+        fi
+        if [ -s /tmp/fixes.txt ]; then
+          echo "### 🐛 Fixes"
+          cat /tmp/fixes.txt
+          echo
+        fi
+        if [ -s /tmp/other.txt ]; then
+          echo "### 🔧 Other changes"
+          cat /tmp/other.txt
+          echo
+        fi
+        if [ -s /tmp/ops.txt ]; then
+          echo "### 🏗️ Chores & maintenance"
+          cat /tmp/ops.txt
+          echo
+        fi
+
+        if [ -n "$PREV_TAG" ]; then
+          echo "---"
+          echo "[Full changelog](${CI_PROJECT_URL}/-/compare/${PREV_TAG}...${TAG})"
+        fi
+      } > /tmp/release_notes.md
+
+      echo "--- Generated release notes ---"
+      cat /tmp/release_notes.md
+      echo "-------------------------------"
+
+      # Build JSON payload safely (jq handles escaping).
+      jq -n \
+        --arg name "CertDax ${TAG}" \
+        --arg tag  "${TAG}" \
+        --rawfile desc /tmp/release_notes.md \
+        '{name: $name, tag_name: $tag, description: $desc}' \
+        > /tmp/release_payload.json
+
+      curl --fail --show-error --silent \
+        --request POST \
         --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
         --header "Content-Type: application/json" \
-        --data "{\"name\":\"CertDax ${CI_COMMIT_TAG}\",\"tag_name\":\"${CI_COMMIT_TAG}\",\"description\":\"## CertDax ${CI_COMMIT_TAG}\n\nSee commit history for changes included in this release.\"}" \
+        --data @/tmp/release_payload.json \
         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
+
+      # --- Prepend the generated notes to CHANGELOG.md and commit back to the default branch ---
+      git checkout "$CI_DEFAULT_BRANCH"
+      git pull origin "$CI_DEFAULT_BRANCH"
+
+      DATE=$(date -u +%Y-%m-%d)
+      NEW_ENTRY=$(mktemp)
+      {
+        echo "## ${TAG} — ${DATE}"
+        echo
+        # Drop the first '## CertDax <tag>' heading from the notes; keep the rest.
+        sed -n '/^### /,$p' /tmp/release_notes.md
+        echo
+        echo "---"
+        echo
+      } > "$NEW_ENTRY"
+
+      if [ -f CHANGELOG.md ]; then
+        # Insert the new entry right after the top-level "# Changelog" heading.
+        # If the heading is missing, simply prepend the entry.
+        if head -n1 CHANGELOG.md | grep -q '^# Changelog'; then
+          {
+            head -n1 CHANGELOG.md
+            echo
+            cat "$NEW_ENTRY"
+            tail -n +2 CHANGELOG.md
+          } > CHANGELOG.md.new
+          mv CHANGELOG.md.new CHANGELOG.md
+        else
+          { echo "# Changelog"; echo; cat "$NEW_ENTRY"; cat CHANGELOG.md; } > CHANGELOG.md.new
+          mv CHANGELOG.md.new CHANGELOG.md
+        fi
+      else
+        { echo "# Changelog"; echo; cat "$NEW_ENTRY"; } > CHANGELOG.md
+      fi
+
+      git add CHANGELOG.md
+      if git diff --staged --quiet; then
+        echo "CHANGELOG.md unchanged; skipping commit."
+      else
+        git commit -m "docs(changelog): ${TAG} [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+      fi

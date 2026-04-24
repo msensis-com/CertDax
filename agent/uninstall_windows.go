@@ -72,10 +72,15 @@ func spawnSelfUninstaller() error {
 		"-File", scriptPath,
 	)
 	// DETACHED_PROCESS (0x00000008) + CREATE_NEW_PROCESS_GROUP (0x00000200)
-	// so the PowerShell process survives our exit and is not tied to the
-	// agent service.
+	// + CREATE_BREAKAWAY_FROM_JOB (0x01000000)
+	//
+	// Services run inside a Windows job object; child processes inherit that
+	// job unless CREATE_BREAKAWAY_FROM_JOB is set. Without the breakaway
+	// flag, the uninstaller would be killed the moment it calls
+	// Stop-Service on the agent (the entire job is terminated with the
+	// service), and no cleanup would happen.
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: 0x00000008 | 0x00000200,
+		CreationFlags: 0x00000008 | 0x00000200 | 0x01000000,
 		HideWindow:    true,
 	}
 	cmd.Stdin = nil
