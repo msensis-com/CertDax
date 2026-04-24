@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.9 — 2026-04-24
+
+### 🐛 Fixes
+- fix(ci): support shell executor in create-release (apk/apt/yum fallback) (5dc2568)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.8...v5.1.9)
+
+---
+
+
 All notable changes to CertDax are documented here.
 
 ---
