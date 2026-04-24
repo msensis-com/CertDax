@@ -70,6 +70,12 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            - name: MEMORY_LIMIT
+              valueFrom:
+                resourceFieldRef:
+                  containerName: operator
+                  resource: limits.memory
+                  divisor: "1"
           ports:
             - name: health
               containerPort: 8081
