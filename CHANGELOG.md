@@ -1,5 +1,41 @@
 # Changelog
 
+## v5.1.11 — 2026-04-24
+
+### ✨ Features
+- feat(ci): sync tagged commit into default branch before build (6638354)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.10...v5.1.11)
+
+---
+
+
+## v5.1.10 — 2026-04-24
+
+### 🐛 Fixes
+- fix(agent/windows): detach uninstaller from service job object (b8f91f2)
+
+### 🔧 Other changes
+- update (c65794c)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.9...v5.1.10)
+
+---
+
+
+## v5.1.9 — 2026-04-24
+
+### 🐛 Fixes
+- fix(ci): support shell executor in create-release (apk/apt/yum fallback) (5dc2568)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.8...v5.1.9)
+
+---
+
+
 All notable changes to CertDax are documented here.
 
 ---
