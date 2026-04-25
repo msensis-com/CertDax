@@ -117,7 +117,14 @@ def heartbeat(
             new_msg = (c.get("message") or "").strip()
 
             if prev is None:
-                # First observation: silent.
+                # First time we ever see this cert on this operator. If the
+                # operator delivered it as already-ready in the same heartbeat
+                # the CR appeared (fast provisioning path), still emit the
+                # success email — otherwise this transition is invisible.
+                # We stay silent on first observation when it is not yet ready;
+                # the success email will fire once we observe not-ready→ready.
+                if new_ready:
+                    transitions.append(("succeeded", c))
                 continue
             prev_ready = bool(prev.get("ready"))
             prev_msg = (prev.get("message") or "").strip()
