@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.14 — 2026-04-25
+
+### 🐛 Fixes
+- fix(frontend): auto-refresh app version after backend upgrade (7f20cae)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.12...v5.1.14)
+
+---
+
+
 ## v5.1.13 — 2026-04-25
 
 ### 🐛 Fixes
