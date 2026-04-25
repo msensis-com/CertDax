@@ -1,5 +1,19 @@
 # Changelog
 
+## v5.1.16 — 2026-04-25
+
+### 🐛 Fixes
+- fix(notifications): emit k8s deployment success on first ready observation (1909b63)
+
+### 🏗️ Chores & maintenance
+- chore(helm): bump certdax-operator to 0.4.0 and certdax to 0.2.8 (e63bb6a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.15...v5.1.16)
+
+---
+
+
 ## v5.1.15 — 2026-04-25
 
 ### ✨ Features
