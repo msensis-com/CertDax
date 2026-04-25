@@ -3,7 +3,7 @@ name: certdax-operator
 description: CertDax Kubernetes Operator - Sync certificates from CertDax to Kubernetes TLS secrets
 type: application
 version: 0.4.2
-appVersion: "5.1.16"
+appVersion: "5.1.17"
 keywords:
   - certificates
   - tls
