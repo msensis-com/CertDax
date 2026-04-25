@@ -146,8 +146,9 @@ def heartbeat(
             from app.services import email_service
             from app.models.certificate import Certificate
             from app.models.selfsigned import SelfSignedCertificate
+            from app.utils.time import format_now
 
-            now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            now_str = format_now()
             for kind, c in transitions:
                 cert_id = c.get("certificate_id")
                 cert_type = c.get("type") or "selfsigned"

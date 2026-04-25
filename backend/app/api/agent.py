@@ -325,6 +325,7 @@ def agent_report_status(
     if req.status in ("deployed", "failed"):
         try:
             from app.services import email_service
+            from app.utils.time import format_now
 
             cert_obj = None
             if deployment.certificate_id:
@@ -350,7 +351,7 @@ def agent_report_status(
                 else target.group_id
             )
             target_name = target.name
-            now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            now_str = format_now()
 
             if req.status == "deployed":
                 email_service.notify_deployment_succeeded(
