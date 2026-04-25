@@ -1,5 +1,37 @@
 # Changelog
 
+## v5.1.12 — 2026-04-25
+
+### 🐛 Fixes
+- fix(agent/windows): run uninstaller via Scheduled Task to escape service Job (000277f)
+
+### 🔧 Other changes
+- chart version bump kubernetes operator (9393848)
+- Set version to v5.1.11 [skip ci] (1180dd1)
+- Set version to v5.1.10 [skip ci] (5759249)
+- Set version to v5.1.9 [skip ci] (b0c4c4d)
+- Set version to v5.1.8 [skip ci] (8fbcbf9)
+- Set version to v5.1.6 [skip ci] (7ab472c)
+- Set version to v5.1.5 [skip ci] (8aed52c)
+- Set version to v5.1.4 [skip ci] (7b7f3d7)
+- Set version to v5.1.3 [skip ci] (779cd51)
+- Set version to v4.1.3 [skip ci] (0ec34b6)
+- Set version to v3.1.3 [skip ci] (39c91ed)
+- Set version to v2.0.1 [skip ci] (088d5e3)
+- Set version to v1.1.12 [skip ci] (66c4877)
+- Set version to v1.1.11 [skip ci] (11cbac9)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v5.1.11 [skip ci] (06a172a)
+- docs(changelog): v5.1.10 [skip ci] (4926572)
+- docs(changelog): v5.1.9 [skip ci] (85d24b8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.11...v5.1.12)
+
+---
+
+
 ## v5.1.11 — 2026-04-24
 
 ### ✨ Features
