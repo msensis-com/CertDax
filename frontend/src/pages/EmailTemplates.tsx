@@ -11,8 +11,11 @@ import {
   Eye,
   Code,
   Info,
+  Users,
 } from 'lucide-react';
 import api from '../services/api';
+
+type RecipientsMode = 'admins' | 'group' | 'everyone' | 'personal';
 
 interface EmailTemplate {
   key: string;
@@ -20,7 +23,30 @@ interface EmailTemplate {
   body_html: string;
   is_custom: boolean;
   variables: string[];
+  recipients_mode: RecipientsMode;
+  recipient_user_ids: number[];
 }
+
+interface UserOption {
+  id: number;
+  email: string;
+  display_name?: string | null;
+  is_admin?: boolean;
+}
+
+const RECIPIENT_MODE_LABELS: Record<RecipientsMode, string> = {
+  admins: 'Administrators',
+  group: 'Group (default)',
+  everyone: 'Everyone',
+  personal: 'Specific users',
+};
+
+const RECIPIENT_MODE_DESCRIPTIONS: Record<RecipientsMode, string> = {
+  admins: 'Send only to users with administrator privileges.',
+  group: 'Send to members of the resource\'s group plus groups it has been shared with (default behaviour).',
+  everyone: 'Send to all group members and all administrators.',
+  personal: 'Send only to the explicitly selected users below.',
+};
 
 const TEMPLATE_LABELS: Record<string, string> = {
   password_reset: 'Password Reset',
@@ -37,6 +63,8 @@ const TEMPLATE_LABELS: Record<string, string> = {
   selfsigned_expired: 'Self-Signed Expired',
   operator_outdated: 'Kubernetes Operator Outdated',
   new_version_available: 'New Version Available',
+  deployment_succeeded: 'Deployment Succeeded',
+  deployment_failed: 'Deployment Failed',
 };
 
 const TEMPLATE_DESCRIPTIONS: Record<string, string> = {
@@ -54,6 +82,8 @@ const TEMPLATE_DESCRIPTIONS: Record<string, string> = {
   selfsigned_expired: 'Sent when a self-signed certificate expires',
   operator_outdated: 'Sent when a Kubernetes Operator is a major version behind CertDax',
   new_version_available: 'Sent to admins when a new CertDax version is available',
+  deployment_succeeded: 'Sent when a certificate is successfully deployed to an agent or Kubernetes operator',
+  deployment_failed: 'Sent when a certificate deployment to an agent or Kubernetes operator fails',
 };
 
 const VARIABLE_DESCRIPTIONS: Record<string, string> = {
@@ -78,6 +108,10 @@ const VARIABLE_DESCRIPTIONS: Record<string, string> = {
   deleted_at: 'The date and time the certificate was deleted',
   validity_days: 'The number of days the certificate is valid for',
   error_message: 'The technical error message explaining what went wrong',
+  target_name: 'Name of the deployment target (agent or operator) the certificate was deployed to',
+  target_type: 'Type of the deployment target, e.g. "Agent" or "K8s Operator"',
+  deployed_at: 'The date and time the certificate was deployed',
+  failed_at: 'The date and time the deployment failed',
 };
 
 // Base wrapper template shown for reference
@@ -101,6 +135,9 @@ export default function EmailTemplates() {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [editSubject, setEditSubject] = useState('');
   const [editBody, setEditBody] = useState('');
+  const [editRecipientsMode, setEditRecipientsMode] = useState<RecipientsMode>('group');
+  const [editRecipientUserIds, setEditRecipientUserIds] = useState<number[]>([]);
+  const [users, setUsers] = useState<UserOption[]>([]);
   const [saving, setSaving] = useState(false);
   const [resetting, setResetting] = useState<string | null>(null);
   const [success, setSuccess] = useState('');
@@ -112,6 +149,9 @@ export default function EmailTemplates() {
     loadTemplates();
     api.get('/settings/app').then(({ data }) => {
       if (data.timezone) setTimezone(data.timezone);
+    }).catch(() => {});
+    api.get('/users').then(({ data }) => {
+      if (Array.isArray(data)) setUsers(data);
     }).catch(() => {});
   }, []);
 
@@ -135,6 +175,8 @@ export default function EmailTemplates() {
     if (tpl) {
       setEditSubject(tpl.subject);
       setEditBody(tpl.body_html);
+      setEditRecipientsMode(tpl.recipients_mode || 'group');
+      setEditRecipientUserIds(tpl.recipient_user_ids || []);
     }
     setExpandedKey(key);
     setPreviewKey(null);
@@ -148,6 +190,9 @@ export default function EmailTemplates() {
       await api.put(`/settings/email-templates/${key}`, {
         subject: editSubject,
         body_html: editBody,
+        recipients_mode: editRecipientsMode,
+        recipient_user_ids:
+          editRecipientsMode === 'personal' ? editRecipientUserIds : [],
       });
       await loadTemplates();
       setSuccess(`Template "${TEMPLATE_LABELS[key] || key}" saved`);
@@ -172,6 +217,8 @@ export default function EmailTemplates() {
       if (expandedKey === key) {
         setEditSubject(data.subject);
         setEditBody(data.body_html);
+        setEditRecipientsMode(data.recipients_mode || 'group');
+        setEditRecipientUserIds(data.recipient_user_ids || []);
       }
       setSuccess(`Template "${TEMPLATE_LABELS[key] || key}" reset to default`);
     } catch {
@@ -179,6 +226,14 @@ export default function EmailTemplates() {
     } finally {
       setResetting(null);
     }
+  };
+
+  const toggleRecipientUser = (userId: number) => {
+    setEditRecipientUserIds((prev) =>
+      prev.includes(userId)
+        ? prev.filter((id) => id !== userId)
+        : [...prev, userId]
+    );
   };
 
   // Map timezone to a matching locale and 12h/24h preference
@@ -411,6 +466,84 @@ export default function EmailTemplates() {
             {/* Expanded editor */}
             {expandedKey === tpl.key && (
               <div className="border-t border-slate-200 px-6 py-5 space-y-4">
+                {/* Recipients */}
+                <div className="bg-slate-50 rounded-lg p-3">
+                  <div className="flex items-center gap-2 mb-2">
+                    <Users className="w-4 h-4 text-slate-500" />
+                    <p className="text-xs font-semibold text-slate-600">Recipients</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {(['admins', 'group', 'everyone', 'personal'] as RecipientsMode[]).map((mode) => (
+                      <label
+                        key={mode}
+                        className={`flex items-start gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer transition-colors ${
+                          editRecipientsMode === mode
+                            ? 'border-emerald-400 bg-white'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name={`recipients-mode-${tpl.key}`}
+                          value={mode}
+                          checked={editRecipientsMode === mode}
+                          onChange={() => setEditRecipientsMode(mode)}
+                          className="mt-0.5 accent-emerald-500"
+                        />
+                        <span>
+                          <span className="block font-medium text-slate-700">
+                            {RECIPIENT_MODE_LABELS[mode]}
+                          </span>
+                          <span className="block text-xs text-slate-500 mt-0.5">
+                            {RECIPIENT_MODE_DESCRIPTIONS[mode]}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+
+                  {editRecipientsMode === 'personal' && (
+                    <div className="mt-3">
+                      <p className="text-xs font-semibold text-slate-600 mb-1.5">
+                        Selected users ({editRecipientUserIds.length})
+                      </p>
+                      <div className="bg-white border border-slate-200 rounded-lg max-h-48 overflow-y-auto divide-y divide-slate-100">
+                        {users.length === 0 && (
+                          <div className="px-3 py-2 text-xs text-slate-500">
+                            No users available.
+                          </div>
+                        )}
+                        {users.map((u) => (
+                          <label
+                            key={u.id}
+                            className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-slate-50"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={editRecipientUserIds.includes(u.id)}
+                              onChange={() => toggleRecipientUser(u.id)}
+                              className="accent-emerald-500"
+                            />
+                            <span className="flex-1 min-w-0">
+                              <span className="block text-slate-700 truncate">
+                                {u.display_name || u.email}
+                              </span>
+                              <span className="block text-xs text-slate-500 truncate">
+                                {u.email}
+                                {u.is_admin && (
+                                  <span className="ml-2 inline-block text-[10px] uppercase tracking-wide bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                                    admin
+                                  </span>
+                                )}
+                              </span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* Variables reference */}
                 {tpl.variables.length > 0 && (
                   <div className="bg-slate-50 rounded-lg p-3">

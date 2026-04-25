@@ -90,6 +90,106 @@ def heartbeat(
         operator.recent_logs = json.dumps(data.recent_logs[-200:])
     import json as _json
     certs = data.certificates if data.certificates is not None else []
+
+    # --- Detect ready/failed transitions to send deployment notifications ---
+    # Compares previous per-cert state (stored in managed_certs_json) with the
+    # current heartbeat payload. We only fire an email when a cert flips state,
+    # never on the first observation, to avoid spam on operator restart/resync.
+    try:
+        prev_raw = operator.managed_certs_json
+        prev_map: dict[tuple, dict] = {}
+        if prev_raw:
+            prev_list = _json.loads(prev_raw)
+            if isinstance(prev_list, list):
+                for c in prev_list:
+                    if not isinstance(c, dict):
+                        continue
+                    key = (c.get("certificate_id"), c.get("type"), c.get("namespace"))
+                    prev_map[key] = c
+
+        transitions: list[tuple[str, dict]] = []  # ("succeeded"|"failed", cert_dict)
+        for c in certs:
+            if not isinstance(c, dict):
+                continue
+            key = (c.get("certificate_id"), c.get("type"), c.get("namespace"))
+            prev = prev_map.get(key)
+            new_ready = bool(c.get("ready"))
+            new_msg = (c.get("message") or "").strip()
+
+            if prev is None:
+                # First observation: silent.
+                continue
+            prev_ready = bool(prev.get("ready"))
+            prev_msg = (prev.get("message") or "").strip()
+
+            if not prev_ready and new_ready:
+                transitions.append(("succeeded", c))
+            elif prev_ready and not new_ready:
+                transitions.append(("failed", c))
+            elif (
+                not prev_ready
+                and not new_ready
+                and new_msg
+                and new_msg != prev_msg
+            ):
+                # Same not-ready state, but a new error message surfaced.
+                transitions.append(("failed", c))
+
+        if transitions:
+            from app.services import email_service
+            from app.models.certificate import Certificate
+            from app.models.selfsigned import SelfSignedCertificate
+
+            now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            for kind, c in transitions:
+                cert_id = c.get("certificate_id")
+                cert_type = c.get("type") or "selfsigned"
+                common_name = c.get("common_name") or ""
+                cert_obj = None
+                if cert_id:
+                    if cert_type == "acme":
+                        cert_obj = (
+                            db.query(Certificate).filter(Certificate.id == cert_id).first()
+                        )
+                    else:
+                        cert_obj = (
+                            db.query(SelfSignedCertificate)
+                            .filter(SelfSignedCertificate.id == cert_id)
+                            .first()
+                        )
+                if not common_name and cert_obj is not None:
+                    common_name = cert_obj.common_name or "unknown"
+                group_id = (
+                    getattr(cert_obj, "group_id", None)
+                    if cert_obj is not None
+                    else operator.group_id
+                )
+                target_label = f"{operator.name} ({c.get('namespace') or 'default'})"
+                if kind == "succeeded":
+                    email_service.notify_deployment_succeeded(
+                        group_id=group_id,
+                        common_name=common_name or "unknown",
+                        target_name=target_label,
+                        target_type="K8s Operator",
+                        deployed_at=now_str,
+                    )
+                else:
+                    email_service.notify_deployment_failed(
+                        group_id=group_id,
+                        common_name=common_name or "unknown",
+                        target_name=target_label,
+                        target_type="K8s Operator",
+                        error_message=(c.get("message") or "(no message reported)"),
+                        failed_at=now_str,
+                    )
+    except Exception:
+        # Notifications must never break the heartbeat path.
+        import logging
+
+        logging.getLogger(__name__).exception(
+            "Failed to send k8s operator deployment notification"
+        )
+
     operator.managed_certs_json = _json.dumps(certs)
 
     if data.available_namespaces is not None:

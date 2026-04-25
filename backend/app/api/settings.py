@@ -309,6 +309,8 @@ _TEMPLATE_VARIABLES: dict[str, list[str]] = {
     "selfsigned_deleted": ["common_name", "deleted_by", "deleted_at"],
     "operator_outdated": ["operator_name", "operator_version", "current_version"],
     "new_version_available": ["current_version", "latest_version", "release_url"],
+    "deployment_succeeded": ["common_name", "target_name", "target_type", "deployed_at"],
+    "deployment_failed": ["common_name", "target_name", "target_type", "error_message", "failed_at"],
 }
 
 
@@ -507,6 +509,41 @@ def _default_templates() -> dict[str, dict]:
                 '<p>Update your CertDax installation to get the latest features and security fixes.</p>'
             ),
         },
+        "deployment_succeeded": {
+            "subject": "Certificate deployed: {{common_name}} \u2192 {{target_name}}",
+            "body_html": (
+                '<p>A certificate has been successfully deployed to a target:</p>'
+                '<table style="width: 100%; border-collapse: collapse;">'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Target</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{target_name}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Target type</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{target_type}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Deployed at</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{deployed_at}}</td></tr>'
+                '</table>'
+            ),
+        },
+        "deployment_failed": {
+            "subject": "Deployment failed: {{common_name}} \u2192 {{target_name}}",
+            "body_html": (
+                '<p style="color: #dc2626;">A certificate deployment to a target has failed:</p>'
+                '<table style="width: 100%; border-collapse: collapse;">'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Target</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{target_name}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Target type</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{target_type}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Error message</td>'
+                '  <td style="padding: 8px 0; color: #dc2626;">{{error_message}}</td></tr>'
+                '  <tr><td style="padding: 8px 0; color: #64748b;">Failed at</td>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{failed_at}}</td></tr>'
+                '</table>'
+                '<p style="font-size: 14px;">Please check the target logs and re-attempt the deployment.</p>'
+            ),
+        },
     }
 
 
@@ -516,11 +553,32 @@ class EmailTemplateItem(BaseModel):
     body_html: str
     is_custom: bool
     variables: list[str]
+    recipients_mode: str = "group"
+    recipient_user_ids: list[int] = []
 
 
 class EmailTemplateUpdate(BaseModel):
     subject: str
     body_html: str
+    recipients_mode: str = "group"
+    recipient_user_ids: list[int] = []
+
+
+_VALID_RECIPIENT_MODES = {"admins", "group", "everyone", "personal"}
+
+
+def _parse_recipient_user_ids(raw: str | None) -> list[int]:
+    if not raw:
+        return []
+    try:
+        import json as _json
+
+        data = _json.loads(raw)
+        if isinstance(data, list):
+            return [int(x) for x in data if isinstance(x, int) or (isinstance(x, str) and x.isdigit())]
+    except (ValueError, TypeError):
+        pass
+    return []
 
 
 @router.get("/email-templates", response_model=list[EmailTemplateItem])
@@ -542,6 +600,8 @@ def list_email_templates(
             body_html=override.body_html if override else default["body_html"],
             is_custom=override is not None,
             variables=_TEMPLATE_VARIABLES.get(key, []),
+            recipients_mode=(override.recipients_mode if override else "group") or "group",
+            recipient_user_ids=_parse_recipient_user_ids(override.recipient_user_ids if override else None),
         ))
     return result
 
@@ -564,6 +624,8 @@ def get_email_template(
         body_html=override.body_html if override else default["body_html"],
         is_custom=override is not None,
         variables=_TEMPLATE_VARIABLES.get(key, []),
+        recipients_mode=(override.recipients_mode if override else "group") or "group",
+        recipient_user_ids=_parse_recipient_user_ids(override.recipient_user_ids if override else None),
     )
 
 
@@ -583,8 +645,18 @@ def save_email_template(
         override = EmailTemplate(template_key=key)
         db.add(override)
 
+    if req.recipients_mode not in _VALID_RECIPIENT_MODES:
+        raise HTTPException(status_code=400, detail="Invalid recipients_mode")
+
     override.subject = req.subject
     override.body_html = req.body_html
+    override.recipients_mode = req.recipients_mode
+    if req.recipients_mode == "personal":
+        import json as _json
+
+        override.recipient_user_ids = _json.dumps(list(req.recipient_user_ids or []))
+    else:
+        override.recipient_user_ids = None
     db.commit()
     db.refresh(override)
 
@@ -594,6 +666,8 @@ def save_email_template(
         body_html=override.body_html,
         is_custom=True,
         variables=_TEMPLATE_VARIABLES.get(key, []),
+        recipients_mode=override.recipients_mode or "group",
+        recipient_user_ids=_parse_recipient_user_ids(override.recipient_user_ids),
     )
 
 
