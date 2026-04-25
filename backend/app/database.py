@@ -359,6 +359,19 @@ def _migrate_db():
             if "organizational_unit" not in cert_columns:
                 conn.execute(text("ALTER TABLE certificates ADD COLUMN organizational_unit VARCHAR(200)"))
 
+    # --- Email template recipient routing ---
+    if "email_templates" in existing_tables:
+        existing_cols = {c["name"] for c in inspector.get_columns("email_templates")}
+        with engine.begin() as conn:
+            if "recipients_mode" not in existing_cols:
+                conn.execute(text(
+                    "ALTER TABLE email_templates ADD COLUMN recipients_mode VARCHAR(20) NOT NULL DEFAULT 'group'"
+                ))
+            if "recipient_user_ids" not in existing_cols:
+                conn.execute(text(
+                    "ALTER TABLE email_templates ADD COLUMN recipient_user_ids TEXT"
+                ))
+
 
 def init_db():
     import app.models  # noqa: F401

@@ -320,6 +320,63 @@ def agent_report_status(
         return {"status": "ok"}
 
     db.commit()
+
+    # Send deployment notification email after the status is persisted.
+    if req.status in ("deployed", "failed"):
+        try:
+            from app.services import email_service
+
+            cert_obj = None
+            if deployment.certificate_id:
+                cert_obj = (
+                    db.query(Certificate)
+                    .filter(Certificate.id == deployment.certificate_id)
+                    .first()
+                )
+            elif deployment.self_signed_certificate_id:
+                cert_obj = (
+                    db.query(SelfSignedCertificate)
+                    .filter(SelfSignedCertificate.id == deployment.self_signed_certificate_id)
+                    .first()
+                )
+
+            common_name = (
+                deployment.common_name
+                or (cert_obj.common_name if cert_obj else "unknown")
+            )
+            group_id = (
+                getattr(cert_obj, "group_id", None)
+                if cert_obj is not None
+                else target.group_id
+            )
+            target_name = target.name
+            now_str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+            if req.status == "deployed":
+                email_service.notify_deployment_succeeded(
+                    group_id=group_id,
+                    common_name=common_name,
+                    target_name=target_name,
+                    target_type="Agent",
+                    deployed_at=now_str,
+                )
+            else:
+                email_service.notify_deployment_failed(
+                    group_id=group_id,
+                    common_name=common_name,
+                    target_name=target_name,
+                    target_type="Agent",
+                    error_message=req.error_message or "(no message reported)",
+                    failed_at=now_str,
+                )
+        except Exception:
+            # Notification failures must never break the agent status report.
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Failed to send agent deployment notification"
+            )
+
     return {"status": "ok"}
 
 

@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 import smtplib
@@ -7,6 +8,7 @@ from email.mime.text import MIMEText
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.models.email_template import EmailTemplate
 from app.models.group_share import GroupShare
 from app.models.smtp_settings import SmtpSettings
 from app.models.user import User
@@ -106,29 +108,112 @@ def _get_all_related_group_ids(db: Session, group_id: int, resource_type: str | 
     return list(group_ids)
 
 
-def _send_notification(group_id: int | None, subject: str, body_html: str, resource_type: str | None = None):
+def _get_admin_emails(db: Session) -> list[str]:
+    return [u.email for u in db.query(User).filter(User.is_admin.is_(True)).all() if u.email]
+
+
+def _get_all_user_emails(db: Session) -> list[str]:
+    return [u.email for u in db.query(User).all() if u.email]
+
+
+def _get_user_emails_by_ids(db: Session, user_ids: list[int]) -> list[str]:
+    if not user_ids:
+        return []
+    users = db.query(User).filter(User.id.in_(user_ids)).all()
+    return [u.email for u in users if u.email]
+
+
+def _resolve_recipients(
+    db: Session,
+    template_key: str,
+    group_id: int | None,
+    resource_type: str | None,
+) -> list[str]:
+    """Resolve the recipient email list for a template, using its configured
+    recipients_mode. Falls back to "group" semantics when no override exists.
+
+    Modes:
+      - "admins":   all users with is_admin=True
+      - "group":    users in resource group + groups it is shared with
+      - "everyone": "group" recipients + admins (tenant-wide reach)
+      - "personal": explicit user ids stored on the template
+    """
+    override = (
+        db.query(EmailTemplate).filter(EmailTemplate.template_key == template_key).first()
+    )
+    mode = (override.recipients_mode if override else "group") or "group"
+
+    emails: list[str] = []
+
+    if mode == "personal":
+        ids: list[int] = []
+        if override and override.recipient_user_ids:
+            try:
+                raw = json.loads(override.recipient_user_ids)
+                if isinstance(raw, list):
+                    ids = [int(x) for x in raw if str(x).isdigit() or isinstance(x, int)]
+            except (ValueError, TypeError):
+                ids = []
+        emails.extend(_get_user_emails_by_ids(db, ids))
+    elif mode == "admins":
+        emails.extend(_get_admin_emails(db))
+    elif mode == "everyone":
+        # Tenant scope (group + shares) plus admins so the broadcast also
+        # reaches accounts outside the resource group.
+        if group_id is not None:
+            for gid in _get_all_related_group_ids(db, group_id, resource_type):
+                emails.extend(_get_group_emails(db, gid))
+        emails.extend(_get_admin_emails(db))
+    else:  # "group" (default)
+        if group_id is not None:
+            for gid in _get_all_related_group_ids(db, group_id, resource_type):
+                emails.extend(_get_group_emails(db, gid))
+
+    # Deduplicate while preserving order
+    seen: set[str] = set()
+    unique: list[str] = []
+    for e in emails:
+        if e and e not in seen:
+            seen.add(e)
+            unique.append(e)
+    return unique
+
+
+def _send_notification(
+    group_id: int | None,
+    subject: str,
+    body_html: str,
+    resource_type: str | None = None,
+    template_key: str | None = None,
+):
+    """Send a notification email, respecting the per-template recipient routing.
+
+    `template_key` should always be supplied so the configured recipients_mode
+    is honoured. When omitted, falls back to the legacy "group" behaviour.
+    """
     db = SessionLocal()
     try:
         cfg = _get_smtp_config(db)
         if not cfg:
             return
 
-        if group_id is None:
-            return
+        if template_key:
+            recipients = _resolve_recipients(db, template_key, group_id, resource_type)
+        else:
+            # Legacy fallback (no template key): group + shares only.
+            if group_id is None:
+                return
+            collected: list[str] = []
+            for gid in _get_all_related_group_ids(db, group_id, resource_type):
+                collected.extend(_get_group_emails(db, gid))
+            seen: set[str] = set()
+            recipients = []
+            for e in collected:
+                if e and e not in seen:
+                    seen.add(e)
+                    recipients.append(e)
 
-        all_group_ids = _get_all_related_group_ids(db, group_id, resource_type)
-        recipients = []
-        for gid in all_group_ids:
-            recipients.extend(_get_group_emails(db, gid))
-        # Deduplicate while preserving order
-        seen = set()
-        unique_recipients = []
-        for email in recipients:
-            if email not in seen:
-                seen.add(email)
-                unique_recipients.append(email)
-
-        if not unique_recipients:
+        if not recipients:
             return
 
         send_email(
@@ -139,12 +224,12 @@ def _send_notification(group_id: int | None, subject: str, body_html: str, resou
             use_tls=cfg["use_tls"],
             from_email=cfg["from_email"],
             from_name=cfg["from_name"],
-            to_emails=unique_recipients,
+            to_emails=recipients,
             subject=subject,
             body_html=body_html,
             bcc=True,
         )
-        logger.info(f"Notification sent to {len(unique_recipients)} recipients: {subject}")
+        logger.info(f"Notification sent to {len(recipients)} recipients: {subject}")
     except Exception:
         logger.exception(f"Failed to send notification: {subject}")
     finally:
@@ -253,7 +338,7 @@ def notify_certificate_requested(
         "requested_by": requested_by,
         "requested_at": requested_at,
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_requested")
 
 
 def notify_certificate_issued(
@@ -269,7 +354,7 @@ def notify_certificate_issued(
         "issued_by": issued_by,
         "issued_at": issued_at,
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_issued")
 
 
 def notify_certificate_renewed(
@@ -287,7 +372,7 @@ def notify_certificate_renewed(
         "renewed_at": renewed_at,
         "validity_days": str(validity_days),
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_renewed")
 
 
 def notify_certificate_revoked(
@@ -297,7 +382,7 @@ def notify_certificate_revoked(
     subject, body_html = _render_template("certificate_revoked", {
         "common_name": common_name,
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_revoked")
 
 
 def notify_certificate_error(
@@ -309,7 +394,7 @@ def notify_certificate_error(
         "common_name": common_name,
         "error_message": error_message,
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_error")
 
 
 def notify_certificate_expired(
@@ -319,7 +404,7 @@ def notify_certificate_expired(
     subject, body_html = _render_template("certificate_expired", {
         "common_name": common_name,
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_expired")
 
 
 def notify_selfsigned_created(
@@ -333,7 +418,7 @@ def notify_selfsigned_created(
         "created_by": created_by,
         "created_at": created_at,
     })
-    _send_notification(group_id, subject, body_html, resource_type="self_signed")
+    _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_created")
 
 
 def notify_selfsigned_expired(
@@ -343,7 +428,7 @@ def notify_selfsigned_expired(
     subject, body_html = _render_template("selfsigned_expired", {
         "common_name": common_name,
     })
-    _send_notification(group_id, subject, body_html, resource_type="self_signed")
+    _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_expired")
 
 
 def notify_selfsigned_renewed(
@@ -359,7 +444,7 @@ def notify_selfsigned_renewed(
         "renewed_at": renewed_at,
         "validity_days": str(validity_days),
     })
-    _send_notification(group_id, subject, body_html, resource_type="self_signed")
+    _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_renewed")
 
 
 def notify_certificate_deleted(
@@ -373,7 +458,7 @@ def notify_certificate_deleted(
         "deleted_by": deleted_by,
         "deleted_at": deleted_at,
     })
-    _send_notification(group_id, subject, body_html, resource_type="certificates")
+    _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_deleted")
 
 
 def notify_selfsigned_deleted(
@@ -387,7 +472,7 @@ def notify_selfsigned_deleted(
         "deleted_by": deleted_by,
         "deleted_at": deleted_at,
     })
-    _send_notification(group_id, subject, body_html, resource_type="self_signed")
+    _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_deleted")
 
 
 def notify_operator_outdated(
@@ -402,7 +487,7 @@ def notify_operator_outdated(
         "operator_version": operator_version,
         "current_version": current_version,
     })
-    _send_notification(group_id, subject, body_html)
+    _send_notification(group_id, subject, body_html, template_key="operator_outdated")
 
 
 def notify_new_version_available(current_version: str, latest_version: str, release_url: str = ""):
@@ -444,3 +529,53 @@ def notify_new_version_available(current_version: str, latest_version: str, rele
         logger.exception("Failed to send new version notification")
     finally:
         db.close()
+
+
+def notify_deployment_succeeded(
+    group_id: int | None,
+    common_name: str,
+    target_name: str,
+    target_type: str,
+    deployed_at: str = "",
+):
+    """Notify when a certificate has been successfully deployed to an agent or
+    Kubernetes operator target."""
+    subject, body_html = _render_template("deployment_succeeded", {
+        "common_name": common_name,
+        "target_name": target_name,
+        "target_type": target_type,
+        "deployed_at": deployed_at,
+    })
+    _send_notification(
+        group_id,
+        subject,
+        body_html,
+        resource_type="certificates",
+        template_key="deployment_succeeded",
+    )
+
+
+def notify_deployment_failed(
+    group_id: int | None,
+    common_name: str,
+    target_name: str,
+    target_type: str,
+    error_message: str,
+    failed_at: str = "",
+):
+    """Notify when a certificate deployment to an agent or Kubernetes operator
+    has failed."""
+    subject, body_html = _render_template("deployment_failed", {
+        "common_name": common_name,
+        "target_name": target_name,
+        "target_type": target_type,
+        "error_message": error_message,
+        "failed_at": failed_at,
+    })
+    _send_notification(
+        group_id,
+        subject,
+        body_html,
+        resource_type="certificates",
+        template_key="deployment_failed",
+    )
