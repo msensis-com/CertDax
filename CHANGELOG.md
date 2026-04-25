@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.15 — 2026-04-25
+
+### ✨ Features
+- feat(notifications): per-template recipient routing & deployment emails (d9b67bc)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.14...v5.1.15)
+
+---
+
+
 ## v5.1.14 — 2026-04-25
 
 ### 🐛 Fixes
