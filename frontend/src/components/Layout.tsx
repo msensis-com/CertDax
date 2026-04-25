@@ -58,7 +58,39 @@ export default function Layout() {
 
   useEffect(() => {
     const checkHealth = () => {
-      fetch('/health').then(r => setServerOnline(r.ok)).catch(() => setServerOnline(false));
+      fetch('/health').then(r => {
+        const online = r.ok;
+        setServerOnline(prev => {
+          // Server came back online (or first successful check after a failure):
+          // re-fetch version. If it changed, the backend was upgraded; reload
+          // the page so the frontend bundle is refreshed too.
+          if (online && prev === false) {
+            fetch('/version')
+              .then(res => res.json())
+              .then(d => {
+                setAppVersion(current => {
+                  if (current && d.version && current !== d.version) {
+                    window.location.reload();
+                  }
+                  return d.version;
+                });
+              })
+              .catch(() => {});
+            // Also re-check for upstream updates after an upgrade.
+            fetch('/version/check')
+              .then(res => res.json())
+              .then(d => {
+                if (d.update_available) {
+                  setUpdateInfo({ latest: d.latest, release_url: d.release_url });
+                } else {
+                  setUpdateInfo(null);
+                }
+              })
+              .catch(() => {});
+          }
+          return online;
+        });
+      }).catch(() => setServerOnline(false));
     };
     checkHealth();
     const interval = setInterval(checkHealth, 5000);
