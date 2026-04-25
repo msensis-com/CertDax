@@ -1,5 +1,28 @@
 # Changelog
 
+## v5.1.17 — 2026-04-25
+
+### 🐛 Fixes
+- fix(notifications): apply admin timezone to deployment email timestamps (01ad752)
+
+### 🔧 Other changes
+- Set version to v5.1.15 [skip ci] (201664c)
+- Set version to v5.1.14 [skip ci] (0f50f9b)
+- Set version to v5.1.13 [skip ci] (80c3da0)
+- Set version to v5.1.12 [skip ci] (47e5f55)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v5.1.15 [skip ci] (cf3dc29)
+- docs(changelog): v5.1.14 [skip ci] (a11e8a2)
+- docs(changelog): v5.1.13 [skip ci] (d8ab128)
+- docs(changelog): v5.1.12 [skip ci] (f5b0414)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.16...v5.1.17)
+
+---
+
+
 ## v5.1.16 — 2026-04-25
 
 ### 🐛 Fixes
