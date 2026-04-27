@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Search,
   Filter,
+  Trash2,
 } from 'lucide-react';
 import api from '../services/api';
 import type { DeploymentTarget } from '../types';
@@ -937,7 +938,18 @@ Start-Service CertDaxAgent`}</pre>
                     </div>
                   </td>
                   <td className="px-6 py-4">
-                    <StatusBadge status={agent.status} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={agent.status} />
+                      {agent.pending_uninstall && (
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-0.5 bg-orange-50 text-orange-700 border border-orange-200 rounded-md text-xs font-medium"
+                          title="Uninstall requested; waiting for the agent to remove itself from the host."
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Uninstalling…
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-6 py-4">
                     {agent.os_type === 'windows' ? (
