@@ -334,6 +334,7 @@ def update_agent(
 def delete_agent(
     agent_id: int,
     force: bool = Query(default=False, description="Force immediate DB deletion without waiting for agent self-uninstall (admin only)"),
+    delete_files: bool = Query(default=False, description="Also instruct the agent to delete deployed certificate files from the host"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -364,10 +365,12 @@ def delete_agent(
         # Request remote self-uninstall. The DB row will be deleted once the
         # agent acknowledges via POST /api/agent/uninstalled.
         target.pending_uninstall = True
+        target.pending_uninstall_delete_files = bool(delete_files)
         db.commit()
         return {
             "detail": "Uninstall requested. The agent will remove itself from the target host and then this record will be deleted.",
             "pending_uninstall": True,
+            "delete_files": bool(delete_files),
         }
 
     # Explicitly clear children that may have NOT NULL FKs back to the target.

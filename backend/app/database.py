@@ -111,6 +111,7 @@ def _migrate_db():
             ("recent_logs", "TEXT"),
             ("protected", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("pending_uninstall", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            ("pending_uninstall_delete_files", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:

@@ -40,6 +40,9 @@ class DeploymentTarget(Base):
     pending_uninstall: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    pending_uninstall_delete_files: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     group_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("groups.id"), nullable=True
     )

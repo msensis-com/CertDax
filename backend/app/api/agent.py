@@ -46,7 +46,11 @@ def agent_heartbeat(
         import json
         target.recent_logs = json.dumps(req.recent_logs[-200:])
     db.commit()
-    return {"status": "ok", "pending_uninstall": bool(target.pending_uninstall)}
+    return {
+        "status": "ok",
+        "pending_uninstall": bool(target.pending_uninstall),
+        "delete_deployed_files": bool(target.pending_uninstall_delete_files),
+    }
 
 
 @router.post("/uninstalled")
