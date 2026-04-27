@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.21 — 2026-04-27
+
+### 🐛 Fixes
+- fix(frontend): K8s operator detail mobile portrait layout (b2f4233)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.20...v5.1.21)
+
+---
+
+
 ## v5.1.20 — 2026-04-27
 
 ### ✨ Features
