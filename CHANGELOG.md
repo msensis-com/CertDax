@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.25 — 2026-04-27
+
+### 🐛 Fixes
+- fix(backend): explicitly purge agent child rows on delete/uninstall ack (6fce4ee)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.24...v5.1.25)
+
+---
+
+
 ## v5.1.24 — 2026-04-27
 
 ### 🐛 Fixes
