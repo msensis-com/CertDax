@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.29 — 2026-04-27
+
+### ✨ Features
+- feat(agent,backend,frontend): opt-in deletion of deployed certificate files on uninstall (8915679)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.28...v5.1.29)
+
+---
+
+
 ## v5.1.28 — 2026-04-27
 
 ### ✨ Features
