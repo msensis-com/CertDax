@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.23 — 2026-04-27
+
+### 🐛 Fixes
+- fix(agent,backend): make graceful uninstall robust against transient failures (7cc8518)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.22...v5.1.23)
+
+---
+
+
 ## v5.1.22 — 2026-04-27
 
 ### 🐛 Fixes
