@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.19 — 2026-04-27
+
+### ✨ Features
+- feat(frontend): safer agent/operator delete flow (cafa59e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.18...v5.1.19)
+
+---
+
+
 ## v5.1.18 — 2026-04-27
 
 ### 🐛 Fixes
