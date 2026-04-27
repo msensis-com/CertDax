@@ -971,28 +971,49 @@ func (a *Agent) cleanupDeployedFiles() {
 		return
 	}
 	var parsed struct {
-		Files []string `json:"files"`
+		Files        []string `json:"files"`
+		WindowsCerts []struct {
+			Thumbprint string `json:"thumbprint"`
+			IsCA       bool   `json:"is_ca"`
+		} `json:"windows_certs"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		log.Printf("[WARN] Could not parse deployed-files response: %v", err)
 		return
 	}
-	if len(parsed.Files) == 0 {
+	if len(parsed.Files) == 0 && len(parsed.WindowsCerts) == 0 {
 		return
 	}
-	log.Printf("[INFO] Removing %d deployed certificate file(s) before uninstall", len(parsed.Files))
-	var removed int
-	for _, p := range parsed.Files {
-		if err := os.Remove(p); err != nil {
-			if os.IsNotExist(err) {
+	if len(parsed.Files) > 0 {
+		log.Printf("[INFO] Removing %d deployed certificate file(s) before uninstall", len(parsed.Files))
+		var removed int
+		for _, p := range parsed.Files {
+			if err := os.Remove(p); err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				log.Printf("[WARN] Could not remove %s: %v", p, err)
 				continue
 			}
-			log.Printf("[WARN] Could not remove %s: %v", p, err)
-			continue
+			removed++
 		}
-		removed++
+		log.Printf("[INFO] Removed %d certificate file(s) from deploy path", removed)
 	}
-	log.Printf("[INFO] Removed %d certificate file(s) from deploy path", removed)
+	if runtime.GOOS == "windows" && len(parsed.WindowsCerts) > 0 {
+		log.Printf("[INFO] Removing %d certificate(s) from Windows certificate store(s)", len(parsed.WindowsCerts))
+		var removed int
+		for _, wc := range parsed.WindowsCerts {
+			if wc.Thumbprint == "" {
+				continue
+			}
+			if err := removeFromWindowsStore(wc.Thumbprint, wc.IsCA); err != nil {
+				log.Printf("[WARN] Could not remove cert %s from Windows store: %v", wc.Thumbprint, err)
+				continue
+			}
+			removed++
+		}
+		log.Printf("[INFO] Removed %d certificate(s) from Windows certificate store(s)", removed)
+	}
 }
 
 func (a *Agent) processDeployments() {
