@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.20 — 2026-04-27
+
+### ✨ Features
+- feat(frontend): replace agent delete confirms with proper modal (53623d9)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.19...v5.1.20)
+
+---
+
+
 ## v5.1.19 — 2026-04-27
 
 ### ✨ Features
