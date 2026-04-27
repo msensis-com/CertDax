@@ -256,6 +256,26 @@ func (a *Agent) ackUninstalled() error {
 	return nil
 }
 
+// ackUninstalledWithRetry retries the uninstall ack a few times with
+// exponential backoff. A single transient network blip should not leave the
+// server's DB record stuck on pending_uninstall=true forever.
+func (a *Agent) ackUninstalledWithRetry() error {
+	var lastErr error
+	delays := []time.Duration{0, 2 * time.Second, 5 * time.Second, 10 * time.Second, 20 * time.Second}
+	for i, d := range delays {
+		if d > 0 {
+			time.Sleep(d)
+		}
+		if err := a.ackUninstalled(); err != nil {
+			lastErr = err
+			log.Printf("[WARN] uninstall ack attempt %d/%d failed: %v", i+1, len(delays), err)
+			continue
+		}
+		return nil
+	}
+	return lastErr
+}
+
 func (a *Agent) poll() []Deployment {
 	resp, err := a.apiRequest("GET", "/api/agent/poll", nil)
 	if err != nil {
@@ -851,26 +871,31 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 	// Initial run
 	a.checkAndUpdate()
 	if a.heartbeat() {
-		a.performSelfUninstall()
-		return
+		if a.performSelfUninstall() {
+			return
+		}
 	}
 	a.processDeployments()
 	if a.heartbeat() {
-		a.performSelfUninstall()
-		return
+		if a.performSelfUninstall() {
+			return
+		}
 	}
 
 	for {
 		select {
 		case <-ticker.C:
 			if a.heartbeat() {
-				a.performSelfUninstall()
-				return
+				if a.performSelfUninstall() {
+					return
+				}
+				continue
 			}
 			a.processDeployments()
 			if a.heartbeat() {
-				a.performSelfUninstall()
-				return
+				if a.performSelfUninstall() {
+					return
+				}
 			}
 		case <-updateTicker.C:
 			a.checkAndUpdate()
@@ -886,21 +911,25 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 // binary and configuration from the host. This function returns once the
 // helper has been launched; the caller should exit the run loop immediately
 // so the helper can complete cleanup.
-func (a *Agent) performSelfUninstall() {
+func (a *Agent) performSelfUninstall() bool {
 	log.Printf("[INFO] Server requested self-uninstall. Acknowledging and removing agent...")
 
-	// Ack first so the server deletes our record even if uninstall fails.
-	if err := a.ackUninstalled(); err != nil {
-		log.Printf("[WARN] Failed to ack uninstall: %v", err)
-	} else {
-		log.Printf("[INFO] Server acknowledged uninstall")
+	// Ack first so the server deletes our record. Retry on transient errors
+	// so a single network blip does not leave the DB record stuck on
+	// pending_uninstall=true forever.
+	if err := a.ackUninstalledWithRetry(); err != nil {
+		log.Printf("[ERROR] Failed to ack uninstall after retries: %v", err)
+		log.Printf("[ERROR] Aborting self-uninstall; will retry on next heartbeat")
+		return false
 	}
+	log.Printf("[INFO] Server acknowledged uninstall")
 
 	if err := spawnSelfUninstaller(); err != nil {
 		log.Printf("[ERROR] Failed to spawn uninstaller: %v", err)
-		return
+		return false
 	}
 	log.Printf("[INFO] Uninstaller launched; agent will now exit")
+	return true
 }
 
 func (a *Agent) processDeployments() {
