@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.26 — 2026-04-27
+
+### 🐛 Fixes
+- fix(agent/linux): write uninstall script outside PrivateTmp namespace (c7a86eb)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.25...v5.1.26)
+
+---
+
+
 ## v5.1.25 — 2026-04-27
 
 ### 🐛 Fixes
