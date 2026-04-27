@@ -7,6 +7,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from app.config import settings
 from app.database import SessionLocal
 from app.models.certificate import Certificate
+from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
 from app.utils.distributed_lock import try_acquire_lock, release_lock
 
@@ -387,6 +388,58 @@ def _do_check_operator_versions():
         db.close()
 
 
+def cleanup_stuck_uninstalls():
+    """Remove agent records that are stuck on pending_uninstall.
+
+    The graceful delete flow only sets pending_uninstall=True; the actual DB
+    record is removed when the agent calls POST /api/agent/uninstalled. If
+    the agent never acks (transient network failure during ack, agent host
+    powered off mid-uninstall, very old agent build, etc.), the record would
+    otherwise stay forever. This sweep deletes such records once they are
+    clearly offline.
+    """
+    if not try_acquire_lock("scheduler:cleanup_stuck_uninstalls", ttl_seconds=300):
+        return
+    try:
+        db = SessionLocal()
+        try:
+            # 5 minutes of being offline while pending_uninstall is set is
+            # plenty: a healthy agent acks within seconds, and offline
+            # threshold is 2 minutes.
+            cutoff = datetime.now(timezone.utc) - timedelta(minutes=5)
+            stuck = (
+                db.query(DeploymentTarget)
+                .filter(DeploymentTarget.pending_uninstall.is_(True))
+                .all()
+            )
+            removed = 0
+            for target in stuck:
+                last = target.last_seen
+                if last is None:
+                    # Never reported in; safe to drop.
+                    db.delete(target)
+                    removed += 1
+                    continue
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=timezone.utc)
+                if last < cutoff:
+                    logger.info(
+                        "Cleaning up stuck pending_uninstall agent id=%s name=%s last_seen=%s",
+                        target.id, target.name, last.isoformat(),
+                    )
+                    db.delete(target)
+                    removed += 1
+            if removed:
+                db.commit()
+                logger.info("cleanup_stuck_uninstalls: removed %d stale agent record(s)", removed)
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("cleanup_stuck_uninstalls failed")
+    finally:
+        release_lock("scheduler:cleanup_stuck_uninstalls")
+
+
 def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
@@ -419,6 +472,12 @@ def start_scheduler():
         "interval",
         hours=24,
         id="check_operator_versions",
+    )
+    _scheduler.add_job(
+        cleanup_stuck_uninstalls,
+        "interval",
+        minutes=2,
+        id="cleanup_stuck_uninstalls",
     )
     _scheduler.start()
     logger.info("Scheduler started")
