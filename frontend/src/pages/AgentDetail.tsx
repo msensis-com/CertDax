@@ -281,7 +281,17 @@ export default function AgentDetailPage() {
       const url = deleteForce ? `/agents/${id}?force=true` : `/agents/${id}`;
       await api.delete(url);
       setShowDeleteModal(false);
-      navigate('/agents');
+      if (deleteForce) {
+        // Force delete removes the DB record immediately.
+        navigate('/agents');
+      } else {
+        // Graceful delete only sets pending_uninstall; the record is
+        // removed once the agent acknowledges the uninstall. Stay on the
+        // detail page so the user can see the "Uninstalling…" state and
+        // can force-delete if the agent never acks. The fetchAgent 404
+        // handler will redirect to /agents the moment the record is gone.
+        await fetchAgent();
+      }
     } catch (err: unknown) {
       const e = err as { response?: { data?: { detail?: string } }; message?: string };
       alert(e?.response?.data?.detail || e?.message || 'Failed to delete agent');
