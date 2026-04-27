@@ -914,6 +914,11 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 func (a *Agent) performSelfUninstall() bool {
 	log.Printf("[INFO] Server requested self-uninstall. Acknowledging and removing agent...")
 
+	// Best-effort: clean up deployed certificate files in the user's
+	// configured deploy_path before we ack and lose our token. Failures
+	// here are logged but do not abort the uninstall.
+	a.cleanupDeployedFiles()
+
 	// Ack first so the server deletes our record. Retry on transient errors
 	// so a single network blip does not leave the DB record stuck on
 	// pending_uninstall=true forever.
@@ -930,6 +935,49 @@ func (a *Agent) performSelfUninstall() bool {
 	}
 	log.Printf("[INFO] Uninstaller launched; agent will now exit")
 	return true
+}
+
+// cleanupDeployedFiles asks the server for the list of certificate files this
+// agent has deployed and removes them from disk. Best-effort: any error is
+// logged and uninstall continues.
+func (a *Agent) cleanupDeployedFiles() {
+	resp, err := a.apiRequest("GET", "/api/agent/deployed-files", nil)
+	if err != nil {
+		log.Printf("[WARN] Could not fetch deployed files for cleanup: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// Older backend without this endpoint; nothing to do.
+		return
+	}
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[WARN] deployed-files returned status %d; skipping cert file cleanup", resp.StatusCode)
+		return
+	}
+	var parsed struct {
+		Files []string `json:"files"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+		log.Printf("[WARN] Could not parse deployed-files response: %v", err)
+		return
+	}
+	if len(parsed.Files) == 0 {
+		return
+	}
+	log.Printf("[INFO] Removing %d deployed certificate file(s) before uninstall", len(parsed.Files))
+	var removed int
+	for _, p := range parsed.Files {
+		if err := os.Remove(p); err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			log.Printf("[WARN] Could not remove %s: %v", p, err)
+			continue
+		}
+		removed++
+	}
+	log.Printf("[INFO] Removed %d certificate file(s) from deploy path", removed)
 }
 
 func (a *Agent) processDeployments() {
