@@ -354,50 +354,48 @@ export default function K8sOperatorDetailPage() {
   return (
     <div>
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <div className="flex items-center gap-3">
+      <div className="mb-6">
+        <div className="flex items-start gap-3">
           <button
             onClick={() => navigate('/k8s-operators')}
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg"
+            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg mt-0.5 shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                operator.status === 'online'
-                  ? 'bg-emerald-100'
-                  : 'bg-red-100'
-              }`}
-            >
-              {operator.status === 'online' ? (
-                <Wifi className="w-5 h-5 text-emerald-600" />
-              ) : (
-                <WifiOff className="w-5 h-5 text-red-600" />
+          <div
+            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
+              operator.status === 'online'
+                ? 'bg-emerald-100'
+                : 'bg-red-100'
+            }`}
+          >
+            {operator.status === 'online' ? (
+              <Wifi className="w-5 h-5 text-emerald-600" />
+            ) : (
+              <WifiOff className="w-5 h-5 text-red-600" />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <h1 className="text-2xl font-bold text-slate-900 break-words">{operator.name}</h1>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
+              <StatusBadge status={operator.status} />
+              {operator.operator_version && (
+                <span className="text-xs text-slate-400">v{operator.operator_version}</span>
               )}
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">{operator.name}</h1>
-              <div className="flex items-center gap-2 mt-0.5">
-                <StatusBadge status={operator.status} />
-                {operator.operator_version && (
-                  <span className="text-xs text-slate-400">v{operator.operator_version}</span>
-                )}
-              </div>
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 mt-3">
           <button
             onClick={handleRegenerateToken}
-            className="flex items-center gap-2 px-4 py-2 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg text-sm font-medium transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
             Regenerate token
           </button>
           <button
             onClick={() => setShowLogsModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 text-sm font-medium transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 text-sm font-medium transition-colors"
           >
             <ScrollText className="w-4 h-4" />
             Live Logs
@@ -412,7 +410,7 @@ export default function K8sOperatorDetailPage() {
               onClick={handleToggleLock}
               disabled={togglingLock}
               title={operator.protected ? 'Unlock: allow this operator to be deleted' : 'Lock: prevent this operator from being deleted by non-administrators'}
-              className={`flex items-center gap-2 px-4 py-2 border rounded-lg text-sm font-medium transition-colors disabled:opacity-50 ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-sm font-medium transition-colors disabled:opacity-50 ${
                 operator.protected
                   ? 'text-amber-700 border-amber-200 bg-amber-50 hover:bg-amber-100'
                   : 'text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -424,7 +422,7 @@ export default function K8sOperatorDetailPage() {
           )}
           {operator.protected && !isAdmin && (
             <span
-              className="flex items-center gap-2 px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-sm font-medium"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-sm font-medium"
               title="This operator is locked by an administrator and cannot be deleted."
             >
               <Lock className="w-4 h-4" />
@@ -433,7 +431,7 @@ export default function K8sOperatorDetailPage() {
           )}
           {operator.pending_uninstall && (
             <span
-              className="flex items-center gap-2 px-4 py-2 bg-orange-50 text-orange-700 border border-orange-200 rounded-lg text-sm font-medium"
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 text-orange-700 border border-orange-200 rounded-lg text-sm font-medium"
               title="Uninstall requested; waiting for the operator to remove itself from the cluster."
             >
               <Trash2 className="w-4 h-4" />
@@ -444,7 +442,7 @@ export default function K8sOperatorDetailPage() {
             <button
               onClick={() => handleDelete(true)}
               title="Force delete this record without waiting for the operator to self-uninstall (use for old operator versions that do not support remote uninstall)."
-              className="flex items-center gap-2 px-4 py-2 text-white bg-red-600 hover:bg-red-700 rounded-lg text-sm font-medium transition-colors"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-white bg-red-600 hover:bg-red-700 rounded-lg text-sm font-medium transition-colors"
             >
               <Trash2 className="w-4 h-4" />
               Force delete
@@ -454,7 +452,7 @@ export default function K8sOperatorDetailPage() {
               onClick={() => handleDelete(false)}
               disabled={(operator.protected && !isAdmin) || operator.pending_uninstall}
               title={operator.protected && !isAdmin ? 'Locked by an administrator' : operator.pending_uninstall ? 'Uninstall already in progress' : 'Show uninstall instructions and remove this operator from CertDax'}
-              className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Trash2 className="w-4 h-4" />
               Delete
@@ -720,25 +718,25 @@ kubectl get cdxcert`}
             Cluster Information
           </h2>
           <dl className="space-y-3">
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Cluster</dt>
-              <dd className="text-sm font-medium text-slate-900">{operator.cluster_name || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Cluster</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">{operator.cluster_name || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Namespace</dt>
-              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.namespace || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Namespace</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono text-right break-all min-w-0">{operator.namespace || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Deployment</dt>
-              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.deployment_name || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Deployment</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono text-right break-all min-w-0">{operator.deployment_name || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Kubernetes version</dt>
-              <dd className="text-sm font-medium text-slate-900">{operator.kubernetes_version || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Kubernetes version</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">{operator.kubernetes_version || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">External IP</dt>
-              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.cluster_external_ip || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">External IP</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono text-right break-all min-w-0">{operator.cluster_external_ip || '-'}</dd>
             </div>
           </dl>
         </div>
@@ -750,27 +748,27 @@ kubectl get cdxcert`}
             Pod Information
           </h2>
           <dl className="space-y-3">
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Pod name</dt>
-              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.pod_name || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Pod name</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono text-right break-all min-w-0">{operator.pod_name || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Pod IP</dt>
-              <dd className="text-sm font-medium text-slate-900 font-mono">{operator.pod_ip || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Pod IP</dt>
+              <dd className="text-sm font-medium text-slate-900 font-mono text-right break-all min-w-0">{operator.pod_ip || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Node</dt>
-              <dd className="text-sm font-medium text-slate-900">{operator.node_name || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Node</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">{operator.node_name || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Operator version</dt>
-              <dd className="text-sm font-medium text-slate-900">
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Operator version</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">
                 {operator.operator_version ? `v${operator.operator_version}` : '-'}
               </dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Last seen</dt>
-              <dd className="text-sm font-medium text-slate-900">
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Last seen</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">
                 {operator.last_seen
                   ? format(new Date(operator.last_seen), 'd MMM yyyy HH:mm:ss')
                   : 'Never'}
@@ -789,17 +787,17 @@ kubectl get cdxcert`}
             Resource Usage
           </h2>
           <dl className="space-y-3">
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">CPU usage</dt>
-              <dd className="text-sm font-medium text-slate-900">{operator.cpu_usage || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">CPU usage</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">{operator.cpu_usage || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Memory usage</dt>
-              <dd className="text-sm font-medium text-slate-900">{operator.memory_usage || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Memory usage</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">{operator.memory_usage || '-'}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-sm text-slate-500">Memory limit</dt>
-              <dd className="text-sm font-medium text-slate-900">{operator.memory_limit || '-'}</dd>
+            <div className="flex justify-between gap-3">
+              <dt className="text-sm text-slate-500 shrink-0">Memory limit</dt>
+              <dd className="text-sm font-medium text-slate-900 text-right break-all min-w-0">{operator.memory_limit || '-'}</dd>
             </div>
           </dl>
         </div>
@@ -810,7 +808,7 @@ kubectl get cdxcert`}
             <ShieldCheck className="w-5 h-5 text-emerald-500" />
             Certificate Statistics
           </h2>
-          <div className="grid grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
             <div className="text-center p-3 bg-blue-50 rounded-lg">
               <p className="text-2xl font-bold text-blue-600">{operator.managed_certificates}</p>
               <p className="text-xs text-blue-700 mt-1">Managed</p>
@@ -1023,7 +1021,7 @@ kubectl get cdxcert`}
 
       {/* Deployed Certificates */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 mb-6 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
             <Lock className="w-5 h-5 text-blue-500" />
             Deployed Certificates
