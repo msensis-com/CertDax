@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.30 — 2026-04-27
+
+### 🐛 Fixes
+- fix(agent): also remove certificates from Windows certificate store on uninstall (5798804)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.29...v5.1.30)
+
+---
+
+
 ## v5.1.29 — 2026-04-27
 
 ### ✨ Features
