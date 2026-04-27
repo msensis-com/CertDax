@@ -86,23 +86,47 @@ func spawnSelfUninstaller() error {
 	// Prefer systemd-run so the uninstaller runs in its own transient unit,
 	// completely outside our service's cgroup. This guarantees it survives
 	// the agent process exiting and the service being stopped.
+	//
+	// We use --on-active=5s so the unit fires after the agent has exited and
+	// its cgroup has been torn down. Without the delay, systemd may schedule
+	// the script while our cgroup still exists and KillMode=control-group
+	// (the default) would tear it down together with us.
+	//
+	// Use a unique unit name per invocation so we never collide with an
+	// existing inactive/failed transient unit from a previous attempt.
+	// --collect ensures the unit is GC'd after it finishes.
 	if _, err := exec.LookPath("systemd-run"); err == nil {
+		unitName := fmt.Sprintf("certdax-uninstall-%d", os.Getpid())
+		// Capture stderr to the log so failures are diagnosable.
+		logFile, _ := os.OpenFile("/var/log/certdax-uninstall.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 		cmd := exec.Command(
 			"systemd-run",
-			"--unit=certdax-uninstall",
+			"--collect",
 			"--no-block",
+			"--unit="+unitName,
+			"--on-active=5s",
+			"--description=CertDax Agent self-uninstaller",
 			"/bin/sh", scriptPath, pid,
 		)
 		cmd.Stdin = nil
-		cmd.Stdout = nil
-		cmd.Stderr = nil
-		if err := cmd.Start(); err == nil {
+		if logFile != nil {
+			cmd.Stdout = logFile
+			cmd.Stderr = logFile
+		}
+		if err := cmd.Run(); err == nil {
+			if logFile != nil {
+				_ = logFile.Close()
+			}
 			return nil
+		}
+		if logFile != nil {
+			_ = logFile.Close()
 		}
 	}
 
 	// Fallback: start /bin/sh in a new session so it isn't killed when our
-	// process exits. This still shares the cgroup, but works on non-systemd
+	// process exits. This still shares the cgroup on systemd hosts (so it
+	// may be torn down when our service stops), but works on non-systemd
 	// systems.
 	cmd := exec.Command("/bin/sh", scriptPath, pid)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
