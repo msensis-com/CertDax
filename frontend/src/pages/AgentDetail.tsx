@@ -24,6 +24,7 @@ import {
   ScrollText,
   Lock,
   Unlock,
+  AlertTriangle,
 } from 'lucide-react';
 import api from '../services/api';
 import type { AgentDetail, Certificate, SelfSignedCertificate } from '../types';
@@ -84,6 +85,11 @@ export default function AgentDetailPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   // Whether we're currently toggling the lock — disables the button.
   const [togglingLock, setTogglingLock] = useState(false);
+
+  // Delete confirmation modal
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteForce, setDeleteForce] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     api.get('/auth/me')
@@ -258,55 +264,29 @@ export default function AgentDetailPage() {
     }
   };
 
-  const handleDelete = async (force = false) => {
+  const handleDelete = (force = false) => {
     if (!agent) return;
     if (agent.protected && !isAdmin) {
       alert('This agent is locked. Ask an administrator to unlock it before deleting.');
       return;
     }
+    setDeleteForce(force);
+    setShowDeleteModal(true);
+  };
 
-    // Warn the user if there are still deployed certificates on this agent.
-    // Count anything that the agent currently has on disk (deployed) or is
-    // about to receive (pending). Failed deployments are not counted because
-    // those are not active on the host.
-    const activeAssignments = (agent.assigned_certificates ?? []).filter((ac) => {
-      const status = (ac.deployment_status || '').toLowerCase();
-      return status === 'deployed' || status === 'pending' || status === 'pending_removal';
-    });
-    if (activeAssignments.length > 0) {
-      const names = activeAssignments
-        .map((ac) => ac.certificate_name || `#${ac.id}`)
-        .slice(0, 10)
-        .join('\n  - ');
-      const more = activeAssignments.length > 10 ? `\n  …and ${activeAssignments.length - 10} more` : '';
-      const warning =
-        `WARNING: this agent still has ${activeAssignments.length} active certificate(s) deployed on the host:\n\n  - ${names}${more}\n\n` +
-        `Deleting the agent will remove it from CertDax and (if online) wipe its files from the host. ` +
-        `The certificates themselves will remain in CertDax, but they will no longer be deployed to or renewed on this host.\n\n` +
-        `Are you sure you want to continue?`;
-      if (!confirm(warning)) return;
-    }
-
-    const isOnline = agent.status === 'online';
-    let message: string;
-    if (force) {
-      message = 'Force delete agent?\n\nThis will remove the record immediately without waiting for the agent to self-uninstall. Use this when the agent is running an old version that does not support remote uninstall, or is otherwise unable to clean itself up. Any remaining files on the host will need to be removed manually. This cannot be undone.';
-    } else if (isOnline) {
-      message = 'Delete agent?\n\nThe agent is online, so CertDax will ask it to uninstall itself from the target host (stop the service and remove its files), then delete this record. This cannot be undone.';
-    } else {
-      message = 'Delete agent?\n\nThe agent is offline, so this record will be removed immediately. Any leftover files on the host will need to be cleaned up manually. This cannot be undone.';
-    }
-    if (!confirm(message)) return;
+  const handleConfirmDelete = async () => {
+    if (!agent) return;
+    setDeleting(true);
     try {
-      const url = force ? `/agents/${id}?force=true` : `/agents/${id}`;
-      const { data } = await api.delete(url);
-      if (data?.pending_uninstall) {
-        alert('Uninstall requested. The agent will remove itself from the host and the record will disappear within a minute.');
-      }
+      const url = deleteForce ? `/agents/${id}?force=true` : `/agents/${id}`;
+      await api.delete(url);
+      setShowDeleteModal(false);
       navigate('/agents');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { detail?: string } }; message?: string };
       alert(e?.response?.data?.detail || e?.message || 'Failed to delete agent');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1001,6 +981,105 @@ export default function AgentDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Delete confirmation modal */}
+      {showDeleteModal && (() => {
+        const activeAssignments = (agent.assigned_certificates ?? []).filter((ac) => {
+          const status = (ac.deployment_status || '').toLowerCase();
+          return status === 'deployed' || status === 'pending' || status === 'pending_removal';
+        });
+        const isOnline = agent.status === 'online';
+        return (
+          <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[90vh]">
+              <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 flex-shrink-0">
+                <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-red-500" />
+                  {deleteForce ? 'Force delete agent' : 'Delete agent'}
+                </h2>
+                <button
+                  onClick={() => setShowDeleteModal(false)}
+                  disabled={deleting}
+                  className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="overflow-auto flex-1 px-6 py-5 space-y-4">
+                <p className="text-sm text-slate-600">
+                  You are about to delete agent <strong>{agent.name}</strong>{agent.hostname ? <> on <code className="px-1 py-0.5 bg-slate-100 rounded text-xs">{agent.hostname}</code></> : null}.
+                </p>
+
+                {activeAssignments.length > 0 && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    <p className="text-sm font-medium text-amber-900 mb-1 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4" />
+                      {activeAssignments.length} active certificate(s) deployed on this host
+                    </p>
+                    <p className="text-xs text-amber-800 mb-2">
+                      Deleting will stop deploying and renewing these certificates on this host.
+                      The certificates themselves remain in CertDax.
+                    </p>
+                    <ul className="text-xs text-amber-900 font-mono space-y-0.5 max-h-32 overflow-auto">
+                      {activeAssignments.slice(0, 10).map((ac) => (
+                        <li key={ac.id}>• {ac.certificate_name || `#${ac.id}`}</li>
+                      ))}
+                      {activeAssignments.length > 10 && (
+                        <li>…and {activeAssignments.length - 10} more</li>
+                      )}
+                    </ul>
+                  </div>
+                )}
+
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600 space-y-1">
+                  <p className="font-medium text-slate-700">What happens next:</p>
+                  {deleteForce ? (
+                    <ul className="list-disc list-inside space-y-0.5 ml-1">
+                      <li>The CertDax record is removed immediately.</li>
+                      <li>The agent is <strong>not</strong> asked to self-uninstall.</li>
+                      <li>Use this only when the agent cannot self-uninstall (old version, host unreachable, etc.).</li>
+                      <li>Any remaining files / services on the host need to be removed manually.</li>
+                    </ul>
+                  ) : isOnline ? (
+                    <ul className="list-disc list-inside space-y-0.5 ml-1">
+                      <li>CertDax asks the agent to uninstall itself from the host (stops the service, removes its files).</li>
+                      <li>The agent record stays visible as “Uninstalling…” until the host confirms.</li>
+                      <li>Once confirmed, the record is removed automatically.</li>
+                    </ul>
+                  ) : (
+                    <ul className="list-disc list-inside space-y-0.5 ml-1">
+                      <li>The agent is currently offline, so the CertDax record is removed immediately.</li>
+                      <li>Any leftover files / services on the host need to be cleaned up manually.</li>
+                      <li>On Windows, run the uninstaller from <em>Add or remove programs</em>; on Linux/macOS run the agent's <code className="px-1 py-0.5 bg-white border border-slate-200 rounded">uninstall.sh</code>.</li>
+                    </ul>
+                  )}
+                </div>
+
+                <p className="text-xs text-slate-500">This cannot be undone.</p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-200 flex-shrink-0">
+                <button
+                  onClick={() => setShowDeleteModal(false)}
+                  disabled={deleting}
+                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleConfirmDelete}
+                  disabled={deleting}
+                  className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {deleting ? 'Deleting…' : deleteForce ? 'Force delete' : 'Delete agent'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Live Logs modal */}
       {showLogsModal && (
