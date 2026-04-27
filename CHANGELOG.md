@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.28 — 2026-04-27
+
+### ✨ Features
+- feat(agent): clean up deployed certificate files on self-uninstall (0934bb5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.27...v5.1.28)
+
+---
+
+
 ## v5.1.27 — 2026-04-27
 
 ### 🐛 Fixes
