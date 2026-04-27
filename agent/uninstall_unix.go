@@ -56,9 +56,29 @@ rm -f "$0"
 // and starts it as a detached process (preferably via systemd-run so it is not
 // killed when the parent service's cgroup is torn down).
 func spawnSelfUninstaller() error {
-	scriptPath := "/var/tmp/certdax-uninstall.sh"
-	if err := os.WriteFile(scriptPath, []byte(uninstallScript), 0o755); err != nil {
-		return fmt.Errorf("write uninstall script: %w", err)
+	// Pick a location that is real (not affected by PrivateTmp) and writable
+	// by the agent service. /etc/certdax is in ReadWritePaths in the unit
+	// file and is visible to PID 1 when systemd-run spawns the transient
+	// uninstaller unit. /var/tmp would be inside the agent's PrivateTmp
+	// namespace and invisible to PID 1, causing the transient unit to fail
+	// silently and the agent to be restarted by Restart=always.
+	candidates := []string{
+		"/etc/certdax/uninstall.sh",
+		"/var/lib/certdax-uninstall.sh",
+		"/var/tmp/certdax-uninstall.sh",
+	}
+	var scriptPath string
+	var lastErr error
+	for _, p := range candidates {
+		if err := os.WriteFile(p, []byte(uninstallScript), 0o755); err == nil {
+			scriptPath = p
+			break
+		} else {
+			lastErr = err
+		}
+	}
+	if scriptPath == "" {
+		return fmt.Errorf("write uninstall script: %w", lastErr)
 	}
 
 	pid := fmt.Sprintf("%d", os.Getpid())
