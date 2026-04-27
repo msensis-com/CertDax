@@ -133,18 +133,18 @@ type Deployment struct {
 
 // CertificateData is the response from the certificate download endpoint.
 type CertificateData struct {
-	CommonName      string `json:"common_name"`
-	CertificatePEM  string `json:"certificate_pem"`
-	PrivateKeyPEM   string `json:"private_key_pem"`
-	ChainPEM        string `json:"chain_pem"`
-	FullchainPEM    string `json:"fullchain_pem"`
-	DeployPath      string `json:"deploy_path"`
-	ReloadCommand   string `json:"reload_command"`
+	CommonName       string `json:"common_name"`
+	CertificatePEM   string `json:"certificate_pem"`
+	PrivateKeyPEM    string `json:"private_key_pem"`
+	ChainPEM         string `json:"chain_pem"`
+	FullchainPEM     string `json:"fullchain_pem"`
+	DeployPath       string `json:"deploy_path"`
+	ReloadCommand    string `json:"reload_command"`
 	PreDeployScript  string `json:"pre_deploy_script"`
 	PostDeployScript string `json:"post_deploy_script"`
-	DeployFormat    string `json:"deploy_format"`
-	PFXData         string `json:"pfx_data"`
-	IsCA            bool   `json:"is_ca"`
+	DeployFormat     string `json:"deploy_format"`
+	PFXData          string `json:"pfx_data"`
+	IsCA             bool   `json:"is_ca"`
 }
 
 // Agent is the main deploy agent.
@@ -206,7 +206,13 @@ func (a *Agent) apiRequest(method, path string, body interface{}) (*http.Respons
 	return a.client.Do(req)
 }
 
-func (a *Agent) heartbeat() (pendingUninstall bool) {
+// HeartbeatResult captures the server-side state returned by a heartbeat.
+type HeartbeatResult struct {
+	PendingUninstall    bool
+	DeleteDeployedFiles bool
+}
+
+func (a *Agent) heartbeat() HeartbeatResult {
 	hostname, _ := os.Hostname()
 	payload := map[string]interface{}{
 		"hostname":    hostname,
@@ -219,7 +225,7 @@ func (a *Agent) heartbeat() (pendingUninstall bool) {
 	resp, err := a.apiRequest("POST", "/api/agent/heartbeat", payload)
 	if err != nil {
 		a.setNetworkDown(err)
-		return false
+		return HeartbeatResult{}
 	}
 	defer resp.Body.Close()
 
@@ -227,18 +233,22 @@ func (a *Agent) heartbeat() (pendingUninstall bool) {
 
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("[WARN] Heartbeat returned status %d", resp.StatusCode)
-		return false
+		return HeartbeatResult{}
 	}
 
 	var parsed struct {
-		Status           string `json:"status"`
-		PendingUninstall bool   `json:"pending_uninstall"`
+		Status              string `json:"status"`
+		PendingUninstall    bool   `json:"pending_uninstall"`
+		DeleteDeployedFiles bool   `json:"delete_deployed_files"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		// Response is optional; ignore decode errors.
-		return false
+		return HeartbeatResult{}
 	}
-	return parsed.PendingUninstall
+	return HeartbeatResult{
+		PendingUninstall:    parsed.PendingUninstall,
+		DeleteDeployedFiles: parsed.DeleteDeployedFiles,
+	}
 }
 
 // ackUninstalled tells the server the agent has taken the self-uninstall
@@ -870,14 +880,14 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 
 	// Initial run
 	a.checkAndUpdate()
-	if a.heartbeat() {
-		if a.performSelfUninstall() {
+	if hb := a.heartbeat(); hb.PendingUninstall {
+		if a.performSelfUninstall(hb.DeleteDeployedFiles) {
 			return
 		}
 	}
 	a.processDeployments()
-	if a.heartbeat() {
-		if a.performSelfUninstall() {
+	if hb := a.heartbeat(); hb.PendingUninstall {
+		if a.performSelfUninstall(hb.DeleteDeployedFiles) {
 			return
 		}
 	}
@@ -885,15 +895,15 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 	for {
 		select {
 		case <-ticker.C:
-			if a.heartbeat() {
-				if a.performSelfUninstall() {
+			if hb := a.heartbeat(); hb.PendingUninstall {
+				if a.performSelfUninstall(hb.DeleteDeployedFiles) {
 					return
 				}
 				continue
 			}
 			a.processDeployments()
-			if a.heartbeat() {
-				if a.performSelfUninstall() {
+			if hb := a.heartbeat(); hb.PendingUninstall {
+				if a.performSelfUninstall(hb.DeleteDeployedFiles) {
 					return
 				}
 			}
@@ -911,13 +921,18 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 // binary and configuration from the host. This function returns once the
 // helper has been launched; the caller should exit the run loop immediately
 // so the helper can complete cleanup.
-func (a *Agent) performSelfUninstall() bool {
+func (a *Agent) performSelfUninstall(deleteFiles bool) bool {
 	log.Printf("[INFO] Server requested self-uninstall. Acknowledging and removing agent...")
 
-	// Best-effort: clean up deployed certificate files in the user's
-	// configured deploy_path before we ack and lose our token. Failures
-	// here are logged but do not abort the uninstall.
-	a.cleanupDeployedFiles()
+	// Optionally clean up deployed certificate files in the user's
+	// configured deploy_path before we ack and lose our token. The user
+	// opts in to this on the delete modal in the UI. Failures here are
+	// logged but do not abort the uninstall.
+	if deleteFiles {
+		a.cleanupDeployedFiles()
+	} else {
+		log.Printf("[INFO] Skipping deployed certificate file cleanup (not requested)")
+	}
 
 	// Ack first so the server deletes our record. Retry on transient errors
 	// so a single network blip does not leave the DB record stuck on

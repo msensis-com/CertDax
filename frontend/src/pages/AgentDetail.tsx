@@ -89,6 +89,7 @@ export default function AgentDetailPage() {
   // Delete confirmation modal
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteForce, setDeleteForce] = useState(false);
+  const [deleteFiles, setDeleteFiles] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -271,6 +272,7 @@ export default function AgentDetailPage() {
       return;
     }
     setDeleteForce(force);
+    setDeleteFiles(false);
     setShowDeleteModal(true);
   };
 
@@ -278,7 +280,11 @@ export default function AgentDetailPage() {
     if (!agent) return;
     setDeleting(true);
     try {
-      const url = deleteForce ? `/agents/${id}?force=true` : `/agents/${id}`;
+      const params = new URLSearchParams();
+      if (deleteForce) params.set('force', 'true');
+      if (deleteFiles && !deleteForce) params.set('delete_files', 'true');
+      const qs = params.toString();
+      const url = qs ? `/agents/${id}?${qs}` : `/agents/${id}`;
       await api.delete(url);
       setShowDeleteModal(false);
       if (deleteForce) {
@@ -1065,6 +1071,34 @@ export default function AgentDetailPage() {
                     </ul>
                   )}
                 </div>
+
+                {!deleteForce && isOnline && activeAssignments.length > 0 && (
+                  <div className={`rounded-lg border p-3 ${deleteFiles ? 'bg-red-50 border-red-300' : 'bg-slate-50 border-slate-200'}`}>
+                    <label className="flex items-start gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={deleteFiles}
+                        onChange={(e) => setDeleteFiles(e.target.checked)}
+                        disabled={deleting}
+                        className="mt-0.5 w-4 h-4 text-red-600 border-slate-300 rounded focus:ring-red-500"
+                      />
+                      <span className="text-sm text-slate-800">
+                        Also delete deployed certificate files from this host
+                        <span className="block text-xs text-slate-500 font-normal mt-0.5">
+                          The agent will remove the certificate files it has written to <code className="px-1 py-0.5 bg-white border border-slate-200 rounded text-xs">{agent.deploy_path || '/etc/ssl/certs'}</code> before uninstalling itself.
+                        </span>
+                      </span>
+                    </label>
+                    {deleteFiles && (
+                      <div className="mt-3 flex items-start gap-2 text-xs text-red-800 bg-red-100 border border-red-200 rounded p-2">
+                        <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Warning:</strong> all certificate files assigned to this agent will be permanently deleted from the host. Services that depend on these files (e.g. nginx, Apache, HAProxy) may stop working until the certificates are redeployed elsewhere. This cannot be undone.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <p className="text-xs text-slate-500">This cannot be undone.</p>
               </div>
