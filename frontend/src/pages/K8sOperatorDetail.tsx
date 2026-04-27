@@ -81,6 +81,12 @@ export default function K8sOperatorDetailPage() {
   const [deletingKeys, setDeletingKeys] = useState<Set<string>>(new Set());
   const [showLogsModal, setShowLogsModal] = useState(false);
 
+  // Uninstall modal: shows the user the helm uninstall command they need to
+  // run themselves, instead of having CertDax silently delete the operator's
+  // Deployment from the cluster (which is risky for cluster-scoped workloads).
+  const [showUninstallModal, setShowUninstallModal] = useState(false);
+  const [removingRecord, setRemovingRecord] = useState(false);
+
   const helmInstallCmd = useMemo(() => {
     const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
     const apiUrl = isLocal
@@ -99,8 +105,17 @@ export default function K8sOperatorDetailPage() {
         const { data: deps } = await api.get(`/k8s-operators/${id}/deployments`);
         setDeployments(deps);
       } catch {}
-    } catch {
-      navigate('/k8s-operators');
+    } catch (err: unknown) {
+      // Only bounce back to the overview when the backend explicitly says
+      // the operator no longer exists (most commonly because it finished
+      // self-uninstalling). Transient network errors / 5xx must NOT trigger
+      // a redirect or the user gets booted off the page during a hiccup.
+      const e = err as { response?: { status?: number } };
+      if (e?.response?.status === 404) {
+        navigate('/k8s-operators');
+        return;
+      }
+      // For other errors, swallow silently — the next poll will retry.
     }
     setLoading(false);
   };
@@ -148,32 +163,57 @@ export default function K8sOperatorDetailPage() {
     }
   }, [operator?.last_seen]);
 
+  const helmUninstallCmd = useMemo(() => {
+    const ns = operator?.namespace || 'certdax-system';
+    // Helm release name defaults to `certdax-operator` per the install
+    // instructions we render elsewhere on this page. Users who chose a
+    // different release name will need to adjust this themselves.
+    const release = 'certdax-operator';
+    return `helm uninstall ${release} --namespace ${ns}`;
+  }, [operator?.namespace]);
+
   const handleDelete = async (force = false) => {
     if (!operator) return;
     if (operator.protected && !isAdmin) {
       alert('This operator is locked. Ask an administrator to unlock it before deleting.');
       return;
     }
-    const isOnline = operator.status === 'online';
-    let message: string;
+
+    // Force-delete path (only reachable from the "Force delete" button that
+    // appears while a pending_uninstall is in progress) skips the modal and
+    // just removes the DB record — the user has already been warned.
     if (force) {
-      message = 'Force delete operator?\n\nThis will remove the record immediately without waiting for the operator to delete its own Deployment. Use this when the operator is running an old version that does not support remote uninstall. Any remaining in-cluster resources (Deployment, helm release, RBAC) will need to be cleaned up manually. This cannot be undone.';
-    } else if (isOnline) {
-      message = 'Delete this operator?\n\nThe operator is online, so CertDax will ask it to remove itself from the cluster (delete its own Deployment), then delete this record. This cannot be undone.';
-    } else {
-      message = 'Delete this operator?\n\nThe operator is offline, so this record will be removed immediately. Any remaining in-cluster resources (helm release, ServiceAccount, RBAC) will need to be cleaned up manually. This cannot be undone.';
-    }
-    if (!confirm(message)) return;
-    try {
-      const url = force ? `/k8s-operators/${id}?force=true` : `/k8s-operators/${id}`;
-      const { data } = await api.delete(url);
-      if (data?.pending_uninstall) {
-        alert('Uninstall requested. The operator will delete its own Deployment and the record will disappear within a minute.');
+      const ok = confirm('Force delete operator?\n\nThis will remove the record immediately without waiting for the operator to delete its own Deployment. Use this when the operator is running an old version that does not support remote uninstall. Any remaining in-cluster resources (Deployment, helm release, RBAC) will need to be cleaned up manually. This cannot be undone.');
+      if (!ok) return;
+      try {
+        await api.delete(`/k8s-operators/${id}?force=true`);
+        navigate('/k8s-operators');
+      } catch (err: unknown) {
+        const e = err as { response?: { data?: { detail?: string } }; message?: string };
+        alert(e?.response?.data?.detail || e?.message || 'Failed to delete operator');
       }
+      return;
+    }
+
+    // Normal delete: open the uninstall instructions modal.
+    setShowUninstallModal(true);
+  };
+
+  // Called from the modal after the user has run `helm uninstall` themselves.
+  // Removes only the CertDax DB record (no remote uninstall request to the
+  // operator) so we never silently delete cluster-scoped workloads.
+  const handleConfirmRemoveRecord = async () => {
+    if (!operator) return;
+    setRemovingRecord(true);
+    try {
+      await api.delete(`/k8s-operators/${id}?force=true`);
+      setShowUninstallModal(false);
       navigate('/k8s-operators');
     } catch (err: unknown) {
       const e = err as { response?: { data?: { detail?: string } }; message?: string };
       alert(e?.response?.data?.detail || e?.message || 'Failed to delete operator');
+    } finally {
+      setRemovingRecord(false);
     }
   };
 
@@ -413,7 +453,7 @@ export default function K8sOperatorDetailPage() {
             <button
               onClick={() => handleDelete(false)}
               disabled={(operator.protected && !isAdmin) || operator.pending_uninstall}
-              title={operator.protected && !isAdmin ? 'Locked by an administrator' : operator.pending_uninstall ? 'Uninstall already in progress' : 'Delete this operator and remove it from the cluster'}
+              title={operator.protected && !isAdmin ? 'Locked by an administrator' : operator.pending_uninstall ? 'Uninstall already in progress' : 'Show uninstall instructions and remove this operator from CertDax'}
               className="flex items-center gap-2 px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Trash2 className="w-4 h-4" />
@@ -866,6 +906,116 @@ kubectl get cdxcert`}
                   No logs available yet. Logs appear after the first heartbeat.
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Uninstall instructions modal */}
+      {showUninstallModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 flex-shrink-0">
+              <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-500" />
+                Uninstall CertDax operator from cluster
+              </h2>
+              <button
+                onClick={() => setShowUninstallModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-auto flex-1 px-6 py-5 space-y-4">
+              <p className="text-sm text-slate-600">
+                Because the CertDax operator runs as a cluster-scoped workload, CertDax will
+                <strong> not </strong>
+                automatically remove it from your cluster. Run the command below on a machine that
+                has <code className="px-1 py-0.5 bg-slate-100 rounded text-xs">kubectl</code> /{' '}
+                <code className="px-1 py-0.5 bg-slate-100 rounded text-xs">helm</code> access to{' '}
+                <strong>{operator.cluster_name || 'this cluster'}</strong>, then confirm below to
+                remove the record from CertDax.
+              </p>
+
+              {operator.certificates && operator.certificates.length > 0 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                  <p className="text-sm font-medium text-amber-900 mb-1 flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4" />
+                    {operator.certificates.length} certificate secret(s) still managed
+                  </p>
+                  <p className="text-xs text-amber-800 mb-2">
+                    Removing the operator will stop syncing these secrets. The certificates remain
+                    in CertDax but will no longer be renewed or pushed to this cluster.
+                  </p>
+                  <ul className="text-xs text-amber-900 font-mono space-y-0.5 max-h-32 overflow-auto">
+                    {operator.certificates.slice(0, 10).map((c, i) => (
+                      <li key={i}>• {c.namespace}/{c.secret_name}</li>
+                    ))}
+                    {operator.certificates.length > 10 && (
+                      <li>…and {operator.certificates.length - 10} more</li>
+                    )}
+                  </ul>
+                </div>
+              )}
+
+              <div>
+                <p className="text-xs font-medium text-slate-700 mb-1.5">
+                  Helm uninstall command
+                </p>
+                <div className="relative">
+                  <pre className="bg-slate-900 text-slate-100 rounded-lg px-4 py-3 pr-12 text-xs font-mono overflow-auto">
+                    {helmUninstallCmd}
+                  </pre>
+                  <button
+                    onClick={() => copyToClipboard(helmUninstallCmd, 'helm-uninstall')}
+                    className="absolute top-2 right-2 p-1.5 text-slate-400 hover:text-slate-100 hover:bg-slate-700 rounded-md transition-colors"
+                    title="Copy command"
+                  >
+                    {copied === 'helm-uninstall' ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                </div>
+                <p className="text-xs text-slate-500 mt-1.5">
+                  Namespace was taken from the operator's last heartbeat. If you installed the
+                  helm release under a different name, replace{' '}
+                  <code className="px-1 py-0.5 bg-slate-100 rounded">certdax-operator</code> with
+                  the correct release name (use{' '}
+                  <code className="px-1 py-0.5 bg-slate-100 rounded">helm list -A</code> to find
+                  it).
+                </p>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-600 space-y-1">
+                <p className="font-medium text-slate-700">After running the helm uninstall:</p>
+                <ul className="list-disc list-inside space-y-0.5 ml-1">
+                  <li>The operator's Deployment, ServiceAccount and RBAC are removed.</li>
+                  <li>Existing secrets created by the operator are <strong>not</strong> deleted by helm.</li>
+                  <li>Click "Remove from CertDax" below to clean up the database record.</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-slate-200 flex-shrink-0">
+              <button
+                onClick={() => setShowUninstallModal(false)}
+                disabled={removingRecord}
+                className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmRemoveRecord}
+                disabled={removingRecord}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" />
+                {removingRecord ? 'Removing…' : 'Remove from CertDax'}
+              </button>
             </div>
           </div>
         </div>

@@ -92,9 +92,21 @@ export default function AgentDetailPage() {
   }, []);
 
   const fetchAgent = async () => {
-    const { data } = await api.get(`/agents/${id}`);
-    setAgent(data);
-    setLoading(false);
+    try {
+      const { data } = await api.get(`/agents/${id}`);
+      setAgent(data);
+      setLoading(false);
+    } catch (err: unknown) {
+      // The agent record disappeared (most commonly because it finished
+      // self-uninstalling in the background). Bounce back to the overview
+      // instead of leaving the user on a stale detail page.
+      const e = err as { response?: { status?: number } };
+      if (e?.response?.status === 404) {
+        navigate('/agents');
+        return;
+      }
+      throw err;
+    }
   };
 
   const fetchCertificates = async () => {
@@ -252,6 +264,29 @@ export default function AgentDetailPage() {
       alert('This agent is locked. Ask an administrator to unlock it before deleting.');
       return;
     }
+
+    // Warn the user if there are still deployed certificates on this agent.
+    // Count anything that the agent currently has on disk (deployed) or is
+    // about to receive (pending). Failed deployments are not counted because
+    // those are not active on the host.
+    const activeAssignments = (agent.assigned_certificates ?? []).filter((ac) => {
+      const status = (ac.deployment_status || '').toLowerCase();
+      return status === 'deployed' || status === 'pending' || status === 'pending_removal';
+    });
+    if (activeAssignments.length > 0) {
+      const names = activeAssignments
+        .map((ac) => ac.certificate_name || `#${ac.id}`)
+        .slice(0, 10)
+        .join('\n  - ');
+      const more = activeAssignments.length > 10 ? `\n  …and ${activeAssignments.length - 10} more` : '';
+      const warning =
+        `WARNING: this agent still has ${activeAssignments.length} active certificate(s) deployed on the host:\n\n  - ${names}${more}\n\n` +
+        `Deleting the agent will remove it from CertDax and (if online) wipe its files from the host. ` +
+        `The certificates themselves will remain in CertDax, but they will no longer be deployed to or renewed on this host.\n\n` +
+        `Are you sure you want to continue?`;
+      if (!confirm(warning)) return;
+    }
+
     const isOnline = agent.status === 'online';
     let message: string;
     if (force) {
