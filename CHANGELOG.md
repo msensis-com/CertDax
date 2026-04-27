@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.22 — 2026-04-27
+
+### 🐛 Fixes
+- fix(frontend/agents): surface pending uninstall state and stay on detail page after graceful delete (b989764)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.21...v5.1.22)
+
+---
+
+
 ## v5.1.21 — 2026-04-27
 
 ### 🐛 Fixes
