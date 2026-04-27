@@ -370,6 +370,9 @@ def delete_agent(
             "pending_uninstall": True,
         }
 
+    # Explicitly clear children that may have NOT NULL FKs back to the target.
+    db.query(CertificateDeployment).filter(CertificateDeployment.target_id == target.id).delete(synchronize_session=False)
+    db.query(AgentCertificate).filter(AgentCertificate.target_id == target.id).delete(synchronize_session=False)
     db.delete(target)
     db.commit()
     return {"detail": "Agent deleted"}
