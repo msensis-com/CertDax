@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.27 — 2026-04-27
+
+### 🐛 Fixes
+- fix(agent/linux): delay self-uninstaller and capture systemd-run errors (28f462f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.26...v5.1.27)
+
+---
+
+
 ## v5.1.26 — 2026-04-27
 
 ### 🐛 Fixes
