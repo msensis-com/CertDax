@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.18 — 2026-04-27
+
+### 🐛 Fixes
+- fix(agent/windows): use locale-independent XML for uninstall scheduled task (d42f589)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.17...v5.1.18)
+
+---
+
+
 ## v5.1.17 — 2026-04-25
 
 ### 🐛 Fixes
