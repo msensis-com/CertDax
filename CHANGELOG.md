@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.24 — 2026-04-27
+
+### 🐛 Fixes
+- fix(backend): cascade delete certificate deployments when agent removed (1f588cf)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.23...v5.1.24)
+
+---
+
+
 ## v5.1.23 — 2026-04-27
 
 ### 🐛 Fixes
