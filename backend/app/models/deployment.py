@@ -48,7 +48,7 @@ class DeploymentTarget(Base):
     )
 
     deployments: Mapped[list[CertificateDeployment]] = relationship(
-        "CertificateDeployment", back_populates="target"
+        "CertificateDeployment", back_populates="target", cascade="all, delete-orphan"
     )
     assigned_certificates: Mapped[list[AgentCertificate]] = relationship(
         "AgentCertificate", back_populates="target", cascade="all, delete-orphan"
