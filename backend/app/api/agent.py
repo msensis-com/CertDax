@@ -67,6 +67,77 @@ def agent_uninstalled(
     return {"status": "deleted"}
 
 
+def _safe_name(common_name: str) -> str:
+    return (
+        (common_name or "")
+        .replace("*", "wildcard")
+        .replace("/", "_")
+        .replace(" ", "_")
+    )
+
+
+def _filenames_for_format(name: str, fmt: str) -> list[str]:
+    if fmt == "pem":
+        return [f"{name}.pem"]
+    if fmt == "pfx":
+        return [f"{name}.pfx"]
+    # default 'crt'
+    return [
+        f"{name}.crt",
+        f"{name}.key",
+        f"{name}.fullchain.crt",
+        f"{name}.chain.crt",
+    ]
+
+
+@router.get("/deployed-files")
+def agent_deployed_files(
+    target: DeploymentTarget = Depends(get_agent_target),
+    db: Session = Depends(get_db),
+):
+    """Return the absolute paths of certificate files the agent has deployed.
+
+    Used by the agent during self-uninstall to clean up the user's deploy_path
+    before removing the agent itself.
+    """
+    files: list[str] = []
+    deploy_path = (target.deploy_path or "").rstrip("/")
+    if not deploy_path:
+        return {"files": []}
+
+    assignments = (
+        db.query(AgentCertificate)
+        .filter(AgentCertificate.target_id == target.id)
+        .all()
+    )
+    seen: set[str] = set()
+    for ac in assignments:
+        cn = None
+        if ac.certificate_id:
+            cert = db.query(Certificate).filter(Certificate.id == ac.certificate_id).first()
+            if cert:
+                cn = cert.common_name
+        elif ac.self_signed_certificate_id:
+            ss = (
+                db.query(SelfSignedCertificate)
+                .filter(SelfSignedCertificate.id == ac.self_signed_certificate_id)
+                .first()
+            )
+            if ss:
+                cn = ss.common_name
+        if not cn:
+            continue
+        name = _safe_name(cn)
+        fmt = ac.deploy_format or "crt"
+        for fn in _filenames_for_format(name, fmt):
+            full = f"{deploy_path}/{fn}"
+            if full not in seen:
+                seen.add(full)
+                files.append(full)
+
+    return {"files": files}
+
+
 @router.get("/poll", response_model=list[CertificateDeploymentResponse])
 def agent_poll(
     target: DeploymentTarget = Depends(get_agent_target),
