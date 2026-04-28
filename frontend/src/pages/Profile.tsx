@@ -460,10 +460,9 @@ export default function Profile() {
             </div>
           )}
         </div>
-          </div>
 
         {/* Password change */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:col-span-2">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Change password</h2>
           <div className="space-y-4">
             <div>
@@ -492,6 +491,7 @@ export default function Profile() {
             </div>
           </div>
         </div>
+          </div>
         </div>
 
         <div className="flex justify-end">
