@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.5 — 2026-04-28
+
+### ✨ Features
+- feat(profile): place password change card in right column next to TOTP (3a21f51)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.4...v5.2.5)
+
+---
+
+
 ## v5.2.4 — 2026-04-28
 
 ### ✨ Features
