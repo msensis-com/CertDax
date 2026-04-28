@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.2 — 2026-04-28
+
+### ✨ Features
+- feat(profile): per-user notification preferences and equal-height columns (80b77b7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.5...v1.0.2)
+
+---
+
+
 ## v5.2.5 — 2026-04-28
 
 ### ✨ Features
