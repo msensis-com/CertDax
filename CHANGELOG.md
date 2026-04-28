@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.3 — 2026-04-28
+
+### ✨ Features
+- feat(profile): collapsible notification preferences and proper grid alignment (8bf9e1f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.0.2...v1.0.3)
+
+---
+
+
 ## v1.0.2 — 2026-04-28
 
 ### ✨ Features
