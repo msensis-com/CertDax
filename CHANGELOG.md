@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.5 — 2026-04-28
+
+### 🐛 Fixes
+- fix(ui): humanize and timezone-correct audit log table (4473f27)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.1.4...v1.1.5)
+
+---
+
+
 ## v1.1.4 — 2026-04-28
 
 ### 🐛 Fixes
