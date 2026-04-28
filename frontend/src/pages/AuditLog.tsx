@@ -1,5 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
-import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter } from 'lucide-react';
+import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar } from 'lucide-react';
 import api from '../services/api';
 
 interface AuditLogEntry {
@@ -91,6 +91,36 @@ function usesHour12(tz: string): boolean {
   return false;
 }
 
+// Returns the [from, to] UTC ISO instants that bracket the given local
+// calendar day in the given IANA timezone, so the API filter matches what
+// the user sees in the When column.
+function zonedDayBounds(dateStr: string, tz: string): { from: string; to: string } | null {
+  if (!dateStr) return null;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(guess));
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+    const asUTC = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+    const offset = asUTC - guess;
+    const fromMs = guess - offset;
+    const toMs = fromMs + 24 * 3600 * 1000 - 1;
+    return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
+  } catch {
+    return null;
+  }
+}
+
 function formatTimestamp(ts: string, tz: string): string {
   const hour12 = usesHour12(tz);
   const fmt = new Intl.DateTimeFormat(hour12 ? 'en-GB' : 'en-GB', {
@@ -113,6 +143,9 @@ export default function AuditLog() {
   const [offset, setOffset] = useState(0);
   const [actionFilter, setActionFilter] = useState('');
   const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
+  const [dateFilter, setDateFilter] = useState('');
+  const [userFilter, setUserFilter] = useState<string>('');
+  const [users, setUsers] = useState<{ id: number; username: string }[]>([]);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [appTz, setAppTz] = useState<string>('UTC');
 
@@ -126,6 +159,14 @@ export default function AuditLog() {
       };
       if (actionFilter) params.action = actionFilter;
       if (successFilter !== '') params.success = successFilter;
+      if (userFilter) params.user_id = userFilter;
+      if (dateFilter) {
+        const bounds = zonedDayBounds(dateFilter, appTz);
+        if (bounds) {
+          params.from = bounds.from;
+          params.to = bounds.to;
+        }
+      }
       const { data } = await api.get<AuditLogList>('/audit-logs', { params });
       setData(data);
     } catch {
@@ -145,6 +186,17 @@ export default function AuditLog() {
       .get('/settings/app')
       .then(({ data }) => {
         if (data?.timezone) setAppTz(data.timezone);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    api
+      .get<{ id: number; username: string }[]>('/users')
+      .then(({ data }) => {
+        setUsers(
+          [...data].sort((a, b) => a.username.localeCompare(b.username)),
+        );
       })
       .catch(() => {});
   }, []);
@@ -202,6 +254,43 @@ export default function AuditLog() {
               <option value="false">Failure</option>
             </select>
           </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">User</label>
+            <select
+              value={userFilter}
+              onChange={(e) => setUserFilter(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">Any</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.username}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
+              <Calendar className="w-3 h-3" />
+              Date
+            </label>
+            <div className="flex items-center gap-1">
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(e) => setDateFilter(e.target.value)}
+                className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={() => setDateFilter(new Date().toISOString().slice(0, 10))}
+                className="text-xs text-slate-500 hover:text-slate-700 px-2 py-1"
+                title="Today"
+              >
+                Today
+              </button>
+            </div>
+          </div>
           <button
             type="button"
             onClick={applyFilters}
@@ -215,10 +304,13 @@ export default function AuditLog() {
             onClick={() => {
               setActionFilter('');
               setSuccessFilter('');
+              setDateFilter('');
+              setUserFilter('');
               setOffset(0);
               setTimeout(load, 0);
             }}
             className="text-xs text-slate-500 hover:text-slate-700"
+            title="Reset all filters"
           >
             Clear
           </button>
