@@ -284,6 +284,33 @@ def _collect_data(db: Session, year: int, month: int) -> dict[str, Any]:
     }
 
 
+# IANA timezones that conventionally use 12-hour clock notation.
+# Anything not in this set is rendered as 24-hour. Mirrors the locale map
+# used by the frontend EmailTemplates preview so PDF and UI agree.
+_HOUR12_ZONES: frozenset[str] = frozenset({
+    "Europe/London", "Europe/Dublin",
+    "Asia/Seoul", "Asia/Hong_Kong", "Asia/Taipei",
+    "Asia/Singapore", "Asia/Kolkata", "Asia/Calcutta",
+    "Asia/Dubai", "Asia/Riyadh", "Asia/Kuala_Lumpur",
+    "Australia/Sydney", "Australia/Melbourne", "Australia/Perth",
+    "Australia/Brisbane", "Pacific/Auckland",
+    "America/Mexico_City", "America/Bogota",
+    "Africa/Cairo", "Africa/Lagos",
+})
+
+
+def _uses_hour12(tz: tzinfo | None) -> bool:
+    if tz is None:
+        return False
+    key = getattr(tz, "key", None)
+    if key in _HOUR12_ZONES:
+        return True
+    if key and key.startswith("America/"):
+        # US/Canada/most of the Americas use 12h by convention
+        return True
+    return False
+
+
 def _fmt_dt(dt: datetime | None, tz: tzinfo | None = None) -> str:
     if dt is None:
         return "—"
@@ -291,6 +318,10 @@ def _fmt_dt(dt: datetime | None, tz: tzinfo | None = None) -> str:
         dt = dt.replace(tzinfo=timezone.utc)
     if tz is not None:
         dt = dt.astimezone(tz)
+    if _uses_hour12(tz):
+        # %I gives a zero-padded 12h hour; lstrip the leading zero for a
+        # cleaner look, and lowercase am/pm for consistency with the UI.
+        return dt.strftime("%Y-%m-%d %I:%M %p").replace(" 0", " ").replace("AM", "am").replace("PM", "pm")
     return dt.strftime("%Y-%m-%d %H:%M")
 
 
