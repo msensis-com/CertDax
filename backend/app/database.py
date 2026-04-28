@@ -264,6 +264,16 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT FALSE"
                 ))
+        if "notify_email" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE users ADD COLUMN notify_email BOOLEAN NOT NULL DEFAULT TRUE"
+                ))
+        if "notify_browser" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE users ADD COLUMN notify_browser BOOLEAN NOT NULL DEFAULT TRUE"
+                ))
 
     # --- Auto-renewal & threshold migration ---
     if "certificates" in existing_tables:

@@ -139,6 +139,8 @@ export interface User {
   group_name: string | null;
   profile_image: string | null;
   totp_enabled?: boolean;
+  notify_email?: boolean;
+  notify_browser?: boolean;
 }
 
 export interface Group {

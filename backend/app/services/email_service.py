@@ -90,7 +90,11 @@ def _get_smtp_config(db: Session) -> dict | None:
 def _get_group_emails(db: Session, group_id: int | None) -> list[str]:
     if group_id is None:
         return []
-    users = db.query(User).filter(User.group_id == group_id).all()
+    users = (
+        db.query(User)
+        .filter(User.group_id == group_id, User.notify_email.is_(True))
+        .all()
+    )
     return [u.email for u in users if u.email]
 
 
@@ -109,17 +113,31 @@ def _get_all_related_group_ids(db: Session, group_id: int, resource_type: str | 
 
 
 def _get_admin_emails(db: Session) -> list[str]:
-    return [u.email for u in db.query(User).filter(User.is_admin.is_(True)).all() if u.email]
+    return [
+        u.email
+        for u in db.query(User)
+        .filter(User.is_admin.is_(True), User.notify_email.is_(True))
+        .all()
+        if u.email
+    ]
 
 
 def _get_all_user_emails(db: Session) -> list[str]:
-    return [u.email for u in db.query(User).all() if u.email]
+    return [
+        u.email
+        for u in db.query(User).filter(User.notify_email.is_(True)).all()
+        if u.email
+    ]
 
 
 def _get_user_emails_by_ids(db: Session, user_ids: list[int]) -> list[str]:
     if not user_ids:
         return []
-    users = db.query(User).filter(User.id.in_(user_ids)).all()
+    users = (
+        db.query(User)
+        .filter(User.id.in_(user_ids), User.notify_email.is_(True))
+        .all()
+    )
     return [u.email for u in users if u.email]
 
 
