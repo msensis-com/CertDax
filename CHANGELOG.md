@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.5 — 2026-04-28
+
+### ✨ Features
+- feat: monthly PDF reports and audit log (a7c1902)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.0.4...v1.0.5)
+
+---
+
+
 ## v1.0.4 — 2026-04-28
 
 ### 🐛 Fixes
