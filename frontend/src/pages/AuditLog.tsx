@@ -1,5 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
-import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar } from 'lucide-react';
+import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar, X } from 'lucide-react';
 import api from '../services/api';
 
 interface AuditLogEntry {
@@ -98,7 +98,24 @@ function zonedDayBounds(dateStr: string, tz: string): { from: string; to: string
   if (!dateStr) return null;
   const [y, m, d] = dateStr.split('-').map(Number);
   if (!y || !m || !d) return null;
-  const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
+  return zonedRangeBounds(y, m, d, y, m, d, tz);
+}
+
+// Returns the [from, to] UTC ISO instants for a whole calendar month in tz.
+function zonedMonthBounds(monthStr: string, tz: string): { from: string; to: string } | null {
+  if (!monthStr) return null;
+  const [y, m] = monthStr.split('-').map(Number);
+  if (!y || !m) return null;
+  // Last day of month: day 0 of next month.
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return zonedRangeBounds(y, m, 1, y, m, lastDay, tz);
+}
+
+// Convert a local Y-M-D wall-clock in `tz` to its UTC instant.
+function wallClockInZoneToUTC(
+  y: number, m: number, d: number, h: number, mi: number, s: number, tz: string,
+): number {
+  const guess = Date.UTC(y, m - 1, d, h, mi, s);
   try {
     const parts = new Intl.DateTimeFormat('en-US', {
       timeZone: tz || 'UTC',
@@ -113,12 +130,20 @@ function zonedDayBounds(dateStr: string, tz: string): { from: string; to: string
     const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
     const asUTC = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
     const offset = asUTC - guess;
-    const fromMs = guess - offset;
-    const toMs = fromMs + 24 * 3600 * 1000 - 1;
-    return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
+    return guess - offset;
   } catch {
-    return null;
+    return guess;
   }
+}
+
+function zonedRangeBounds(
+  y1: number, m1: number, d1: number,
+  y2: number, m2: number, d2: number,
+  tz: string,
+): { from: string; to: string } {
+  const fromMs = wallClockInZoneToUTC(y1, m1, d1, 0, 0, 0, tz);
+  const toMs = wallClockInZoneToUTC(y2, m2, d2, 23, 59, 59, tz) + 999;
+  return { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() };
 }
 
 function formatTimestamp(ts: string, tz: string): string {
@@ -143,7 +168,9 @@ export default function AuditLog() {
   const [offset, setOffset] = useState(0);
   const [actionFilter, setActionFilter] = useState('');
   const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
+  const [dateMode, setDateMode] = useState<'day' | 'month'>('day');
   const [dateFilter, setDateFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
   const [userFilter, setUserFilter] = useState<string>('');
   const [users, setUsers] = useState<{ id: number; username: string }[]>([]);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -160,8 +187,14 @@ export default function AuditLog() {
       if (actionFilter) params.action = actionFilter;
       if (successFilter !== '') params.success = successFilter;
       if (userFilter) params.user_id = userFilter;
-      if (dateFilter) {
+      if (dateMode === 'day' && dateFilter) {
         const bounds = zonedDayBounds(dateFilter, appTz);
+        if (bounds) {
+          params.from = bounds.from;
+          params.to = bounds.to;
+        }
+      } else if (dateMode === 'month' && monthFilter) {
+        const bounds = zonedMonthBounds(monthFilter, appTz);
         if (bounds) {
           params.from = bounds.from;
           params.to = bounds.to;
@@ -272,22 +305,59 @@ export default function AuditLog() {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
               <Calendar className="w-3 h-3" />
-              Date
+              {dateMode === 'day' ? 'Date' : 'Month'}
             </label>
             <div className="flex items-center gap-1">
-              <input
-                type="date"
-                value={dateFilter}
-                onChange={(e) => setDateFilter(e.target.value)}
-                className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+              <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs">
+                <button
+                  type="button"
+                  onClick={() => setDateMode('day')}
+                  className={`px-2 py-2 transition-colors ${
+                    dateMode === 'day'
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDateMode('month')}
+                  className={`px-2 py-2 transition-colors border-l border-slate-300 ${
+                    dateMode === 'month'
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  Month
+                </button>
+              </div>
+              {dateMode === 'day' ? (
+                <input
+                  type="date"
+                  value={dateFilter}
+                  onChange={(e) => setDateFilter(e.target.value)}
+                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              ) : (
+                <input
+                  type="month"
+                  value={monthFilter}
+                  onChange={(e) => setMonthFilter(e.target.value)}
+                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              )}
               <button
                 type="button"
-                onClick={() => setDateFilter(new Date().toISOString().slice(0, 10))}
-                className="text-xs text-slate-500 hover:text-slate-700 px-2 py-1"
-                title="Today"
+                onClick={() => {
+                  const now = new Date().toISOString();
+                  if (dateMode === 'day') setDateFilter(now.slice(0, 10));
+                  else setMonthFilter(now.slice(0, 7));
+                }}
+                className="text-xs text-slate-600 hover:text-slate-900 px-2 py-2 border border-slate-300 rounded-lg hover:bg-slate-50"
+                title={dateMode === 'day' ? 'Today' : 'This month'}
               >
-                Today
+                {dateMode === 'day' ? 'Today' : 'This month'}
               </button>
             </div>
           </div>
@@ -305,13 +375,15 @@ export default function AuditLog() {
               setActionFilter('');
               setSuccessFilter('');
               setDateFilter('');
+              setMonthFilter('');
               setUserFilter('');
               setOffset(0);
               setTimeout(load, 0);
             }}
-            className="text-xs text-slate-500 hover:text-slate-700"
+            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
             title="Reset all filters"
           >
+            <X className="w-4 h-4" />
             Clear
           </button>
           <button
