@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.7 — 2026-04-28
+
+### 🐛 Fixes
+- fix(reports): drop redundant per-row timezone label (23bd3d5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.0.6...v1.0.7)
+
+---
+
+
 ## v1.0.6 — 2026-04-28
 
 ### 🐛 Fixes
