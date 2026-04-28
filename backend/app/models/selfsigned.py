@@ -37,6 +37,9 @@ class SelfSignedCertificate(Base):
     expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    last_renewal_attempt: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     group_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("groups.id"), nullable=True
     )

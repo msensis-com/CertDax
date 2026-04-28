@@ -695,6 +695,7 @@ def renew_self_signed(
     cert.issued_at = now
     cert.expires_at = now + timedelta(days=effective_days)
     cert.updated_at = now
+    cert.last_renewal_attempt = now
     cert.modified_by_user_id = user.id
     db.commit()
     db.refresh(cert)
