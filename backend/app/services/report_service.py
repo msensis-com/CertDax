@@ -327,7 +327,7 @@ def render_pdf(data: dict) -> bytes:
     from reportlab.platypus import (
         BaseDocTemplate,
         Frame,
-        PageBreak,
+        KeepTogether,
         PageTemplate,
         Paragraph,
         Spacer,
@@ -622,12 +622,20 @@ def render_pdf(data: dict) -> bytes:
         return empty_tbl
 
     def _section(title: str, items: list, builder, empty: str) -> None:
-        story.append(Paragraph(title, style_h2))
-        story.append(Spacer(1, 1 * mm))
+        heading = Paragraph(title, style_h2)
+        gap = Spacer(1, 1 * mm)
         if not items:
-            story.append(_empty_box(empty))
+            # Keep heading + empty placeholder together — they're small.
+            story.append(KeepTogether([heading, gap, _empty_box(empty)]))
         else:
-            story.append(builder(items))
+            tbl = builder(items)
+            # Keep the heading with at least the table header + first row,
+            # so we never orphan a section title at the bottom of a page.
+            # The table itself splits across pages by row (repeatRows=1).
+            tbl.repeatRows = 1
+            story.append(heading)
+            story.append(gap)
+            story.append(tbl)
         story.append(Spacer(1, 5 * mm))
 
     # ---- Sections: certificates ----------------------------------------
@@ -655,8 +663,6 @@ def render_pdf(data: dict) -> bytes:
         _cert_table,
         empty="No certificates expired in this period.",
     )
-
-    story.append(PageBreak())
 
     # ---- Deployments ---------------------------------------------------
     deploy_col_widths = [
@@ -707,8 +713,6 @@ def render_pdf(data: dict) -> bytes:
         _cert_table,
         empty="No certificates expire in the next 30 days.",
     )
-
-    story.append(PageBreak())
 
     # ---- Audit log -----------------------------------------------------
     story.append(Paragraph("Audit log", style_h2))

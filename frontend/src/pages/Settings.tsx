@@ -991,18 +991,28 @@ export default function Settings() {
                   onChange={(e) => setTzFilter(e.target.value)}
                   className="w-full mb-1 px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-300"
                 />
-                <select
-                  value={appTimezone}
-                  onChange={(e) => { setAppTimezone(e.target.value); setTzFilter(''); }}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-emerald-300"
-                  size={5}
+                <ul
+                  role="listbox"
+                  aria-label="Timezone"
+                  className="w-full max-h-40 overflow-y-auto border border-slate-200 rounded-lg bg-white divide-y divide-slate-100"
                 >
                   {timezones
                     .filter((tz) => tz.toLowerCase().includes(tzFilter.toLowerCase()))
-                    .map((tz) => (
-                      <option key={tz} value={tz}>{tz}</option>
-                    ))}
-                </select>
+                    .map((tz) => {
+                      const selected = tz === appTimezone;
+                      return (
+                        <li key={tz} role="option" aria-selected={selected}>
+                          <button
+                            type="button"
+                            onClick={() => { setAppTimezone(tz); setTzFilter(''); }}
+                            className={`w-full text-left px-3 py-1.5 text-sm focus:outline-none focus:bg-emerald-50 ${selected ? 'bg-emerald-100 text-emerald-900 font-medium' : 'hover:bg-slate-50 text-slate-700'}`}
+                          >
+                            {tz}
+                          </button>
+                        </li>
+                      );
+                    })}
+                </ul>
                 <p className="text-xs text-slate-400 mt-1">Current: <strong>{appTimezone}</strong></p>
               </div>
             </div>
