@@ -400,6 +400,57 @@ def _migrate_db():
                     "ALTER TABLE email_templates ADD COLUMN recipient_user_ids TEXT"
                 ))
 
+    # --- Audit log table ---
+    if "audit_logs" not in existing_tables:
+        if _is_sqlite:
+            pk_def = "id INTEGER PRIMARY KEY"
+        else:
+            pk_def = "id SERIAL PRIMARY KEY"
+        with engine.begin() as conn:
+            conn.execute(text(f"""
+                CREATE TABLE audit_logs (
+                    {pk_def},
+                    timestamp TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    user_id INTEGER REFERENCES users(id),
+                    username VARCHAR(150),
+                    group_id INTEGER REFERENCES groups(id),
+                    action VARCHAR(100) NOT NULL,
+                    resource_type VARCHAR(50),
+                    resource_id INTEGER,
+                    resource_name VARCHAR(255),
+                    ip_address VARCHAR(64),
+                    user_agent VARCHAR(255),
+                    success BOOLEAN NOT NULL DEFAULT TRUE,
+                    details TEXT
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_timestamp ON audit_logs(timestamp)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_action ON audit_logs(action)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_user_id ON audit_logs(user_id)"))
+
+    # --- Monthly reports table ---
+    if "monthly_reports" not in existing_tables:
+        if _is_sqlite:
+            pk_def = "id INTEGER PRIMARY KEY"
+            blob_type = "BLOB"
+        else:
+            pk_def = "id SERIAL PRIMARY KEY"
+            blob_type = "BYTEA"
+        with engine.begin() as conn:
+            conn.execute(text(f"""
+                CREATE TABLE monthly_reports (
+                    {pk_def},
+                    year INTEGER NOT NULL,
+                    month INTEGER NOT NULL,
+                    generated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    generated_by_user_id INTEGER REFERENCES users(id),
+                    file_size INTEGER NOT NULL DEFAULT 0,
+                    pdf_blob {blob_type} NOT NULL,
+                    summary VARCHAR(500),
+                    CONSTRAINT uq_monthly_report_year_month UNIQUE (year, month)
+                )
+            """))
+
 
 def init_db():
     import app.models  # noqa: F401

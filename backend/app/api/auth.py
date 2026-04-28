@@ -20,6 +20,7 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.api.deps import get_current_user, get_user_for_totp_pending
+from app.services import audit_service
 from app.utils.crypto import decrypt, encrypt
 
 router = APIRouter()
@@ -107,13 +108,27 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == req.username).first()
     if not user:
         user = db.query(User).filter(User.username == req.username).first()
     if not user or not _bcrypt.checkpw(req.password.encode(), user.password_hash.encode()):
+        audit_service.log_action(
+            action="auth.login",
+            username=req.username,
+            success=False,
+            request=request,
+            db=db,
+        )
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
+    audit_service.log_action(
+        action="auth.login",
+        user=user,
+        success=True,
+        request=request,
+        db=db,
+    )
     return _build_login_response(user, db)
 
 
@@ -200,7 +215,7 @@ def verify_reset_token(req: VerifyResetTokenRequest, db: Session = Depends(get_d
 
 
 @router.post("/reset-password")
-def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
+def reset_password(req: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
     try:
         payload = jwt.decode(
             req.token,
@@ -225,6 +240,12 @@ def reset_password(req: ResetPasswordRequest, db: Session = Depends(get_db)):
     user.password_hash = _bcrypt.hashpw(req.password.encode(), _bcrypt.gensalt()).decode()
     user.password_reset_token = None
     db.commit()
+    audit_service.log_action(
+        action="auth.password_reset",
+        user=user,
+        request=request,
+        db=db,
+    )
     return {"detail": "Password changed successfully"}
 
 
@@ -253,9 +274,12 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
 @router.put("/me", response_model=UserResponse)
 def update_profile(
     req: ProfileUpdateRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    password_changed = req.password is not None
+    email_changed = req.email is not None and req.email != user.email
     if req.display_name is not None:
         user.display_name = req.display_name
     elif "display_name" in req.model_fields_set:
@@ -278,6 +302,24 @@ def update_profile(
 
     db.commit()
     db.refresh(user)
+
+    if password_changed:
+        audit_service.log_action(
+            action="auth.password_change",
+            user=user,
+            request=request,
+            db=db,
+        )
+    if email_changed:
+        audit_service.log_action(
+            action="user.email_change",
+            user=user,
+            resource_type="user",
+            resource_id=user.id,
+            resource_name=user.username,
+            request=request,
+            db=db,
+        )
 
     group_name = None
     if user.group_id:

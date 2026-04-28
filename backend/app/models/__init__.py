@@ -16,6 +16,8 @@ from app.models.ca_group_account import CaGroupAccount
 from app.models.k8s_operator import K8sOperator
 from app.models.k8s_deployment import K8sDeployment
 from app.models.notification import Notification
+from app.models.audit_log import AuditLog
+from app.models.monthly_report import MonthlyReport
 
 __all__ = [
     "Group",
@@ -39,4 +41,6 @@ __all__ = [
     "K8sOperator",
     "K8sDeployment",
     "Notification",
+    "AuditLog",
+    "MonthlyReport",
 ]
