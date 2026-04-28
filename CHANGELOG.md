@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.1 — 2026-04-28
+
+### 🐛 Fixes
+- fix: PDF page-flow + timezone picker single-result selection (6fb5ff0)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.1.0...v1.1.1)
+
+---
+
+
 ## v1.1.0 — 2026-04-28
 
 ### ✨ Features
