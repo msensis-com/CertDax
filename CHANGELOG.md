@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.4 — 2026-04-28
+
+### 🐛 Fixes
+- fix(reports): include failed deployments without deployed_at (a72a3c8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.1.3...v1.1.4)
+
+---
+
+
 ## v1.1.3 — 2026-04-28
 
 ### 🐛 Fixes
