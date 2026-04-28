@@ -183,7 +183,7 @@ export default function Profile() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8">
+    <div className="max-w-6xl mx-auto space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Profile settings</h1>
         <p className="text-slate-500 mt-1">Manage your account and profile picture</p>
@@ -197,6 +197,8 @@ export default function Profile() {
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+          <div className="space-y-6">
         {/* Profile picture */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Profile picture</h2>
@@ -294,7 +296,9 @@ export default function Profile() {
             </div>
           </div>
         </div>
+          </div>
 
+          <div className="space-y-6">
         {/* Two-factor authentication */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <div className="flex items-center justify-between mb-4">
@@ -456,9 +460,10 @@ export default function Profile() {
             </div>
           )}
         </div>
+          </div>
 
         {/* Password change */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:col-span-2">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Change password</h2>
           <div className="space-y-4">
             <div>
@@ -486,6 +491,7 @@ export default function Profile() {
               />
             </div>
           </div>
+        </div>
         </div>
 
         <div className="flex justify-end">
