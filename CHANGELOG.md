@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.0 — 2026-04-28
+
+### ✨ Features
+- feat(ui): add date and user filters to audit log (d961c09)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.1.5...v1.2.0)
+
+---
+
+
 ## v1.1.5 — 2026-04-28
 
 ### 🐛 Fixes
