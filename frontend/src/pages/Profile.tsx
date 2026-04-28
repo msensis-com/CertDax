@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail } from 'lucide-react';
+import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail, ChevronDown } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
 
@@ -23,6 +23,7 @@ export default function Profile() {
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [notifyEmail, setNotifyEmail] = useState(true);
   const [notifyBrowser, setNotifyBrowser] = useState(true);
+  const [notifyExpanded, setNotifyExpanded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
@@ -204,9 +205,8 @@ export default function Profile() {
 
       <form onSubmit={handleSave} className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="flex flex-col gap-6">
         {/* Profile picture */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:row-start-1 lg:col-start-1">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Profile picture</h2>
           <div className="flex flex-col sm:flex-row items-center gap-6">
             <div className="relative">
@@ -257,7 +257,7 @@ export default function Profile() {
         </div>
 
         {/* Account info */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex-1">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:row-start-2 lg:col-start-1 lg:row-span-2">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Account details</h2>
           <div className="space-y-4">
             <div>
@@ -302,11 +302,9 @@ export default function Profile() {
             </div>
           </div>
         </div>
-          </div>
 
-          <div className="flex flex-col gap-6">
         {/* Two-factor authentication */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:row-start-1 lg:col-start-2">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-slate-900">Two-factor authentication</h2>
             {totpStatus?.enabled ? (
@@ -468,7 +466,7 @@ export default function Profile() {
         </div>
 
         {/* Password change */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:row-start-2 lg:col-start-2">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Change password</h2>
           <div className="space-y-4">
             <div>
@@ -499,52 +497,73 @@ export default function Profile() {
         </div>
 
         {/* Notification preferences */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">Notification preferences</h2>
-          <div className="space-y-3">
-            <label className="flex items-start justify-between gap-4 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
-              <div className="flex items-start gap-3">
-                <Mail className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-sm font-medium text-slate-900">Email notifications</div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    Receive emails about certificate events, deployments and other system activity.
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 lg:row-start-3 lg:col-start-2">
+          <button
+            type="button"
+            onClick={() => setNotifyExpanded((v) => !v)}
+            className="w-full flex items-center justify-between gap-3 p-6 text-left"
+            aria-expanded={notifyExpanded}
+          >
+            <div className="flex items-center gap-3">
+              <Bell className="w-5 h-5 text-slate-500" />
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">Notification preferences</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Email: <span className="font-medium text-slate-700">{notifyEmail ? 'on' : 'off'}</span>
+                  <span className="mx-2 text-slate-300">·</span>
+                  In-app: <span className="font-medium text-slate-700">{notifyBrowser ? 'on' : 'off'}</span>
+                </p>
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-5 h-5 text-slate-400 shrink-0 transition-transform ${notifyExpanded ? 'rotate-180' : ''}`}
+            />
+          </button>
+          {notifyExpanded && (
+            <div className="px-6 pb-6 space-y-3">
+              <label className="flex items-start justify-between gap-4 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+                <div className="flex items-start gap-3">
+                  <Mail className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium text-slate-900">Email notifications</div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Receive emails about certificate events, deployments and other system activity.
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="relative inline-flex shrink-0">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={notifyEmail}
-                  onChange={(e) => setNotifyEmail(e.target.checked)}
-                />
-                <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
-              </div>
-            </label>
-            <label className="flex items-start justify-between gap-4 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
-              <div className="flex items-start gap-3">
-                <Bell className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-sm font-medium text-slate-900">In-app notifications</div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    Show the notification bell badge and feed inside CertDax.
+                <div className="relative inline-flex shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={notifyEmail}
+                    onChange={(e) => setNotifyEmail(e.target.checked)}
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
+                </div>
+              </label>
+              <label className="flex items-start justify-between gap-4 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+                <div className="flex items-start gap-3">
+                  <Bell className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium text-slate-900">In-app notifications</div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      Show the notification bell badge and feed inside CertDax.
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="relative inline-flex shrink-0">
-                <input
-                  type="checkbox"
-                  className="sr-only peer"
-                  checked={notifyBrowser}
-                  onChange={(e) => setNotifyBrowser(e.target.checked)}
-                />
-                <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
-              </div>
-            </label>
-          </div>
+                <div className="relative inline-flex shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={notifyBrowser}
+                    onChange={(e) => setNotifyBrowser(e.target.checked)}
+                  />
+                  <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
+                </div>
+              </label>
+            </div>
+          )}
         </div>
-          </div>
         </div>
 
         <div className="flex justify-end">
