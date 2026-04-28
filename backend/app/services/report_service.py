@@ -213,15 +213,29 @@ def _collect_data(db: Session, year: int, month: int) -> dict[str, Any]:
     expired.sort(key=lambda r: r.primary_dt or epoch)
 
     # --- Deployments -----------------------------------------------------
+    # Failed deployments often have deployed_at = NULL (they never reached the
+    # "deployed" state), so we widen the filter to "happened in this period"
+    # by accepting either deployed_at or created_at falling inside the window.
+    from sqlalchemy import and_, or_
+
     deployments = (
         db.query(CertificateDeployment, DeploymentTarget)
         .join(DeploymentTarget, CertificateDeployment.target_id == DeploymentTarget.id)
         .filter(
-            CertificateDeployment.deployed_at.isnot(None),
-            CertificateDeployment.deployed_at >= start,
-            CertificateDeployment.deployed_at <= end,
+            or_(
+                and_(
+                    CertificateDeployment.deployed_at.isnot(None),
+                    CertificateDeployment.deployed_at >= start,
+                    CertificateDeployment.deployed_at <= end,
+                ),
+                and_(
+                    CertificateDeployment.deployed_at.is_(None),
+                    CertificateDeployment.created_at >= start,
+                    CertificateDeployment.created_at <= end,
+                ),
+            )
         )
-        .order_by(CertificateDeployment.deployed_at.asc())
+        .order_by(CertificateDeployment.created_at.asc())
         .all()
     )
     deploy_ok = [(d, t) for d, t in deployments if d.status == "deployed"]
@@ -774,7 +788,7 @@ def render_pdf(data: dict) -> bytes:
                 Paragraph(_deployment_cn(d), style_cell),
                 Paragraph(t.name or "—", style_cell),
                 Paragraph(third, style_cell_muted),
-                Paragraph(_fmt_dt(d.deployed_at, tz), style_cell_muted),
+                Paragraph(_fmt_dt(d.deployed_at or d.created_at, tz), style_cell_muted),
             ])
         tbl = Table(rows, colWidths=deploy_col_widths, repeatRows=1)
         tbl.setStyle(_table_style())
