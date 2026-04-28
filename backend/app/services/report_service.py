@@ -335,6 +335,62 @@ def _fmt_date(dt: datetime | None, tz: tzinfo | None = None) -> str:
     return dt.strftime("%Y-%m-%d")
 
 
+# Map raw resource_type identifiers to human readable labels for the audit
+# log table in the PDF, so e.g. "app_settings" becomes "Application settings"
+# instead of leaking the database concept to the reader.
+_RESOURCE_LABELS: dict[str, str] = {
+    "app_settings": "Application settings",
+    "smtp_settings": "SMTP settings",
+    "oidc_settings": "OIDC settings",
+    "certificate": "Certificate",
+    "certificates": "Certificate",
+    "selfsigned": "Self-signed certificate",
+    "self_signed": "Self-signed certificate",
+    "self_signed_certificate": "Self-signed certificate",
+    "ca": "Certificate authority",
+    "certificate_authority": "Certificate authority",
+    "user": "User",
+    "users": "User",
+    "group": "Group",
+    "groups": "Group",
+    "agent": "Agent",
+    "agents": "Agent",
+    "agent_group": "Agent group",
+    "deployment": "Deployment",
+    "deployment_target": "Deployment target",
+    "api_key": "API key",
+    "provider": "DNS provider",
+    "k8s_operator": "Kubernetes operator",
+    "k8s_deployment": "Kubernetes deployment",
+    "email_template": "Email template",
+    "notification": "Notification",
+}
+
+# Singletons — resources where there is only ever one row, so the numeric id
+# adds no information for the reader and should be hidden.
+_SINGLETON_RESOURCES: frozenset[str] = frozenset({
+    "app_settings", "smtp_settings", "oidc_settings",
+})
+
+
+def _format_audit_resource(e) -> str:  # noqa: ANN001 — AuditLog row
+    rtype = e.resource_type or ""
+    label = _RESOURCE_LABELS.get(rtype)
+    if label is None and rtype:
+        label = rtype.replace("_", " ").capitalize()
+    name = e.resource_name
+    rid = e.resource_id
+    if not label and not name and not rid:
+        return "—"
+    if name:
+        return f"{label} · {name}" if label else str(name)
+    if rtype in _SINGLETON_RESOURCES:
+        return label or "—"
+    if rid:
+        return f"{label} #{rid}" if label else f"#{rid}"
+    return label or "—"
+
+
 def _deployment_cn(d: CertificateDeployment) -> str:
     """Best-effort common name lookup for a deployment."""
     if d.common_name:
@@ -781,10 +837,7 @@ def render_pdf(data: dict) -> bytes:
             Paragraph("OK", style_th),
         ]]
         for e in data["audit_entries"][:250]:
-            resource = "—"
-            if e.resource_type or e.resource_name:
-                rn = e.resource_name or (str(e.resource_id) if e.resource_id else "")
-                resource = f"{e.resource_type or ''} {rn}".strip()
+            resource = _format_audit_resource(e)
             ok_color = _OK if e.success else _ERR
             ok_label = "yes" if e.success else "no"
             detail_rows.append([
