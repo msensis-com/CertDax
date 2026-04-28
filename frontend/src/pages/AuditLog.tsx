@@ -1,0 +1,255 @@
+import { useEffect, useState, Fragment } from 'react';
+import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter } from 'lucide-react';
+import api from '../services/api';
+
+interface AuditLogEntry {
+  id: number;
+  timestamp: string;
+  user_id: number | null;
+  username: string | null;
+  group_id: number | null;
+  action: string;
+  resource_type: string | null;
+  resource_id: number | null;
+  resource_name: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  success: boolean;
+  details: string | null;
+}
+
+interface AuditLogList {
+  total: number;
+  items: AuditLogEntry[];
+}
+
+const PAGE_SIZE = 50;
+
+function shortAction(a: string): string {
+  return a;
+}
+
+export default function AuditLog() {
+  const [data, setData] = useState<AuditLogList>({ total: 0, items: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [actionFilter, setActionFilter] = useState('');
+  const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
+  const [expanded, setExpanded] = useState<number | null>(null);
+
+  const load = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params: Record<string, string | number> = {
+        limit: PAGE_SIZE,
+        offset,
+      };
+      if (actionFilter) params.action = actionFilter;
+      if (successFilter !== '') params.success = successFilter;
+      const { data } = await api.get<AuditLogList>('/audit-logs', { params });
+      setData(data);
+    } catch {
+      setError('Could not load audit log.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offset]);
+
+  const applyFilters = () => {
+    setOffset(0);
+    load();
+  };
+
+  const total = data.total;
+  const page = Math.floor(offset / PAGE_SIZE) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <History className="w-6 h-6 text-emerald-500" />
+          Audit log
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Chronological record of authentication, settings, user and report
+          activity. The same data is included in monthly PDF reports.
+        </p>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm">
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Action</label>
+            <input
+              type="text"
+              placeholder="e.g. auth.login"
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Status</label>
+            <select
+              value={successFilter}
+              onChange={(e) => setSuccessFilter(e.target.value as '' | 'true' | 'false')}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">Any</option>
+              <option value="true">Success</option>
+              <option value="false">Failure</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={applyFilters}
+            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <Filter className="w-4 h-4" />
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActionFilter('');
+              setSuccessFilter('');
+              setOffset(0);
+              setTimeout(load, 0);
+            }}
+            className="text-xs text-slate-500 hover:text-slate-700"
+          >
+            Clear
+          </button>
+          <button
+            type="button"
+            onClick={load}
+            className="ml-auto text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200">
+        {loading ? (
+          <div className="p-6 text-sm text-slate-500">Loading...</div>
+        ) : data.items.length === 0 ? (
+          <div className="p-6 text-sm text-slate-500">No entries match the current filters.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs uppercase text-slate-500 bg-slate-50">
+                <tr>
+                  <th className="px-4 py-3 text-left">When</th>
+                  <th className="px-4 py-3 text-left">User</th>
+                  <th className="px-4 py-3 text-left">Action</th>
+                  <th className="px-4 py-3 text-left">Resource</th>
+                  <th className="px-4 py-3 text-left">IP</th>
+                  <th className="px-4 py-3 text-center">OK</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {data.items.map((e) => (
+                  <Fragment key={e.id}>
+                    <tr
+                      className="hover:bg-slate-50 cursor-pointer"
+                      onClick={() => setExpanded(expanded === e.id ? null : e.id)}
+                    >
+                      <td className="px-4 py-2 text-slate-600 whitespace-nowrap">
+                        {new Date(e.timestamp).toLocaleString()}
+                      </td>
+                      <td className="px-4 py-2 text-slate-700">{e.username || '—'}</td>
+                      <td className="px-4 py-2 font-medium text-slate-900">{shortAction(e.action)}</td>
+                      <td className="px-4 py-2 text-slate-600">
+                        {e.resource_type ? (
+                          <span>
+                            <span className="text-xs text-slate-400">{e.resource_type}</span>{' '}
+                            {e.resource_name || (e.resource_id !== null ? `#${e.resource_id}` : '')}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-slate-500 text-xs">{e.ip_address || '—'}</td>
+                      <td className="px-4 py-2 text-center">
+                        {e.success ? (
+                          <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" title="Success" />
+                        ) : (
+                          <span className="inline-block w-2 h-2 rounded-full bg-red-500" title="Failure" />
+                        )}
+                      </td>
+                    </tr>
+                    {expanded === e.id && (
+                      <tr className="bg-slate-50">
+                        <td colSpan={6} className="px-4 py-3 text-xs text-slate-600">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div>
+                              <div className="font-medium text-slate-700 mb-1">User agent</div>
+                              <div className="break-all">{e.user_agent || '—'}</div>
+                            </div>
+                            <div>
+                              <div className="font-medium text-slate-700 mb-1">Details</div>
+                              <pre className="whitespace-pre-wrap break-all text-[11px] text-slate-700 bg-white border border-slate-200 rounded p-2">
+                                {e.details || '—'}
+                              </pre>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 text-xs text-slate-500">
+          <span>
+            {total === 0
+              ? 'No entries'
+              : `Showing ${offset + 1}–${Math.min(offset + data.items.length, total)} of ${total}`}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+              disabled={offset === 0}
+              className="flex items-center gap-1 px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              Prev
+            </button>
+            <span>
+              Page {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setOffset(offset + PAGE_SIZE)}
+              disabled={offset + PAGE_SIZE >= total}
+              className="flex items-center gap-1 px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              Next
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

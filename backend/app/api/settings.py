@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -10,6 +10,7 @@ from app.models.oidc_settings import OidcSettings
 from app.models.smtp_settings import SmtpSettings
 from app.models.user import User
 from app.schemas.smtp import SmtpSettingsRequest, SmtpSettingsResponse, SmtpTestRequest
+from app.services import audit_service
 from app.utils.crypto import decrypt, encrypt
 
 router = APIRouter()
@@ -43,6 +44,7 @@ def get_smtp_settings(
 @router.put("", response_model=SmtpSettingsResponse)
 def save_smtp_settings(
     req: SmtpSettingsRequest,
+    request: Request,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -69,6 +71,15 @@ def save_smtp_settings(
 
     db.commit()
     db.refresh(s)
+    audit_service.log_action(
+        action="settings.smtp.update",
+        user=admin,
+        resource_type="smtp_settings",
+        resource_id=s.id,
+        details={"host": s.host, "enabled": s.enabled, "password_changed": req.password is not None},
+        request=request,
+        db=db,
+    )
     return _to_response(s)
 
 
@@ -167,6 +178,7 @@ def get_oidc_settings(
 @router.put("/oidc", response_model=OidcSettingsResponse)
 def save_oidc_settings(
     req: OidcSettingsRequest,
+    request: Request,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -191,6 +203,15 @@ def save_oidc_settings(
 
     db.commit()
     db.refresh(s)
+    audit_service.log_action(
+        action="settings.oidc.update",
+        user=admin,
+        resource_type="oidc_settings",
+        resource_id=s.id,
+        details={"enabled": s.enabled, "issuer_url": s.issuer_url, "client_secret_changed": req.client_secret is not None},
+        request=request,
+        db=db,
+    )
     return _oidc_to_response(s)
 
 
@@ -256,6 +277,7 @@ def get_app_settings(
 @router.put("/app", response_model=AppSettingsResponse)
 def save_app_settings(
     req: AppSettingsRequest,
+    request: Request,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -290,6 +312,19 @@ def save_app_settings(
 
     db.commit()
     db.refresh(s)
+    audit_service.log_action(
+        action="settings.app.update",
+        user=admin,
+        resource_type="app_settings",
+        resource_id=s.id,
+        details={
+            "default_cas_enabled": s.default_cas_enabled,
+            "timezone": s.timezone,
+            "require_totp": bool(s.require_totp),
+        },
+        request=request,
+        db=db,
+    )
     return AppSettingsResponse(
         default_cas_enabled=s.default_cas_enabled,
         timezone=s.timezone or "UTC",

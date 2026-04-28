@@ -1,5 +1,5 @@
 import bcrypt as _bcrypt
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -7,6 +7,7 @@ from app.models.user import User
 from app.models.group import Group
 from app.models.group_share import GroupShare
 from app.api.deps import require_admin
+from app.services import audit_service
 from app.schemas.auth import (
     CreateGroupRequest,
     CreateUserRequest,
@@ -57,6 +58,7 @@ def list_users(
 @router.post("", response_model=UserResponse, status_code=201)
 def create_user(
     req: CreateUserRequest,
+    request: Request,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -83,6 +85,16 @@ def create_user(
     db.commit()
     db.refresh(user)
 
+    audit_service.log_action(
+        action="user.create",
+        user=admin,
+        resource_type="user",
+        resource_id=user.id,
+        resource_name=user.username,
+        request=request,
+        db=db,
+    )
+
     group_name = None
     if user.group_id:
         g = db.query(Group).filter(Group.id == user.group_id).first()
@@ -104,6 +116,7 @@ def create_user(
 def update_user(
     user_id: int,
     req: UpdateUserRequest,
+    request: Request,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -139,6 +152,19 @@ def update_user(
     db.commit()
     db.refresh(user)
 
+    audit_service.log_action(
+        action="user.update",
+        user=admin,
+        resource_type="user",
+        resource_id=user.id,
+        resource_name=user.username,
+        details={k: True for k in req.model_fields_set if k != "password"} | (
+            {"password": True} if req.password is not None else {}
+        ),
+        request=request,
+        db=db,
+    )
+
     group_name = None
     if user.group_id:
         g = db.query(Group).filter(Group.id == user.group_id).first()
@@ -159,6 +185,7 @@ def update_user(
 @router.delete("/{user_id}", status_code=204)
 def delete_user(
     user_id: int,
+    request: Request,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -169,8 +196,18 @@ def delete_user(
     if user.id == admin.id:
         raise HTTPException(status_code=400, detail="You cannot delete yourself")
 
+    deleted_username = user.username
     db.delete(user)
     db.commit()
+    audit_service.log_action(
+        action="user.delete",
+        user=admin,
+        resource_type="user",
+        resource_id=user_id,
+        resource_name=deleted_username,
+        request=request,
+        db=db,
+    )
 
 
 @router.post("/{user_id}/totp/reset", status_code=204)

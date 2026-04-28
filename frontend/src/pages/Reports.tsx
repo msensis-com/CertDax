@@ -1,0 +1,284 @@
+import { useEffect, useState } from 'react';
+import { Download, FileText, RefreshCw, Trash2, Eye, AlertCircle, CheckCircle2 } from 'lucide-react';
+import api from '../services/api';
+
+interface MonthlyReport {
+  id: number;
+  year: number;
+  month: number;
+  generated_at: string;
+  generated_by_user_id: number | null;
+  file_size: number;
+  summary: string | null;
+}
+
+const MONTHS = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function previousMonth(): { year: number; month: number } {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
+
+export default function Reports() {
+  const [reports, setReports] = useState<MonthlyReport[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
+  const initial = previousMonth();
+  const [year, setYear] = useState(initial.year);
+  const [month, setMonth] = useState(initial.month);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const { data } = await api.get<MonthlyReport[]>('/reports');
+      setReports(data);
+    } catch {
+      setError('Could not load reports.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleGenerate = async () => {
+    setError('');
+    setSuccess('');
+    setBusy(true);
+    try {
+      await api.post('/reports/generate', { year, month });
+      setSuccess(`Report for ${MONTHS[month - 1]} ${year} generated.`);
+      await load();
+    } catch (err: unknown) {
+      const e = err as { response?: { data?: { detail?: string } } };
+      setError(e.response?.data?.detail || 'Failed to generate report.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadBlob = async (url: string, filename: string) => {
+    const res = await api.get(url, { responseType: 'blob' });
+    const blobUrl = window.URL.createObjectURL(res.data as Blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(blobUrl);
+  };
+
+  const handleDownload = async (r: MonthlyReport) => {
+    try {
+      await downloadBlob(`/reports/${r.id}/download`, `certdax-report-${r.year}-${String(r.month).padStart(2, '0')}.pdf`);
+    } catch {
+      setError('Download failed.');
+    }
+  };
+
+  const handlePreview = () => {
+    const url = `/api/reports/preview?year=${year}&month=${month}`;
+    const token = localStorage.getItem('token');
+    // Open in new tab with auth via fetch + blob URL since auth header can't be added to window.open directly
+    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => {
+        if (!r.ok) throw new Error('Failed');
+        return r.blob();
+      })
+      .then((blob) => {
+        const blobUrl = window.URL.createObjectURL(blob);
+        window.open(blobUrl, '_blank');
+        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
+      })
+      .catch(() => setError('Preview failed.'));
+  };
+
+  const handleDelete = async (r: MonthlyReport) => {
+    if (!confirm(`Delete the report for ${MONTHS[r.month - 1]} ${r.year}?`)) return;
+    try {
+      await api.delete(`/reports/${r.id}`);
+      await load();
+    } catch {
+      setError('Delete failed.');
+    }
+  };
+
+  const now = new Date();
+  const yearOptions: number[] = [];
+  for (let y = now.getFullYear(); y >= now.getFullYear() - 5; y--) yearOptions.push(y);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <FileText className="w-6 h-6 text-emerald-500" />
+          Monthly reports
+        </h1>
+        <p className="text-sm text-slate-500 mt-1">
+          Download a PDF summary of certificate activity, deployments and audit
+          events. Reports for the previous month are generated automatically on
+          the 1st and emailed to administrators.
+        </p>
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm">
+          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </div>
+      )}
+      {success && (
+        <div className="flex items-start gap-2 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-lg text-sm">
+          <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <h2 className="text-lg font-semibold text-slate-900 mb-4">Generate report</h2>
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Month</label>
+            <select
+              value={month}
+              onChange={(e) => setMonth(parseInt(e.target.value))}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              {MONTHS.map((m, i) => (
+                <option key={m} value={i + 1}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Year</label>
+            <select
+              value={year}
+              onChange={(e) => setYear(parseInt(e.target.value))}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            >
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handlePreview}
+            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <Eye className="w-4 h-4" />
+            Preview
+          </button>
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={busy}
+            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
+            {busy ? 'Generating...' : 'Generate & store'}
+          </button>
+        </div>
+        <p className="text-xs text-slate-500 mt-3">
+          <strong>Preview</strong> renders the PDF on the fly without storing it.
+          <strong className="ml-2">Generate &amp; store</strong> persists the
+          report so it appears in the archive below.
+        </p>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-900">Archive</h2>
+          <button
+            type="button"
+            onClick={load}
+            className="text-xs text-slate-500 hover:text-slate-700 flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            Refresh
+          </button>
+        </div>
+        {loading ? (
+          <div className="p-6 text-sm text-slate-500">Loading...</div>
+        ) : reports.length === 0 ? (
+          <div className="p-6 text-sm text-slate-500">
+            No reports stored yet. Generate one above or wait for the next
+            automated run.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs uppercase text-slate-500 bg-slate-50">
+                <tr>
+                  <th className="px-6 py-3 text-left">Period</th>
+                  <th className="px-6 py-3 text-left">Generated</th>
+                  <th className="px-6 py-3 text-left">Summary</th>
+                  <th className="px-6 py-3 text-right">Size</th>
+                  <th className="px-6 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {reports.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50">
+                    <td className="px-6 py-3 font-medium text-slate-900">
+                      {MONTHS[r.month - 1]} {r.year}
+                    </td>
+                    <td className="px-6 py-3 text-slate-600">
+                      {new Date(r.generated_at).toLocaleString()}
+                    </td>
+                    <td className="px-6 py-3 text-slate-600 text-xs">
+                      {r.summary || '—'}
+                    </td>
+                    <td className="px-6 py-3 text-right text-slate-600">
+                      {formatBytes(r.file_size)}
+                    </td>
+                    <td className="px-6 py-3 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(r)}
+                          className="inline-flex items-center gap-1 text-emerald-600 hover:text-emerald-700 text-xs font-medium"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(r)}
+                          className="inline-flex items-center gap-1 text-red-500 hover:text-red-600 text-xs font-medium"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -556,21 +556,10 @@ def notify_deployment_succeeded(
     target_type: str,
     deployed_at: str = "",
 ):
-    """Notify when a certificate has been successfully deployed to an agent or
-    Kubernetes operator target."""
-    subject, body_html = _render_template("deployment_succeeded", {
-        "common_name": common_name,
-        "target_name": target_name,
-        "target_type": target_type,
-        "deployed_at": deployed_at,
-    })
-    _send_notification(
-        group_id,
-        subject,
-        body_html,
-        resource_type="certificates",
-        template_key="deployment_succeeded",
-    )
+    """Per-deployment success emails were replaced by the monthly summary
+    report (see :mod:`app.services.report_service`). This function is now a
+    no-op kept for backward compatibility with existing call sites."""
+    return
 
 
 def notify_deployment_failed(
@@ -581,19 +570,78 @@ def notify_deployment_failed(
     error_message: str,
     failed_at: str = "",
 ):
-    """Notify when a certificate deployment to an agent or Kubernetes operator
-    has failed."""
-    subject, body_html = _render_template("deployment_failed", {
-        "common_name": common_name,
-        "target_name": target_name,
-        "target_type": target_type,
-        "error_message": error_message,
-        "failed_at": failed_at,
-    })
-    _send_notification(
-        group_id,
-        subject,
-        body_html,
-        resource_type="certificates",
-        template_key="deployment_failed",
-    )
+    """Per-deployment failure emails were replaced by the monthly summary
+    report. Failures are still recorded in CertificateDeployment and surface
+    in the next monthly PDF report."""
+    return
+
+
+def send_monthly_report_email(
+    *,
+    pdf_bytes: bytes,
+    year: int,
+    month: int,
+    summary: str | None = None,
+):
+    """Email the freshly generated monthly report (PDF attachment) to all
+    admin users. Silently no-ops when SMTP is not configured."""
+    from calendar import month_name as _month_name
+    from email.mime.application import MIMEApplication
+    from email.mime.multipart import MIMEMultipart as _MIMEMultipart
+    from email.mime.text import MIMEText as _MIMEText
+
+    db = SessionLocal()
+    try:
+        cfg = _get_smtp_config(db)
+        if not cfg:
+            logger.info("Monthly report email skipped: SMTP not configured")
+            return
+        recipients = _get_admin_emails(db)
+        if not recipients:
+            logger.info("Monthly report email skipped: no admin recipients")
+            return
+
+        subject = f"CertDax monthly report — {_month_name[month]} {year}"
+        period_label = f"{_month_name[month]} {year}"
+        intro = (
+            f"<p>Hi,</p>"
+            f"<p>The monthly CertDax report for <strong>{period_label}</strong> is attached as a PDF.</p>"
+        )
+        if summary:
+            intro += f"<p><strong>Summary:</strong> {summary}</p>"
+        intro += (
+            "<p>You can also view past reports and the full audit log in the "
+            "CertDax dashboard under <em>Reports</em> and <em>Audit log</em>.</p>"
+            "<p>— CertDax</p>"
+        )
+        body_html = _base_template(subject, intro)
+        filename = f"certdax-report-{year}-{month:02d}.pdf"
+
+        for recipient in recipients:
+            try:
+                msg = _MIMEMultipart()
+                msg["Subject"] = subject
+                msg["From"] = f"{cfg['from_name']} <{cfg['from_email']}>"
+                msg["To"] = recipient
+                msg.attach(_MIMEText(body_html, "html"))
+                pdf_part = MIMEApplication(pdf_bytes, _subtype="pdf")
+                pdf_part.add_header(
+                    "Content-Disposition", "attachment", filename=filename
+                )
+                msg.attach(pdf_part)
+
+                if cfg["use_tls"]:
+                    server = smtplib.SMTP(cfg["host"], cfg["port"], timeout=30)
+                    server.starttls()
+                else:
+                    server = smtplib.SMTP(cfg["host"], cfg["port"], timeout=30)
+                try:
+                    if cfg["username"] and cfg["password"]:
+                        server.login(cfg["username"], cfg["password"])
+                    server.sendmail(cfg["from_email"], [recipient], msg.as_string())
+                finally:
+                    server.quit()
+            except Exception:
+                logger.exception("Failed to send monthly report email to %s", recipient)
+    finally:
+        db.close()

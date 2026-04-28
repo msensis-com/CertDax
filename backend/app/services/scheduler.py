@@ -440,6 +440,40 @@ def cleanup_stuck_uninstalls():
         release_lock("scheduler:cleanup_stuck_uninstalls")
 
 
+def generate_monthly_report_job():
+    """Generate the previous month's report on the 1st of every month and
+    email it (with PDF attachment) to all admin users."""
+    if not try_acquire_lock("scheduler:monthly_report", ttl_seconds=900):
+        logger.debug("monthly_report: skipped, another instance holds the lock")
+        return
+    try:
+        from app.services import email_service, report_service
+
+        year, month = report_service.previous_month()
+        db = SessionLocal()
+        try:
+            rec = report_service.generate_and_store(
+                db,
+                year=year,
+                month=month,
+                generated_by_user_id=None,
+                overwrite=True,
+            )
+            email_service.send_monthly_report_email(
+                pdf_bytes=rec.pdf_blob,
+                year=year,
+                month=month,
+                summary=rec.summary,
+            )
+            logger.info("Monthly report generated and emailed for %d-%02d", year, month)
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("generate_monthly_report_job failed")
+    finally:
+        release_lock("scheduler:monthly_report")
+
+
 def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
@@ -478,6 +512,14 @@ def start_scheduler():
         "interval",
         minutes=2,
         id="cleanup_stuck_uninstalls",
+    )
+    _scheduler.add_job(
+        generate_monthly_report_job,
+        "cron",
+        day=1,
+        hour=2,
+        minute=0,
+        id="generate_monthly_report",
     )
     _scheduler.start()
     logger.info("Scheduler started")

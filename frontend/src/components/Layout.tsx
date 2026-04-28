@@ -17,6 +17,8 @@ import {
   Menu,
   X,
   Container,
+  FileText,
+  History,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
@@ -178,6 +180,32 @@ export default function Layout() {
           ))}
           {currentUser?.is_admin && (
             <>
+            <NavLink
+              to="/reports"
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
+                  isActive
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`
+              }
+            >
+              <FileText className="w-5 h-5" />
+              <span className="text-sm font-medium">Reports</span>
+            </NavLink>
+            <NavLink
+              to="/audit-log"
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
+                  isActive
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`
+              }
+            >
+              <History className="w-5 h-5" />
+              <span className="text-sm font-medium">Audit log</span>
+            </NavLink>
             <NavLink
               to="/users"
               className={({ isActive }) =>

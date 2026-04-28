@@ -24,6 +24,8 @@ import ApiDashboard from './pages/ApiDashboard';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
 import Setup from './pages/Setup';
+import Reports from './pages/Reports';
+import AuditLog from './pages/AuditLog';
 
 function StartingUpScreen() {
   return (
@@ -101,6 +103,8 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/email-templates" element={<EmailTemplates />} />
           <Route path="/api-keys" element={<ApiDashboard />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/audit-log" element={<AuditLog />} />
           <Route path="/profile" element={<Profile />} />
         </Route>
       </Route>

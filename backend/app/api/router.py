@@ -17,6 +17,8 @@ from app.api.k8s_operator import router as k8s_operator_router
 from app.api.k8s_operators import router as k8s_operators_router
 from app.api.notifications import router as notifications_router
 from app.api.setup import router as setup_router
+from app.api.reports import router as reports_router
+from app.api.audit_logs import router as audit_logs_router
 
 api_router = APIRouter()
 api_router.include_router(setup_router, prefix="/setup", tags=["setup"])
@@ -36,3 +38,5 @@ api_router.include_router(k8s_router, prefix="/k8s", tags=["kubernetes"])
 api_router.include_router(k8s_operator_router, prefix="/k8s-operator", tags=["k8s-operator"])
 api_router.include_router(k8s_operators_router, prefix="/k8s-operators", tags=["k8s-operators"])
 api_router.include_router(notifications_router, prefix="/notifications", tags=["notifications"])
+api_router.include_router(reports_router, prefix="/reports", tags=["reports"])
+api_router.include_router(audit_logs_router, prefix="/audit-logs", tags=["audit-logs"])
