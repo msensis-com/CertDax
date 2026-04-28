@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.1 — 2026-04-28
+
+### 🐛 Fixes
+- fix(ui): polish audit log filters with monthly range and styled clear (38ef27f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.2.0...v1.2.1)
+
+---
+
+
 ## v1.2.0 — 2026-04-28
 
 ### ✨ Features
