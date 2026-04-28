@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.0 — 2026-04-28
+
+### ✨ Features
+- feat(auth): require TOTP/2FA enrolment with admin policy and reset (b639d30)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.30...v5.2.0)
+
+---
+
+
 ## v5.1.30 — 2026-04-27
 
 ### 🐛 Fixes
