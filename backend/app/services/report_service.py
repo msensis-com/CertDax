@@ -3,16 +3,33 @@ from __future__ import annotations
 import io
 import logging
 from calendar import month_name, monthrange
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
+from app.models.app_settings import AppSettings
 from app.models.audit_log import AuditLog
 from app.models.certificate import Certificate
 from app.models.deployment import CertificateDeployment, DeploymentTarget
 from app.models.monthly_report import MonthlyReport
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_tz(db: Session) -> tuple[tzinfo, str]:
+    """Resolve the admin-configured timezone, falling back to UTC."""
+    tz_name = "UTC"
+    try:
+        s = db.query(AppSettings).first()
+        if s and s.timezone:
+            tz_name = s.timezone
+    except Exception:
+        pass
+    try:
+        return ZoneInfo(tz_name), tz_name
+    except Exception:
+        return timezone.utc, "UTC"
 
 
 def _month_bounds(year: int, month: int) -> tuple[datetime, datetime]:
@@ -31,6 +48,7 @@ def previous_month(today: datetime | None = None) -> tuple[int, int]:
 
 def _collect_data(db: Session, year: int, month: int) -> dict:
     start, end = _month_bounds(year, month)
+    tz, tz_name = _resolve_tz(db)
 
     issued = (
         db.query(Certificate)
@@ -111,6 +129,8 @@ def _collect_data(db: Session, year: int, month: int) -> dict:
         "month": month,
         "period_start": start,
         "period_end": end,
+        "tz": tz,
+        "tz_name": tz_name,
         "new_issued": new_issued,
         "renewed": renewed,
         "revoked": revoked,
@@ -123,18 +143,37 @@ def _collect_data(db: Session, year: int, month: int) -> dict:
     }
 
 
-def _fmt_dt(dt: datetime | None) -> str:
+def _fmt_dt(dt: datetime | None, tz: tzinfo | None = None, tz_name: str = "UTC") -> str:
     if dt is None:
         return "—"
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.strftime("%Y-%m-%d %H:%M UTC")
+    if tz is not None:
+        dt = dt.astimezone(tz)
+    return f"{dt.strftime('%Y-%m-%d %H:%M')} {tz_name}"
 
 
-def _fmt_date(dt: datetime | None) -> str:
+def _fmt_date(dt: datetime | None, tz: tzinfo | None = None) -> str:
     if dt is None:
         return "—"
+    if tz is not None:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(tz)
     return dt.strftime("%Y-%m-%d")
+
+
+def _deployment_cn(d: CertificateDeployment) -> str:
+    """Best-effort common name lookup for a deployment."""
+    if d.common_name:
+        return d.common_name
+    cert = getattr(d, "certificate", None)
+    if cert is not None and getattr(cert, "common_name", None):
+        return cert.common_name
+    ssc = getattr(d, "self_signed_certificate", None)
+    if ssc is not None and getattr(ssc, "common_name", None):
+        return ssc.common_name
+    return "—"
 
 
 def render_pdf(data: dict) -> bytes:
@@ -151,6 +190,9 @@ def render_pdf(data: dict) -> bytes:
         TableStyle,
         PageBreak,
     )
+
+    tz: tzinfo | None = data.get("tz")
+    tz_name: str = data.get("tz_name") or "UTC"
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -173,7 +215,7 @@ def render_pdf(data: dict) -> bytes:
     title = f"CertDax — {month_name[data['month']]} {data['year']}"
     story.append(Paragraph(title, h1))
     story.append(Paragraph(
-        f"Period: {_fmt_date(data['period_start'])} — {_fmt_date(data['period_end'])} (UTC)",
+        f"Period: {_fmt_date(data['period_start'], tz)} — {_fmt_date(data['period_end'], tz)} ({tz_name})",
         small,
     ))
     story.append(Spacer(1, 6 * mm))
@@ -245,8 +287,8 @@ def render_pdf(data: dict) -> bytes:
             out.append([
                 c.common_name or "—",
                 c.status or "—",
-                _fmt_dt(d),
-                _fmt_date(c.expires_at),
+                _fmt_dt(d, tz, tz_name),
+                _fmt_date(c.expires_at, tz),
             ])
         return out
 
@@ -283,10 +325,10 @@ def render_pdf(data: dict) -> bytes:
         out = [header]
         for d, t in items:
             out.append([
-                d.common_name or "—",
+                _deployment_cn(d),
                 t.name or "—",
                 t.hostname or "—",
-                _fmt_dt(d.deployed_at),
+                _fmt_dt(d.deployed_at, tz, tz_name),
             ])
         return out
 
@@ -303,10 +345,10 @@ def render_pdf(data: dict) -> bytes:
         for d, t in items:
             err = (d.error_message or "")[:120]
             out.append([
-                d.common_name or "—",
+                _deployment_cn(d),
                 t.name or "—",
                 err or "—",
-                _fmt_dt(d.deployed_at),
+                _fmt_dt(d.deployed_at, tz, tz_name),
             ])
         return out
 
@@ -362,7 +404,7 @@ def render_pdf(data: dict) -> bytes:
                 rn = e.resource_name or (str(e.resource_id) if e.resource_id else "")
                 resource = f"{e.resource_type or ''} {rn}".strip()
             detail_rows.append([
-                _fmt_dt(e.timestamp),
+                _fmt_dt(e.timestamp, tz, tz_name),
                 e.username or "—",
                 e.action,
                 resource,
@@ -398,7 +440,7 @@ def render_pdf(data: dict) -> bytes:
 
     story.append(Spacer(1, 6 * mm))
     story.append(Paragraph(
-        f"Generated {_fmt_dt(datetime.now(timezone.utc))} · CertDax monthly report",
+        f"Generated {_fmt_dt(datetime.now(timezone.utc), tz, tz_name)} · CertDax monthly report",
         small,
     ))
 
