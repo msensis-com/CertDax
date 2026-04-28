@@ -354,7 +354,7 @@ export default function AuditLog() {
                   if (dateMode === 'day') setDateFilter(now.slice(0, 10));
                   else setMonthFilter(now.slice(0, 7));
                 }}
-                className="text-xs text-slate-600 hover:text-slate-900 px-2 py-2 border border-slate-300 rounded-lg hover:bg-slate-50"
+                className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors"
                 title={dateMode === 'day' ? 'Today' : 'This month'}
               >
                 {dateMode === 'day' ? 'Today' : 'This month'}
@@ -380,7 +380,7 @@ export default function AuditLog() {
               setOffset(0);
               setTimeout(load, 0);
             }}
-            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
             title="Reset all filters"
           >
             <X className="w-4 h-4" />
