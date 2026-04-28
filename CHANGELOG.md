@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.4 — 2026-04-28
+
+### 🐛 Fixes
+- fix(profile): sync in-app notifications toggle with browser permission and certdax-notif-prompt-choice (4c66591)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.0.3...v1.0.4)
+
+---
+
+
 ## v1.0.3 — 2026-04-28
 
 ### ✨ Features
