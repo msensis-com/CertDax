@@ -13,7 +13,6 @@ import {
   Settings,
   ChevronDown,
   FolderTree,
-  Mail,
   Key,
   Menu,
   X,
@@ -204,19 +203,6 @@ export default function Layout() {
             >
               <Settings className="w-5 h-5" />
               <span className="text-sm font-medium">Settings</span>
-            </NavLink>
-            <NavLink
-              to="/email-templates"
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
-                  isActive
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-                }`
-              }
-            >
-              <Mail className="w-5 h-5" />
-              <span className="text-sm font-medium">Email Templates</span>
             </NavLink>
             </>
           )}

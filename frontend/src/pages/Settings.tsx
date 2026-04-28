@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Settings as SettingsIcon,
   Mail,
@@ -13,10 +14,39 @@ import {
   Globe,
   Users,
   ShieldHalf,
+  ChevronRight,
+  ArrowLeft,
+  FileText,
 } from 'lucide-react';
 import api from '../services/api';
 
+type SettingsSection = 'overview' | 'smtp' | 'sso' | 'app';
+
+const SECTION_TITLES: Record<Exclude<SettingsSection, 'overview'>, string> = {
+  smtp: 'Email notifications (SMTP)',
+  sso: 'Single Sign-On (OIDC / OAuth2)',
+  app: 'Application Settings',
+};
+
 export default function Settings() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sectionParam = searchParams.get('section');
+  const section: SettingsSection =
+    sectionParam === 'smtp' || sectionParam === 'sso' || sectionParam === 'app'
+      ? sectionParam
+      : 'overview';
+
+  const goToSection = (s: SettingsSection) => {
+    setSuccess('');
+    setError('');
+    if (s === 'overview') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ section: s });
+    }
+  };
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -60,6 +90,7 @@ export default function Settings() {
   const [defaultCasEnabled, setDefaultCasEnabled] = useState(true);
   const [appTimezone, setAppTimezone] = useState('UTC');
   const [apiBaseUrl, setApiBaseUrl] = useState('');
+  const [requireTotp, setRequireTotp] = useState(true);
   const [timezones, setTimezones] = useState<string[]>([]);
   const [tzFilter, setTzFilter] = useState('');
 
@@ -108,6 +139,7 @@ export default function Settings() {
           setDefaultCasEnabled(data.default_cas_enabled);
           setAppTimezone(data.timezone || 'UTC');
           setApiBaseUrl(data.api_base_url || '');
+          setRequireTotp(data.require_totp ?? true);
         }
       })
       .finally(() => setAppSettingsLoading(false));
@@ -218,7 +250,7 @@ export default function Settings() {
     setSuccess('');
     setAppSettingsSaving(true);
     try {
-      await api.put('/settings/app', { default_cas_enabled: defaultCasEnabled, timezone: appTimezone, api_base_url: apiBaseUrl });
+      await api.put('/settings/app', { default_cas_enabled: defaultCasEnabled, timezone: appTimezone, api_base_url: apiBaseUrl, require_totp: requireTotp });
       setSuccess('Application settings saved');
     } catch {
       setError('Error saving application settings');
@@ -255,14 +287,77 @@ export default function Settings() {
     );
   }
 
+  const tiles: Array<{
+    id: Exclude<SettingsSection, 'overview'>;
+    title: string;
+    description: string;
+    icon: typeof Mail;
+    iconBg: string;
+    iconColor: string;
+    status: { label: string; tone: 'on' | 'off' };
+    onClick?: () => void;
+  }> = [
+    {
+      id: 'smtp',
+      title: 'Email notifications (SMTP)',
+      description: 'Configure an SMTP server to send notification emails to group members.',
+      icon: Mail,
+      iconBg: 'bg-blue-100',
+      iconColor: 'text-blue-600',
+      status: { label: enabled ? 'Active' : 'Inactive', tone: enabled ? 'on' : 'off' },
+    },
+    {
+      id: 'sso',
+      title: 'Single Sign-On (OIDC / OAuth2)',
+      description: 'Enable SSO via Authentik, Keycloak, Microsoft Entra or another OIDC provider.',
+      icon: KeyRound,
+      iconBg: 'bg-rose-100',
+      iconColor: 'text-rose-600',
+      status: { label: oidcEnabled ? 'Active' : 'Inactive', tone: oidcEnabled ? 'on' : 'off' },
+    },
+    {
+      id: 'app',
+      title: 'Application Settings',
+      description: 'General settings: API base URL, default CAs and timezone.',
+      icon: ShieldHalf,
+      iconBg: 'bg-emerald-100',
+      iconColor: 'text-emerald-600',
+      status: { label: 'Configured', tone: 'on' },
+    },
+    {
+      id: 'app',
+      title: 'Email Templates',
+      description: 'Customize the subject and body of notification emails sent by CertDax.',
+      icon: FileText,
+      iconBg: 'bg-amber-100',
+      iconColor: 'text-amber-600',
+      status: { label: 'Manage', tone: 'on' },
+      onClick: () => navigate('/email-templates'),
+    },
+  ];
+
   return (
     <div>
       <div className="mb-8">
+        {section !== 'overview' && (
+          <button
+            type="button"
+            onClick={() => goToSection('overview')}
+            className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to settings
+          </button>
+        )}
         <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-3">
           <SettingsIcon className="w-7 h-7 text-slate-500" />
-          Settings
+          {section === 'overview' ? 'Settings' : SECTION_TITLES[section]}
         </h1>
-        <p className="text-slate-500 mt-1">Manage system settings</p>
+        <p className="text-slate-500 mt-1">
+          {section === 'overview'
+            ? 'Manage system settings'
+            : 'Manage this section’s configuration'}
+        </p>
       </div>
 
       {success && (
@@ -278,6 +373,44 @@ export default function Settings() {
         </div>
       )}
 
+      {section === 'overview' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {tiles.map((tile) => {
+            const Icon = tile.icon;
+            return (
+              <button
+                key={tile.title}
+                type="button"
+                onClick={tile.onClick ?? (() => goToSection(tile.id))}
+                className="group text-left bg-white rounded-xl shadow-sm border border-slate-200 p-6 hover:border-emerald-300 hover:shadow-md transition-all"
+              >
+                <div className="flex items-start justify-between gap-3 mb-4">
+                  <div className={`w-11 h-11 rounded-lg flex items-center justify-center ${tile.iconBg}`}>
+                    <Icon className={`w-5 h-5 ${tile.iconColor}`} />
+                  </div>
+                  <span
+                    className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                      tile.status.tone === 'on'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {tile.status.label}
+                  </span>
+                </div>
+                <h2 className="text-base font-semibold text-slate-900 mb-1">{tile.title}</h2>
+                <p className="text-sm text-slate-500">{tile.description}</p>
+                <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-emerald-600 group-hover:text-emerald-700">
+                  Configure
+                  <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {section === 'smtp' && (
       <form onSubmit={handleSave}>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -494,8 +627,10 @@ export default function Settings() {
           </button>
         </div>
       </form>
+      )}
 
       {/* OIDC / SSO Settings */}
+      {section === 'sso' && (
       <form onSubmit={handleOidcSave} className="mt-8">
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -765,8 +900,10 @@ export default function Settings() {
           </button>
         </div>
       </form>
+      )}
 
       {/* Application Settings */}
+      {section === 'app' && (
       <div className="mt-8">
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
           <div className="flex items-center gap-3 mb-6">
@@ -813,6 +950,28 @@ export default function Settings() {
                 <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
                 <span className="ml-2 text-sm font-medium text-slate-700">
                   {defaultCasEnabled ? 'On' : 'Off'}
+                </span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
+              <div>
+                <span className="text-sm font-medium text-slate-700">Require two-factor authentication (TOTP)</span>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  When enabled, every local account must enrol an authenticator app on next login.
+                  Users without TOTP are forced through the setup wizard.
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireTotp}
+                  onChange={(e) => setRequireTotp(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                <span className="ml-2 text-sm font-medium text-slate-700">
+                  {requireTotp ? 'Required' : 'Optional'}
                 </span>
               </label>
             </div>
@@ -866,6 +1025,7 @@ export default function Settings() {
           </button>
         </div>
       </div>
+      )}
     </div>
   );
 }

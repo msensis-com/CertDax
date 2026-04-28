@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, LogIn } from 'lucide-react';
+import { Lock, LogIn, ShieldCheck, KeyRound } from 'lucide-react';
 import api from '../services/api';
+
+type TotpStage = 'none' | 'verify' | 'setup';
+
+interface TotpSetupData {
+  secret: string;
+  otpauth_uri: string;
+  qr_code_png_base64: string;
+}
 
 export default function Login() {
   const navigate = useNavigate();
@@ -20,6 +28,14 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [oidcConfig, setOidcConfig] = useState<{ enabled: boolean; display_name: string; provider_name: string } | null>(null);
+
+  // TOTP / 2FA state
+  const [totpStage, setTotpStage] = useState<TotpStage>('none');
+  const [interimToken, setInterimToken] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpError, setTotpError] = useState('');
+  const [totpLoading, setTotpLoading] = useState(false);
+  const [setupData, setSetupData] = useState<TotpSetupData | null>(null);
 
   useEffect(() => {
     // Handle OIDC callback token
@@ -64,6 +80,28 @@ export default function Login() {
         : { username, password };
 
       const { data } = await api.post(endpoint, body);
+
+      if (data.totp_required) {
+        setInterimToken(data.access_token);
+        setTotpStage('verify');
+        return;
+      }
+      if (data.totp_setup_required) {
+        setInterimToken(data.access_token);
+        setTotpStage('setup');
+        try {
+          const { data: setup } = await api.post(
+            '/auth/totp/setup',
+            {},
+            { headers: { Authorization: `Bearer ${data.access_token}` } },
+          );
+          setSetupData(setup);
+        } catch {
+          setTotpError('Failed to start TOTP setup. Please try again.');
+        }
+        return;
+      }
+
       localStorage.setItem('token', data.access_token);
       navigate('/');
     } catch (err: unknown) {
@@ -76,6 +114,42 @@ export default function Login() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const submitTotpCode = async (mode: 'verify' | 'enable') => {
+    setTotpError('');
+    if (!/^\d{6}$/.test(totpCode.trim())) {
+      setTotpError('Enter the 6-digit code from your authenticator app.');
+      return;
+    }
+    setTotpLoading(true);
+    try {
+      const path = mode === 'verify' ? '/auth/totp/verify' : '/auth/totp/enable';
+      const { data } = await api.post(
+        path,
+        { code: totpCode.trim() },
+        { headers: { Authorization: `Bearer ${interimToken}` } },
+      );
+      localStorage.setItem('token', data.access_token);
+      navigate('/');
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setTotpError(axiosErr.response?.data?.detail || 'Invalid code');
+      } else {
+        setTotpError('Invalid code');
+      }
+    } finally {
+      setTotpLoading(false);
+    }
+  };
+
+  const cancelTotp = () => {
+    setTotpStage('none');
+    setInterimToken('');
+    setTotpCode('');
+    setTotpError('');
+    setSetupData(null);
   };
 
   const handleForgotPassword = async (e: React.FormEvent) => {
@@ -124,7 +198,132 @@ export default function Login() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-xl p-8">
-          {showForgot ? (
+          {totpStage === 'verify' ? (
+            <>
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-semibold text-slate-900">Two-factor authentication</h2>
+                  <p className="text-sm text-slate-500">Enter the 6-digit code from your authenticator app.</p>
+                </div>
+              </div>
+
+              {totpError && (
+                <div className="bg-red-50 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
+                  {totpError}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => { e.preventDefault(); submitTotpCode('verify'); }}
+                className="space-y-4"
+              >
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoFocus
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="123456"
+                  className="w-full px-4 py-3 text-center text-2xl tracking-widest font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={totpLoading}
+                  className="w-full bg-emerald-500 text-white py-2.5 rounded-lg hover:bg-emerald-600 transition-colors font-medium disabled:opacity-50"
+                >
+                  {totpLoading ? 'Verifying…' : 'Verify and continue'}
+                </button>
+              </form>
+
+              <div className="mt-6 text-center">
+                <button
+                  onClick={cancelTotp}
+                  className="text-sm text-slate-500 hover:text-slate-700"
+                >
+                  Cancel and back to login
+                </button>
+              </div>
+            </>
+          ) : totpStage === 'setup' ? (
+            <>
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+                  <KeyRound className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-semibold text-slate-900">Set up two-factor authentication</h2>
+                  <p className="text-sm text-slate-500">This account requires TOTP. Scan the QR code below to continue.</p>
+                </div>
+              </div>
+
+              {totpError && (
+                <div className="bg-red-50 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
+                  {totpError}
+                </div>
+              )}
+
+              {setupData ? (
+                <div className="space-y-4">
+                  <div className="flex justify-center bg-slate-50 rounded-lg p-4">
+                    <img src={setupData.qr_code_png_base64} alt="TOTP QR code" className="w-48 h-48" />
+                  </div>
+                  <div className="text-xs text-slate-500 text-center">
+                    Or enter this secret manually:
+                    <div className="mt-1 font-mono text-sm text-slate-700 break-all bg-slate-50 px-3 py-2 rounded">
+                      {setupData.secret}
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => { e.preventDefault(); submitTotpCode('enable'); }}
+                    className="space-y-4 pt-2"
+                  >
+                    <label className="block text-sm font-medium text-slate-700">
+                      Enter the 6-digit code shown in your app
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="\d{6}"
+                      maxLength={6}
+                      autoFocus
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                      placeholder="123456"
+                      className="w-full px-4 py-3 text-center text-2xl tracking-widest font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={totpLoading}
+                      className="w-full bg-emerald-500 text-white py-2.5 rounded-lg hover:bg-emerald-600 transition-colors font-medium disabled:opacity-50"
+                    >
+                      {totpLoading ? 'Activating…' : 'Activate and continue'}
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <div className="flex justify-center py-8">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+                </div>
+              )}
+
+              <div className="mt-6 text-center">
+                <button
+                  onClick={cancelTotp}
+                  className="text-sm text-slate-500 hover:text-slate-700"
+                >
+                  Cancel and back to login
+                </button>
+              </div>
+            </>
+          ) : showForgot ? (
             <>
               <h2 className="text-xl font-semibold text-slate-900 mb-6">
                 Forgot password

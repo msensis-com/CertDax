@@ -13,6 +13,7 @@ class AppSettings(Base):
     default_cas_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     timezone: Mapped[str] = mapped_column(String(100), default="UTC")
     api_base_url: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
+    require_totp: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

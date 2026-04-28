@@ -15,6 +15,12 @@ class RegisterRequest(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    # When set, the access_token is a short-lived `totp_pending` token and
+    # the client must complete the TOTP step before getting a full session.
+    totp_required: bool = False
+    # When True, the user has no TOTP enrolled yet but the system requires
+    # it; the client must run the TOTP setup wizard and call /auth/totp/enable.
+    totp_setup_required: bool = False
 
 
 class UserResponse(BaseModel):
@@ -26,6 +32,7 @@ class UserResponse(BaseModel):
     group_id: int | None = None
     group_name: str | None = None
     profile_image: str | None = None
+    totp_enabled: bool = False
 
     model_config = {"from_attributes": True}
 

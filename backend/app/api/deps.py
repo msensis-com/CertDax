@@ -27,6 +27,11 @@ def get_current_user(
             settings.SECRET_KEY,
             algorithms=[settings.JWT_ALGORITHM],
         )
+        # Reject single-purpose tokens (password reset, totp pending) — they
+        # must only be accepted by their dedicated endpoints, never as a
+        # full session credential.
+        if payload.get("purpose"):
+            raise HTTPException(status_code=401, detail="Invalid token")
         user_id = payload.get("sub")
         if user_id is None:
             raise HTTPException(status_code=401, detail="Invalid token")
@@ -51,17 +56,50 @@ def get_current_user(
     raise HTTPException(status_code=401, detail="Invalid token")
 
 
+def get_user_for_totp_pending(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
+) -> User:
+    """Resolve the user from a short-lived ``totp_pending`` JWT.
+
+    Used by the TOTP setup/verify endpoints that complete the login flow.
+    """
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+    if payload.get("purpose") != "totp_pending":
+        raise HTTPException(status_code=401, detail="Invalid token for this action")
+
+    user_id = payload.get("sub")
+    if user_id is None:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    user = db.query(User).filter(User.id == int(user_id)).first()
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    return user
+
+
 def resolve_user_from_raw_token(raw_token: str, db: Session) -> User | None:
     """Resolve a User from a raw bearer/API-key token string without raising.
     Returns None if the token is invalid or the user cannot be found.
     """
     try:
         payload = jwt.decode(raw_token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-        user_id = payload.get("sub")
-        if user_id:
-            user = db.query(User).filter(User.id == int(user_id)).first()
-            if user:
-                return user
+        if payload.get("purpose"):
+            payload = None  # single-purpose token, do not treat as session
+        if payload:
+            user_id = payload.get("sub")
+            if user_id:
+                user = db.query(User).filter(User.id == int(user_id)).first()
+                if user:
+                    return user
     except JWTError:
         pass
 
