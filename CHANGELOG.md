@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.0 — 2026-04-28
+
+### ✨ Features
+- feat(reports): include self-signed certs and redesign monthly PDF (538f8f7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.0.7...v1.1.0)
+
+---
+
+
 ## v1.0.7 — 2026-04-28
 
 ### 🐛 Fixes
