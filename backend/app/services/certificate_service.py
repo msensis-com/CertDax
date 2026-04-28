@@ -148,6 +148,12 @@ async def process_certificate_request(cert_id: int):
 
             issued_at, expires_at = parse_certificate_dates(cert_pem)
 
+            # A renewal is any successful issuance against a cert that had a
+            # previous issuance. This covers both manual renewals (via the API,
+            # which sets modified_by_user_id) and scheduler-driven auto-renewals
+            # (which do not).
+            _was_renewal = cert.issued_at is not None
+
             cert.certificate_pem = cert_pem
             cert.private_key_pem_encrypted = encrypt(key_pem)
             cert.chain_pem = chain_pem
@@ -155,6 +161,8 @@ async def process_certificate_request(cert_id: int):
             cert.expires_at = expires_at
             cert.status = "valid"
             cert.error_message = None
+            if _was_renewal:
+                cert.last_renewal_attempt = datetime.now(timezone.utc)
             db.commit()
 
             # Auto-deploy to all assigned agents

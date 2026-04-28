@@ -293,6 +293,9 @@ def _migrate_db():
         if "signed_by_ca_id" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE self_signed_certificates ADD COLUMN signed_by_ca_id INTEGER REFERENCES self_signed_certificates(id)"))
+        if "last_renewal_attempt" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE self_signed_certificates ADD COLUMN last_renewal_attempt TIMESTAMP WITH TIME ZONE"))
 
     # --- K8s operators migration ---
     if "k8s_operators" in existing_tables:

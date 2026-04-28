@@ -246,6 +246,7 @@ def _auto_renew_selfsigned(db, cert):
         cert.issued_at = now
         cert.expires_at = now + timedelta(days=cert.validity_days)
         cert.updated_at = now
+        cert.last_renewal_attempt = now
         db.commit()
         db.refresh(cert)
 
