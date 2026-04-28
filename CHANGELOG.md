@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.3 — 2026-04-28
+
+### 🐛 Fixes
+- fix(profile): remove duplicate orphaned JSX block causing TS1381 build failure (388c74d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.2...v5.2.3)
+
+---
+
+
 ## v5.2.1 — 2026-04-28
 
 ### ✨ Features
