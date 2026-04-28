@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.6 — 2026-04-28
+
+### 🐛 Fixes
+- fix(reports): show deployment common name and use admin timezone (4a37963)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.0.5...v1.0.6)
+
+---
+
+
 ## v1.0.5 — 2026-04-28
 
 ### ✨ Features
