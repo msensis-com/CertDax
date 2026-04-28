@@ -1,7 +1,18 @@
 import { useEffect, useState, useRef } from 'react';
-import { Camera, Save, User as UserIcon } from 'lucide-react';
+import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
+
+interface TotpStatus {
+  enabled: boolean;
+  required_by_policy: boolean;
+}
+
+interface TotpSetupData {
+  secret: string;
+  otpauth_uri: string;
+  qr_code_png_base64: string;
+}
 
 export default function Profile() {
   const [user, setUser] = useState<User | null>(null);
@@ -15,6 +26,21 @@ export default function Profile() {
   const [error, setError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // TOTP state
+  const [totpStatus, setTotpStatus] = useState<TotpStatus | null>(null);
+  const [totpSetup, setTotpSetup] = useState<TotpSetupData | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpBusy, setTotpBusy] = useState(false);
+  const [totpError, setTotpError] = useState('');
+  const [totpSuccess, setTotpSuccess] = useState('');
+  const [showDisable, setShowDisable] = useState(false);
+
+  const loadTotpStatus = () => {
+    api.get<TotpStatus>('/auth/totp/status')
+      .then(({ data }) => setTotpStatus(data))
+      .catch(() => setTotpStatus(null));
+  };
+
   useEffect(() => {
     api.get('/auth/me').then(({ data }) => {
       setUser(data);
@@ -22,7 +48,66 @@ export default function Profile() {
       setDisplayName(data.display_name || '');
       setProfileImage(data.profile_image);
     });
+    loadTotpStatus();
   }, []);
+
+  const startTotpEnrol = async () => {
+    setTotpError('');
+    setTotpSuccess('');
+    setTotpBusy(true);
+    try {
+      const { data } = await api.post<TotpSetupData>('/auth/totp/enroll');
+      setTotpSetup(data);
+      setTotpCode('');
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { detail?: string } } };
+      setTotpError(axiosErr.response?.data?.detail || 'Could not start TOTP setup');
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const confirmTotpEnrol = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTotpError('');
+    setTotpBusy(true);
+    try {
+      await api.post('/auth/totp/enroll/confirm', { code: totpCode });
+      setTotpSetup(null);
+      setTotpCode('');
+      setTotpSuccess('Two-factor authentication is now active on your account.');
+      loadTotpStatus();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { detail?: string } } };
+      setTotpError(axiosErr.response?.data?.detail || 'Invalid verification code');
+    } finally {
+      setTotpBusy(false);
+    }
+  };
+
+  const cancelTotpEnrol = () => {
+    setTotpSetup(null);
+    setTotpCode('');
+    setTotpError('');
+  };
+
+  const submitDisable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTotpError('');
+    setTotpBusy(true);
+    try {
+      await api.post('/auth/totp/disable', { code: totpCode });
+      setShowDisable(false);
+      setTotpCode('');
+      setTotpSuccess('Two-factor authentication has been disabled.');
+      loadTotpStatus();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { detail?: string } } };
+      setTotpError(axiosErr.response?.data?.detail || 'Could not disable TOTP');
+    } finally {
+      setTotpBusy(false);
+    }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -208,6 +293,158 @@ export default function Profile() {
               />
             </div>
           </div>
+        </div>
+
+        {/* Two-factor authentication */}
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-slate-900">Two-factor authentication</h2>
+            {totpStatus?.enabled ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Active
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-medium">
+                <ShieldOff className="w-3.5 h-3.5" />
+                Not configured
+              </span>
+            )}
+          </div>
+
+          {totpError && (
+            <div className="bg-red-50 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
+              {totpError}
+            </div>
+          )}
+          {totpSuccess && (
+            <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-lg text-sm mb-4">
+              {totpSuccess}
+            </div>
+          )}
+
+          {totpStatus?.enabled ? (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-600">
+                Your account is protected by an authenticator app. You'll be asked for a 6-digit code when logging in.
+              </p>
+              {totpStatus.required_by_policy ? (
+                <p className="text-xs text-slate-400">
+                  TOTP is required by the system policy and cannot be disabled. Contact an administrator to reset it if you lose access.
+                </p>
+              ) : showDisable ? (
+                <form
+                  onSubmit={submitDisable}
+                  className="space-y-3 p-4 bg-slate-50 rounded-lg border border-slate-200"
+                >
+                  <p className="text-sm text-slate-600">
+                    Enter the current 6-digit code from your authenticator app to confirm:
+                  </p>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="\d{6}"
+                    maxLength={6}
+                    autoFocus
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                    placeholder="123456"
+                    className="w-full px-4 py-2.5 text-center text-xl tracking-widest font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-red-500 focus:border-red-500 outline-none"
+                    required
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={totpBusy}
+                      className="flex-1 bg-red-500 hover:bg-red-600 disabled:bg-red-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                    >
+                      {totpBusy ? 'Disabling…' : 'Confirm and disable'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowDisable(false); setTotpCode(''); setTotpError(''); }}
+                      className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setShowDisable(true); setTotpError(''); setTotpSuccess(''); }}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-red-200 text-red-700 hover:bg-red-50 transition-colors"
+                >
+                  <ShieldOff className="w-4 h-4" />
+                  Disable two-factor authentication
+                </button>
+              )}
+            </div>
+          ) : totpSetup ? (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-600">
+                Scan this QR code with your authenticator app (Google Authenticator, 1Password, Authy, etc.):
+              </p>
+              <div className="flex justify-center bg-slate-50 rounded-lg p-4">
+                <img src={totpSetup.qr_code_png_base64} alt="TOTP QR code" className="w-44 h-44" />
+              </div>
+              <div className="text-xs text-slate-500 text-center">
+                Or enter this secret manually:
+                <div className="mt-1 font-mono text-sm text-slate-700 break-all bg-slate-50 px-3 py-2 rounded">
+                  {totpSetup.secret}
+                </div>
+              </div>
+
+              <form onSubmit={confirmTotpEnrol} className="space-y-3 pt-2">
+                <label className="block text-sm font-medium text-slate-700">
+                  Enter the 6-digit code shown in your app
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoFocus
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="123456"
+                  className="w-full px-4 py-2.5 text-center text-xl tracking-widest font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  required
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={totpBusy}
+                    className="flex-1 bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                  >
+                    {totpBusy ? 'Activating…' : 'Activate'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelTotpEnrol}
+                    className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-600">
+                Add an extra layer of security by linking an authenticator app. You'll be prompted for a 6-digit code at every login.
+              </p>
+              <button
+                type="button"
+                onClick={startTotpEnrol}
+                disabled={totpBusy}
+                className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              >
+                <KeyRound className="w-4 h-4" />
+                {totpBusy ? 'Loading…' : 'Set up two-factor authentication'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Password change */}
