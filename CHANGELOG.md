@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.2 — 2026-04-28
+
+### 🐛 Fixes
+- fix(reports): use 12h clock in PDF for zones that conventionally use it (e4c36bd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.1.1...v1.1.2)
+
+---
+
+
 ## v1.1.1 — 2026-04-28
 
 ### 🐛 Fixes
