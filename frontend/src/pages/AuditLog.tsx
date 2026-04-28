@@ -25,8 +25,85 @@ interface AuditLogList {
 
 const PAGE_SIZE = 50;
 
+const RESOURCE_LABELS: Record<string, string> = {
+  app_settings: 'Application settings',
+  smtp_settings: 'SMTP settings',
+  oidc_settings: 'OIDC settings',
+  certificate: 'Certificate',
+  certificates: 'Certificate',
+  selfsigned: 'Self-signed certificate',
+  self_signed: 'Self-signed certificate',
+  self_signed_certificate: 'Self-signed certificate',
+  ca: 'Certificate authority',
+  certificate_authority: 'Certificate authority',
+  user: 'User',
+  users: 'User',
+  group: 'Group',
+  groups: 'Group',
+  agent: 'Agent',
+  agents: 'Agent',
+  agent_group: 'Agent group',
+  deployment: 'Deployment',
+  deployment_target: 'Deployment target',
+  api_key: 'API key',
+  provider: 'DNS provider',
+  k8s_operator: 'Kubernetes operator',
+  k8s_deployment: 'Kubernetes deployment',
+  email_template: 'Email template',
+  notification: 'Notification',
+  monthly_report: 'Monthly report',
+};
+
+// Resource types where there is only one row, so the numeric id is noise.
+const SINGLETON_RESOURCES = new Set([
+  'app_settings',
+  'smtp_settings',
+  'oidc_settings',
+]);
+
+function humanResourceLabel(rtype: string): string {
+  if (RESOURCE_LABELS[rtype]) return RESOURCE_LABELS[rtype];
+  if (!rtype) return '';
+  const spaced = rtype.replace(/_/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 function shortAction(a: string): string {
   return a;
+}
+
+// IANA timezones that conventionally use 12-hour clock notation. Anything
+// else renders as 24h. Mirrors the backend report_service map.
+const HOUR12_ZONES = new Set<string>([
+  'Europe/London', 'Europe/Dublin',
+  'Asia/Seoul', 'Asia/Hong_Kong', 'Asia/Taipei',
+  'Asia/Singapore', 'Asia/Kolkata', 'Asia/Calcutta',
+  'Asia/Dubai', 'Asia/Riyadh', 'Asia/Kuala_Lumpur',
+  'Australia/Sydney', 'Australia/Melbourne', 'Australia/Perth',
+  'Australia/Brisbane', 'Pacific/Auckland',
+  'America/Mexico_City', 'America/Bogota',
+  'Africa/Cairo', 'Africa/Lagos',
+]);
+
+function usesHour12(tz: string): boolean {
+  if (HOUR12_ZONES.has(tz)) return true;
+  if (tz.startsWith('America/')) return true;
+  return false;
+}
+
+function formatTimestamp(ts: string, tz: string): string {
+  const hour12 = usesHour12(tz);
+  const fmt = new Intl.DateTimeFormat(hour12 ? 'en-GB' : 'en-GB', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12,
+    timeZone: tz || undefined,
+  });
+  return fmt.format(new Date(ts));
 }
 
 export default function AuditLog() {
@@ -37,6 +114,7 @@ export default function AuditLog() {
   const [actionFilter, setActionFilter] = useState('');
   const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [appTz, setAppTz] = useState<string>('UTC');
 
   const load = async () => {
     setLoading(true);
@@ -61,6 +139,15 @@ export default function AuditLog() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offset]);
+
+  useEffect(() => {
+    api
+      .get('/settings/app')
+      .then(({ data }) => {
+        if (data?.timezone) setAppTz(data.timezone);
+      })
+      .catch(() => {});
+  }, []);
 
   const applyFilters = () => {
     setOffset(0);
@@ -172,15 +259,23 @@ export default function AuditLog() {
                       onClick={() => setExpanded(expanded === e.id ? null : e.id)}
                     >
                       <td className="px-4 py-2 text-slate-600 whitespace-nowrap">
-                        {new Date(e.timestamp).toLocaleString()}
+                        {formatTimestamp(e.timestamp, appTz)}
                       </td>
                       <td className="px-4 py-2 text-slate-700">{e.username || '—'}</td>
                       <td className="px-4 py-2 font-medium text-slate-900">{shortAction(e.action)}</td>
                       <td className="px-4 py-2 text-slate-600">
-                        {e.resource_type ? (
+                        {e.resource_type || e.resource_name || e.resource_id !== null ? (
                           <span>
-                            <span className="text-xs text-slate-400">{e.resource_type}</span>{' '}
-                            {e.resource_name || (e.resource_id !== null ? `#${e.resource_id}` : '')}
+                            {e.resource_type && (
+                              <span className="text-slate-700">
+                                {humanResourceLabel(e.resource_type)}
+                              </span>
+                            )}
+                            {e.resource_name ? (
+                              <span className="text-slate-500"> · {e.resource_name}</span>
+                            ) : e.resource_id !== null && !SINGLETON_RESOURCES.has(e.resource_type || '') ? (
+                              <span className="text-slate-400"> #{e.resource_id}</span>
+                            ) : null}
                           </span>
                         ) : (
                           '—'
