@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.4 — 2026-04-28
+
+### ✨ Features
+- feat(profile): two-column layout on wide screens, single column on mobile (53f1a1a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.3...v5.2.4)
+
+---
+
+
 ## v5.2.3 — 2026-04-28
 
 ### 🐛 Fixes
