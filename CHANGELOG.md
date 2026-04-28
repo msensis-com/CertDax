@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.1 — 2026-04-28
+
+### ✨ Features
+- feat(auth): self-service TOTP enrolment from user profile (91e41a2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.0...v5.2.1)
+
+---
+
+
 ## v5.2.0 — 2026-04-28
 
 ### ✨ Features
