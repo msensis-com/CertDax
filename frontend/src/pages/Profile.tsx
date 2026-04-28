@@ -51,7 +51,10 @@ export default function Profile() {
       setDisplayName(data.display_name || '');
       setProfileImage(data.profile_image);
       setNotifyEmail(data.notify_email !== false);
-      setNotifyBrowser(data.notify_browser !== false);
+      const choice = localStorage.getItem('certdax-notif-prompt-choice');
+      const perm = 'Notification' in window ? window.Notification.permission : 'denied';
+      const localAllowed = choice === 'allowed' && perm === 'granted';
+      setNotifyBrowser((data.notify_browser !== false) && localAllowed);
     });
     loadTotpStatus();
   }, []);
@@ -134,6 +137,34 @@ export default function Profile() {
       setError('');
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleToggleBrowser = async (enabled: boolean) => {
+    if (!('Notification' in window)) {
+      setNotifyBrowser(enabled);
+      return;
+    }
+    if (enabled) {
+      try {
+        const result = await window.Notification.requestPermission();
+        if (result === 'granted') {
+          localStorage.setItem('certdax-notif-prompt-choice', 'allowed');
+          setNotifyBrowser(true);
+        } else {
+          localStorage.setItem('certdax-notif-prompt-choice', 'dismissed');
+          setNotifyBrowser(false);
+          setError('Browser notifications were blocked. Allow them in your browser site settings to enable in-app notifications.');
+        }
+      } catch {
+        setNotifyBrowser(false);
+      }
+    } else {
+      localStorage.setItem('certdax-notif-prompt-choice', 'dismissed');
+      setNotifyBrowser(false);
+      if (window.Notification.permission === 'granted') {
+        setSuccess('In-app notifications disabled. To fully revoke the browser permission, remove it from your browser site settings.');
+      }
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -556,7 +587,7 @@ export default function Profile() {
                     type="checkbox"
                     className="sr-only peer"
                     checked={notifyBrowser}
-                    onChange={(e) => setNotifyBrowser(e.target.checked)}
+                    onChange={(e) => handleToggleBrowser(e.target.checked)}
                   />
                   <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
                 </div>
