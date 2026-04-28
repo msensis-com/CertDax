@@ -150,7 +150,7 @@ def _fmt_dt(dt: datetime | None, tz: tzinfo | None = None, tz_name: str = "UTC")
         dt = dt.replace(tzinfo=timezone.utc)
     if tz is not None:
         dt = dt.astimezone(tz)
-    return f"{dt.strftime('%Y-%m-%d %H:%M')} {tz_name}"
+    return dt.strftime("%Y-%m-%d %H:%M")
 
 
 def _fmt_date(dt: datetime | None, tz: tzinfo | None = None) -> str:
