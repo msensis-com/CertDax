@@ -326,11 +326,12 @@ export default function Profile() {
           {totpStatus?.enabled ? (
             <div className="space-y-3">
               <p className="text-sm text-slate-600">
-                Your account is protected by an authenticator app. You'll be asked for a 6-digit code when logging in.
+                Your account is protected by an authenticator app. You'll be asked for a 6-digit code at every login.
               </p>
               {totpStatus.required_by_policy ? (
-                <p className="text-xs text-slate-400">
-                  TOTP is required by the system policy and cannot be disabled. Contact an administrator to reset it if you lose access.
+                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  Two-factor authentication is required by the system policy and cannot be disabled.
+                  Contact an administrator if you need to reset it.
                 </p>
               ) : showDisable ? (
                 <form
@@ -380,7 +381,80 @@ export default function Profile() {
                 </button>
               )}
             </div>
+          ) : totpStatus?.required_by_policy ? (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-600">
+                Two-factor authentication is required by the system policy.
+              </p>
+              <p className="text-xs text-slate-500 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                You will be guided through the setup wizard automatically the next time you sign in.
+              </p>
+            </div>
           ) : totpSetup ? (
+            <div className="space-y-4">
+              <p className="text-sm text-slate-600">
+                Scan this QR code with your authenticator app (Google Authenticator, 1Password, Authy, etc.):
+              </p>
+              <div className="flex justify-center bg-slate-50 rounded-lg p-4">
+                <img src={totpSetup.qr_code_png_base64} alt="TOTP QR code" className="w-44 h-44" />
+              </div>
+              <div className="text-xs text-slate-500 text-center">
+                Or enter this secret manually:
+                <div className="mt-1 font-mono text-sm text-slate-700 break-all bg-slate-50 px-3 py-2 rounded">
+                  {totpSetup.secret}
+                </div>
+              </div>
+
+              <form onSubmit={confirmTotpEnrol} className="space-y-3 pt-2">
+                <label className="block text-sm font-medium text-slate-700">
+                  Enter the 6-digit code shown in your app
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="\d{6}"
+                  maxLength={6}
+                  autoFocus
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+                  placeholder="123456"
+                  className="w-full px-4 py-2.5 text-center text-xl tracking-widest font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  required
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    disabled={totpBusy}
+                    className="flex-1 bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                  >
+                    {totpBusy ? 'Activating…' : 'Activate'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelTotpEnrol}
+                    className="px-4 py-2 rounded-lg text-sm font-medium border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-600">
+                Add an extra layer of security by linking an authenticator app. You'll be prompted for a 6-digit code at every login.
+              </p>
+              <button
+                type="button"
+                onClick={startTotpEnrol}
+                disabled={totpBusy}
+                className="inline-flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              >
+                <KeyRound className="w-4 h-4" />
+                {totpBusy ? 'Loading…' : 'Set up two-factor authentication'}
+              </button>
+            </div>
+          )}
             <div className="space-y-4">
               <p className="text-sm text-slate-600">
                 Scan this QR code with your authenticator app (Google Authenticator, 1Password, Authy, etc.):
