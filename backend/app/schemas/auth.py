@@ -33,6 +33,8 @@ class UserResponse(BaseModel):
     group_name: str | None = None
     profile_image: str | None = None
     totp_enabled: bool = False
+    notify_email: bool = True
+    notify_browser: bool = True
 
     model_config = {"from_attributes": True}
 
@@ -42,6 +44,8 @@ class ProfileUpdateRequest(BaseModel):
     email: str | None = None
     password: str | None = None
     profile_image: str | None = None
+    notify_email: bool | None = None
+    notify_browser: bool | None = None
 
 
 class CreateUserRequest(BaseModel):

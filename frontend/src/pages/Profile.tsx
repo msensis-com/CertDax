@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound } from 'lucide-react';
+import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
 
@@ -21,6 +21,8 @@ export default function Profile() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [notifyEmail, setNotifyEmail] = useState(true);
+  const [notifyBrowser, setNotifyBrowser] = useState(true);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
@@ -47,6 +49,8 @@ export default function Profile() {
       setEmail(data.email);
       setDisplayName(data.display_name || '');
       setProfileImage(data.profile_image);
+      setNotifyEmail(data.notify_email !== false);
+      setNotifyBrowser(data.notify_browser !== false);
     });
     loadTotpStatus();
   }, []);
@@ -143,11 +147,13 @@ export default function Profile() {
 
     setSaving(true);
     try {
-      const body: Record<string, string | null> = {};
+      const body: Record<string, string | boolean | null> = {};
       if (displayName !== (user?.display_name || '')) body.display_name = displayName || null;
       if (email !== user?.email) body.email = email;
       if (password) body.password = password;
       if (profileImage !== user?.profile_image) body.profile_image = profileImage;
+      if (notifyEmail !== (user?.notify_email !== false)) body.notify_email = notifyEmail;
+      if (notifyBrowser !== (user?.notify_browser !== false)) body.notify_browser = notifyBrowser;
 
       if (Object.keys(body).length === 0) {
         setSuccess('No changes to save');
@@ -197,8 +203,8 @@ export default function Profile() {
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          <div className="space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="flex flex-col gap-6">
         {/* Profile picture */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Profile picture</h2>
@@ -251,7 +257,7 @@ export default function Profile() {
         </div>
 
         {/* Account info */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 flex-1">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">Account details</h2>
           <div className="space-y-4">
             <div>
@@ -298,7 +304,7 @@ export default function Profile() {
         </div>
           </div>
 
-          <div className="space-y-6">
+          <div className="flex flex-col gap-6">
         {/* Two-factor authentication */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <div className="flex items-center justify-between mb-4">
@@ -489,6 +495,53 @@ export default function Profile() {
                 placeholder="Repeat new password"
               />
             </div>
+          </div>
+        </div>
+
+        {/* Notification preferences */}
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+          <h2 className="text-lg font-semibold text-slate-900 mb-4">Notification preferences</h2>
+          <div className="space-y-3">
+            <label className="flex items-start justify-between gap-4 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+              <div className="flex items-start gap-3">
+                <Mail className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-sm font-medium text-slate-900">Email notifications</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Receive emails about certificate events, deployments and other system activity.
+                  </div>
+                </div>
+              </div>
+              <div className="relative inline-flex shrink-0">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  checked={notifyEmail}
+                  onChange={(e) => setNotifyEmail(e.target.checked)}
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
+              </div>
+            </label>
+            <label className="flex items-start justify-between gap-4 p-3 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer transition-colors">
+              <div className="flex items-start gap-3">
+                <Bell className="w-5 h-5 text-slate-500 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-sm font-medium text-slate-900">In-app notifications</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Show the notification bell badge and feed inside CertDax.
+                  </div>
+                </div>
+              </div>
+              <div className="relative inline-flex shrink-0">
+                <input
+                  type="checkbox"
+                  className="sr-only peer"
+                  checked={notifyBrowser}
+                  onChange={(e) => setNotifyBrowser(e.target.checked)}
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
+              </div>
+            </label>
           </div>
         </div>
           </div>

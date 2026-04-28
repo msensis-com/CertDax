@@ -16,6 +16,8 @@ def list_notifications(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if not user.notify_browser:
+        return []
     query = db.query(Notification)
     if not user.is_admin:
         query = query.filter(
@@ -29,6 +31,8 @@ def unread_count(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if not user.notify_browser:
+        return {"unread": 0}
     query = db.query(Notification).filter(Notification.is_read == False)  # noqa: E712
     if not user.is_admin:
         query = query.filter(
