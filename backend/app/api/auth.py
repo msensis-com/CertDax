@@ -398,3 +398,77 @@ def totp_status(
         "enabled": bool(user.totp_enabled),
         "required_by_policy": _is_totp_required(db),
     }
+
+
+@router.post("/totp/enroll", response_model=TOTPSetupResponse)
+def totp_enroll(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Self-service: start TOTP enrolment for an already-authenticated user.
+
+    Generates a fresh secret. The user must confirm it via /totp/enroll/confirm
+    before ``totp_enabled`` flips to True. Calling this while TOTP is already
+    enabled is rejected; admins must reset the user first.
+    """
+    if user.totp_enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="TOTP is already enabled. Ask an administrator to reset it first.",
+        )
+    secret = pyotp.random_base32()
+    user.totp_secret_encrypted = encrypt(secret)
+    user.totp_enabled = False
+    db.commit()
+
+    label = user.email or user.username
+    uri = _build_otpauth_uri(secret, label)
+    return TOTPSetupResponse(
+        secret=secret,
+        otpauth_uri=uri,
+        qr_code_png_base64=_generate_totp_qr(uri),
+    )
+
+
+@router.post("/totp/enroll/confirm", status_code=204)
+def totp_enroll_confirm(
+    req: TOTPCodeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Confirm a freshly-generated secret from /totp/enroll."""
+    if user.totp_enabled:
+        raise HTTPException(status_code=400, detail="TOTP is already enabled")
+    if not user.totp_secret_encrypted:
+        raise HTTPException(status_code=400, detail="No TOTP setup in progress")
+
+    secret = decrypt(user.totp_secret_encrypted)
+    if not _verify_totp_code(secret, req.code):
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    user.totp_enabled = True
+    db.commit()
+
+
+@router.post("/totp/disable", status_code=204)
+def totp_disable(
+    req: TOTPCodeRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Self-service disable. Blocked when the policy requires TOTP."""
+    if _is_totp_required(db):
+        raise HTTPException(
+            status_code=403,
+            detail="TOTP is required by the system policy and cannot be disabled.",
+        )
+    if not user.totp_enabled or not user.totp_secret_encrypted:
+        raise HTTPException(status_code=400, detail="TOTP is not enabled")
+
+    secret = decrypt(user.totp_secret_encrypted)
+    if not _verify_totp_code(secret, req.code):
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    user.totp_enabled = False
+    user.totp_secret_encrypted = None
+    db.commit()
