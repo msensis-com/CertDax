@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import bcrypt as _bcrypt
+import pyotp
 from fastapi import APIRouter, Depends, HTTPException, Request
 from jose import jwt, JWTError
 from pydantic import BaseModel
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
+from app.models.app_settings import AppSettings
 from app.models.user import User
 from app.models.group import Group
 from app.schemas.auth import (
@@ -17,9 +19,14 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_user_for_totp_pending
+from app.utils.crypto import decrypt, encrypt
 
 router = APIRouter()
+
+
+TOTP_ISSUER = "CertDax"
+TOTP_PENDING_TTL_MINUTES = 10
 
 
 def create_token(user_id: int) -> str:
@@ -31,6 +38,37 @@ def create_token(user_id: int) -> str:
         settings.SECRET_KEY,
         algorithm=settings.JWT_ALGORITHM,
     )
+
+
+def _create_totp_pending_token(user_id: int) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=TOTP_PENDING_TTL_MINUTES)
+    return jwt.encode(
+        {"sub": str(user_id), "exp": expire, "purpose": "totp_pending"},
+        settings.SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
+def _is_totp_required(db: Session) -> bool:
+    s = db.query(AppSettings).first()
+    if s is None:
+        return True  # default-on
+    return bool(s.require_totp)
+
+
+def _build_login_response(user: User, db: Session) -> TokenResponse:
+    """Decide what kind of token to issue based on TOTP state & policy."""
+    if user.totp_enabled and user.totp_secret_encrypted:
+        return TokenResponse(
+            access_token=_create_totp_pending_token(user.id),
+            totp_required=True,
+        )
+    if _is_totp_required(db):
+        return TokenResponse(
+            access_token=_create_totp_pending_token(user.id),
+            totp_setup_required=True,
+        )
+    return TokenResponse(access_token=create_token(user.id))
 
 
 @router.get("/needs-setup")
@@ -65,7 +103,7 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
 
-    return TokenResponse(access_token=create_token(user.id))
+    return _build_login_response(user, db)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -76,7 +114,7 @@ def login(req: LoginRequest, db: Session = Depends(get_db)):
     if not user or not _bcrypt.checkpw(req.password.encode(), user.password_hash.encode()):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
-    return TokenResponse(access_token=create_token(user.id))
+    return _build_login_response(user, db)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -249,3 +287,114 @@ def update_profile(
         group_name=group_name,
         profile_image=user.profile_image,
     )
+
+
+# ---------- TOTP / 2FA ----------
+
+
+class TOTPSetupResponse(BaseModel):
+    secret: str  # base32, shown for manual entry
+    otpauth_uri: str
+    qr_code_png_base64: str  # data URI, ready for <img src="">
+
+
+class TOTPCodeRequest(BaseModel):
+    code: str
+
+
+def _generate_totp_qr(otpauth_uri: str) -> str:
+    """Render the otpauth URI as a base64 PNG data URI."""
+    import base64
+    import io
+
+    import qrcode
+
+    img = qrcode.make(otpauth_uri)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _build_otpauth_uri(secret: str, account_label: str) -> str:
+    return pyotp.totp.TOTP(secret).provisioning_uri(
+        name=account_label, issuer_name=TOTP_ISSUER
+    )
+
+
+def _verify_totp_code(secret: str, code: str) -> bool:
+    code = (code or "").strip().replace(" ", "")
+    if not code.isdigit() or len(code) != 6:
+        return False
+    return pyotp.TOTP(secret).verify(code, valid_window=1)
+
+
+@router.post("/totp/setup", response_model=TOTPSetupResponse)
+def totp_setup(
+    user: User = Depends(get_user_for_totp_pending),
+    db: Session = Depends(get_db),
+):
+    """Generate a fresh TOTP secret for the (pending) user.
+
+    The secret is stored encrypted but the user is *not* marked as
+    ``totp_enabled`` until they confirm a valid code via ``/totp/enable``.
+    Calling this endpoint repeatedly overwrites any previous unconfirmed secret.
+    """
+    secret = pyotp.random_base32()
+    user.totp_secret_encrypted = encrypt(secret)
+    user.totp_enabled = False
+    db.commit()
+
+    label = user.email or user.username
+    uri = _build_otpauth_uri(secret, label)
+    return TOTPSetupResponse(
+        secret=secret,
+        otpauth_uri=uri,
+        qr_code_png_base64=_generate_totp_qr(uri),
+    )
+
+
+@router.post("/totp/enable", response_model=TokenResponse)
+def totp_enable(
+    req: TOTPCodeRequest,
+    user: User = Depends(get_user_for_totp_pending),
+    db: Session = Depends(get_db),
+):
+    """Confirm the freshly-generated secret and complete the login flow."""
+    if not user.totp_secret_encrypted:
+        raise HTTPException(status_code=400, detail="No TOTP setup in progress")
+
+    secret = decrypt(user.totp_secret_encrypted)
+    if not _verify_totp_code(secret, req.code):
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    user.totp_enabled = True
+    db.commit()
+    return TokenResponse(access_token=create_token(user.id))
+
+
+@router.post("/totp/verify", response_model=TokenResponse)
+def totp_verify(
+    req: TOTPCodeRequest,
+    user: User = Depends(get_user_for_totp_pending),
+    db: Session = Depends(get_db),
+):
+    """Verify a TOTP code during login and exchange the pending token."""
+    if not user.totp_enabled or not user.totp_secret_encrypted:
+        raise HTTPException(status_code=400, detail="TOTP is not configured for this account")
+
+    secret = decrypt(user.totp_secret_encrypted)
+    if not _verify_totp_code(secret, req.code):
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    return TokenResponse(access_token=create_token(user.id))
+
+
+@router.get("/totp/status")
+def totp_status(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return {
+        "enabled": bool(user.totp_enabled),
+        "required_by_policy": _is_totp_required(db),
+    }

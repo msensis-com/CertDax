@@ -247,6 +247,23 @@ def _migrate_db():
         if "api_base_url" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE app_settings ADD COLUMN api_base_url VARCHAR(500)"))
+        if "require_totp" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN require_totp BOOLEAN NOT NULL DEFAULT TRUE"
+                ))
+
+    # --- TOTP / 2FA migration ---
+    if "users" in existing_tables:
+        existing_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "totp_secret_encrypted" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN totp_secret_encrypted TEXT"))
+        if "totp_enabled" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE users ADD COLUMN totp_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+                ))
 
     # --- Auto-renewal & threshold migration ---
     if "certificates" in existing_tables:

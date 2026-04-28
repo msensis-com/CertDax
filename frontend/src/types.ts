@@ -138,6 +138,7 @@ export interface User {
   group_id: number | null;
   group_name: string | null;
   profile_image: string | null;
+  totp_enabled?: boolean;
 }
 
 export interface Group {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Mail,
   Save,
@@ -12,6 +13,7 @@ import {
   Code,
   Info,
   Users,
+  ArrowLeft,
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -372,6 +374,13 @@ export default function EmailTemplates() {
   return (
     <div>
       <div className="mb-8">
+        <Link
+          to="/settings"
+          className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to settings
+        </Link>
         <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-3">
           <Mail className="w-7 h-7 text-slate-500" />
           Email Templates

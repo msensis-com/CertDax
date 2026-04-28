@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Shield,
   Share2,
+  ShieldOff,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User, Group, GroupShare } from '../types';
@@ -128,6 +129,23 @@ export default function Users() {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { detail?: string } } };
         setError(axiosErr.response?.data?.detail || 'Unable to delete user');
+      }
+    }
+  };
+
+  const handleResetTotp = async (user: User) => {
+    if (!confirm(
+      `Reset two-factor authentication for "${user.username}"?\n\n` +
+      `Their existing authenticator will stop working and they will be ` +
+      `prompted to set up TOTP again on their next login.`
+    )) return;
+    try {
+      await api.post(`/users/${user.id}/totp/reset`);
+      fetchData();
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'Unable to reset TOTP');
       }
     }
   };
@@ -611,6 +629,13 @@ export default function Users() {
                         title="Edit"
                       >
                         <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => handleResetTotp(user)}
+                        className={`transition-colors ${user.totp_enabled ? 'text-amber-500 hover:text-amber-600' : 'text-slate-300 hover:text-slate-500'}`}
+                        title={user.totp_enabled ? 'Reset TOTP (user will re-enrol on next login)' : 'TOTP not enrolled — click to clear any pending setup'}
+                      >
+                        <ShieldOff className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => handleDeleteUser(user)}

@@ -48,6 +48,7 @@ def list_users(
                 group_id=u.group_id,
                 group_name=group_name,
                 profile_image=u.profile_image,
+                totp_enabled=bool(u.totp_enabled),
             )
         )
     return result
@@ -169,6 +170,27 @@ def delete_user(
         raise HTTPException(status_code=400, detail="You cannot delete yourself")
 
     db.delete(user)
+    db.commit()
+
+
+@router.post("/{user_id}/totp/reset", status_code=204)
+def reset_user_totp(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Clear a user's TOTP enrolment.
+
+    The user will be forced to set up TOTP again on their next login (when the
+    system requires TOTP) or be able to enrol freshly. Useful when a user
+    loses their authenticator device.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.totp_enabled = False
+    user.totp_secret_encrypted = None
     db.commit()
 
 

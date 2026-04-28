@@ -21,6 +21,8 @@ class User(Base):
     profile_image: Mapped[str | None] = mapped_column(Text, nullable=True)
     password_reset_token: Mapped[str | None] = mapped_column(String(500), nullable=True)
     oidc_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    totp_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

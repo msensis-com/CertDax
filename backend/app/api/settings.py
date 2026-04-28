@@ -227,12 +227,14 @@ class AppSettingsRequest(BaseModel):
     default_cas_enabled: bool = True
     timezone: str = "UTC"
     api_base_url: str = ""
+    require_totp: bool = True
 
 
 class AppSettingsResponse(BaseModel):
     default_cas_enabled: bool
     timezone: str
     api_base_url: str
+    require_totp: bool
 
 
 @router.get("/app", response_model=AppSettingsResponse)
@@ -242,8 +244,13 @@ def get_app_settings(
 ):
     s = db.query(AppSettings).first()
     if not s:
-        return AppSettingsResponse(default_cas_enabled=True, timezone="UTC", api_base_url="")
-    return AppSettingsResponse(default_cas_enabled=s.default_cas_enabled, timezone=s.timezone or "UTC", api_base_url=s.api_base_url or "")
+        return AppSettingsResponse(default_cas_enabled=True, timezone="UTC", api_base_url="", require_totp=True)
+    return AppSettingsResponse(
+        default_cas_enabled=s.default_cas_enabled,
+        timezone=s.timezone or "UTC",
+        api_base_url=s.api_base_url or "",
+        require_totp=bool(s.require_totp),
+    )
 
 
 @router.put("/app", response_model=AppSettingsResponse)
@@ -259,6 +266,7 @@ def save_app_settings(
 
     s.default_cas_enabled = req.default_cas_enabled
     s.api_base_url = req.api_base_url.strip().rstrip("/") if req.api_base_url else None
+    s.require_totp = req.require_totp
 
     # Validate timezone
     from zoneinfo import ZoneInfo
@@ -282,7 +290,12 @@ def save_app_settings(
 
     db.commit()
     db.refresh(s)
-    return AppSettingsResponse(default_cas_enabled=s.default_cas_enabled, timezone=s.timezone or "UTC", api_base_url=s.api_base_url or "")
+    return AppSettingsResponse(
+        default_cas_enabled=s.default_cas_enabled,
+        timezone=s.timezone or "UTC",
+        api_base_url=s.api_base_url or "",
+        require_totp=bool(s.require_totp),
+    )
 
 
 @router.get("/timezones")
