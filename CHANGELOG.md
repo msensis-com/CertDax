@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.1 — 2026-04-30
+
+### 🔧 Other changes
+- Data-driven Month/Year dropdowns on Audit log and Reports pages (13d53ee)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.3.0...v1.3.1)
+
+---
+
+
 ## v1.3.0 — 2026-04-30
 
 ### ✨ Features
