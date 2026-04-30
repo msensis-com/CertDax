@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.2.2 — 2026-04-30
+
+### 🐛 Fixes
+- fix(ui): colorize audit log filter buttons (b403352)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.2.1...v1.2.2)
+
+---
+
+
 ## v1.2.1 — 2026-04-28
 
 ### 🐛 Fixes
