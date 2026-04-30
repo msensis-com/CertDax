@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import io
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
@@ -13,6 +13,7 @@ from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.schemas.audit_log import AuditLogListResponse, AuditLogResponse
 from app.services import audit_pdf_service, audit_service
+from app.services.report_service import _resolve_tz
 
 router = APIRouter()
 
@@ -51,6 +52,32 @@ def list_audit_logs(
         total=total,
         items=[AuditLogResponse.model_validate(it) for it in items],
     )
+
+
+@router.get("/periods")
+def list_audit_periods(
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Return the distinct (year, month) buckets for which audit entries
+    exist, expressed in the admin-configured timezone. Used by the audit
+    log filter UI to show only months/years that actually contain data."""
+    tz, _ = _resolve_tz(db)
+    rows = db.query(AuditLog.timestamp).all()
+    seen: set[tuple[int, int]] = set()
+    for (ts,) in rows:
+        if ts is None:
+            continue
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        local = ts.astimezone(tz)
+        seen.add((local.year, local.month))
+    out = sorted(
+        ({"year": y, "month": m} for (y, m) in seen),
+        key=lambda r: (r["year"], r["month"]),
+        reverse=True,
+    )
+    return out
 
 
 @router.get("/export.pdf")
