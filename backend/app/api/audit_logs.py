@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import io
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
@@ -10,6 +12,7 @@ from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.user import User
 from app.schemas.audit_log import AuditLogListResponse, AuditLogResponse
+from app.services import audit_pdf_service, audit_service
 
 router = APIRouter()
 
@@ -47,4 +50,45 @@ def list_audit_logs(
     return AuditLogListResponse(
         total=total,
         items=[AuditLogResponse.model_validate(it) for it in items],
+    )
+
+
+@router.get("/export.pdf")
+def export_audit_logs_pdf(
+    request: Request,
+    action: str | None = Query(default=None),
+    user_id: int | None = Query(default=None),
+    success: bool | None = Query(default=None),
+    from_ts: datetime | None = Query(default=None, alias="from"),
+    to_ts: datetime | None = Query(default=None, alias="to"),
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Render the audit log as a PDF using the same filters as the
+    list endpoint. Streams inline so the frontend can embed it."""
+    pdf = audit_pdf_service.export_audit_log_pdf(
+        db,
+        action=action,
+        user_id=user_id,
+        success=success,
+        from_ts=from_ts,
+        to_ts=to_ts,
+    )
+    stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+    filename = f"certdax-audit-log-{stamp}.pdf"
+    audit_service.log_action(
+        action="audit_log.export",
+        user=user,
+        resource_type="audit_log",
+        resource_name=filename,
+        request=request,
+        db=db,
+    )
+    return StreamingResponse(
+        io.BytesIO(pdf),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Length": str(len(pdf)),
+        },
     )

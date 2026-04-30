@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from app.models.app_settings import AppSettings
-from app.models.audit_log import AuditLog
 from app.models.certificate import Certificate
 from app.models.deployment import CertificateDeployment, DeploymentTarget
 from app.models.monthly_report import MonthlyReport
@@ -268,17 +267,6 @@ def _collect_data(db: Session, year: int, month: int) -> dict[str, Any]:
     )
     upcoming.sort(key=lambda r: r.primary_dt or epoch)
 
-    # --- Audit log -------------------------------------------------------
-    audit_entries = (
-        db.query(AuditLog)
-        .filter(AuditLog.timestamp >= start, AuditLog.timestamp <= end)
-        .order_by(AuditLog.timestamp.asc())
-        .all()
-    )
-    action_counts: dict[str, int] = {}
-    for e in audit_entries:
-        action_counts[e.action] = action_counts.get(e.action, 0) + 1
-
     return {
         "year": year,
         "month": month,
@@ -293,8 +281,6 @@ def _collect_data(db: Session, year: int, month: int) -> dict[str, Any]:
         "deploy_ok": deploy_ok,
         "deploy_failed": deploy_failed,
         "upcoming": upcoming,
-        "audit_entries": audit_entries,
-        "audit_action_counts": action_counts,
     }
 
 
@@ -642,7 +628,6 @@ def render_pdf(data: dict) -> bytes:
         ("Deploys ok", len(data["deploy_ok"]), _OK),
         ("Deploys failed", len(data["deploy_failed"]), _ERR),
         ("Upcoming (30d)", len(data["upcoming"]), _WARN),
-        ("Audit entries", len(data["audit_entries"]), _ACCENT),
     ]))
     story.append(Spacer(1, 4 * mm))
 
@@ -815,70 +800,6 @@ def render_pdf(data: dict) -> bytes:
         empty="No certificates expire in the next 30 days.",
     )
 
-    # ---- Audit log -----------------------------------------------------
-    story.append(Paragraph("Audit log", style_h2))
-    story.append(Spacer(1, 1 * mm))
-
-    if not data["audit_entries"]:
-        story.append(_empty_box("No audit entries recorded in this period."))
-    else:
-        # Action counts summary
-        counts_rows: list[list] = [[
-            Paragraph("Action", style_th),
-            Paragraph("Count", style_th_right),
-        ]]
-        cell_right = ParagraphStyle("cell_right", parent=style_cell, alignment=TA_RIGHT)
-        for action, n in sorted(data["audit_action_counts"].items(), key=lambda x: -x[1]):
-            counts_rows.append([
-                Paragraph(action, style_cell),
-                Paragraph(str(n), cell_right),
-            ])
-        counts_tbl = Table(
-            counts_rows,
-            colWidths=[content_w * 0.78, content_w * 0.22],
-            repeatRows=1,
-        )
-        counts_tbl.setStyle(_table_style())
-        story.append(counts_tbl)
-        story.append(Spacer(1, 5 * mm))
-
-        # Detailed entries (cap to 250 to keep PDF reasonable)
-        detail_rows: list[list] = [[
-            Paragraph("When", style_th),
-            Paragraph("User", style_th),
-            Paragraph("Action", style_th),
-            Paragraph("Resource", style_th),
-            Paragraph("OK", style_th),
-        ]]
-        for e in data["audit_entries"][:250]:
-            resource = _format_audit_resource(e)
-            ok_color = _OK if e.success else _ERR
-            ok_label = "yes" if e.success else "no"
-            detail_rows.append([
-                Paragraph(_fmt_dt(e.timestamp, tz), style_cell_muted),
-                Paragraph(e.username or "—", style_cell),
-                Paragraph(e.action or "—", style_cell),
-                Paragraph(resource, style_cell_muted),
-                Paragraph(f'<font color="{ok_color}"><b>{ok_label}</b></font>', style_cell),
-            ])
-        detail_widths = [
-            content_w * 0.20,
-            content_w * 0.16,
-            content_w * 0.22,
-            content_w * 0.32,
-            content_w * 0.10,
-        ]
-        detail_tbl = Table(detail_rows, colWidths=detail_widths, repeatRows=1)
-        detail_tbl.setStyle(_table_style())
-        story.append(detail_tbl)
-        if len(data["audit_entries"]) > 250:
-            story.append(Spacer(1, 2 * mm))
-            story.append(Paragraph(
-                f"<i>Only the first 250 of {len(data['audit_entries'])} audit entries are listed. "
-                f"Use the audit log viewer for the full record.</i>",
-                style_small,
-            ))
-
     # ---- Generated stamp -----------------------------------------------
     story.append(Spacer(1, 8 * mm))
     rule = Table([[""]], colWidths=[content_w], rowHeights=[0.4])
@@ -900,7 +821,7 @@ def build_summary_text(data: dict) -> str:
         f"Issued {len(data['new_issued'])} · Renewed {len(data['renewed'])} · "
         f"Revoked {len(data['revoked'])} · Expired {len(data['expired'])} · "
         f"Deploys ok/failed {len(data['deploy_ok'])}/{len(data['deploy_failed'])} · "
-        f"Upcoming {len(data['upcoming'])} · Audit {len(data['audit_entries'])}"
+        f"Upcoming {len(data['upcoming'])}"
     )
 
 
