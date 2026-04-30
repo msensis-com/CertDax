@@ -1,5 +1,5 @@
 import { useEffect, useState, Fragment } from 'react';
-import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar, X } from 'lucide-react';
+import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar, X, Eye, Download, ArrowLeft } from 'lucide-react';
 import api from '../services/api';
 
 interface AuditLogEntry {
@@ -161,6 +161,14 @@ function formatTimestamp(ts: string, tz: string): string {
   return fmt.format(new Date(ts));
 }
 
+function todayLocalISODate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export default function AuditLog() {
   const [data, setData] = useState<AuditLogList>({ total: 0, items: [] });
   const [loading, setLoading] = useState(true);
@@ -169,12 +177,92 @@ export default function AuditLog() {
   const [actionFilter, setActionFilter] = useState('');
   const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
   const [dateMode, setDateMode] = useState<'day' | 'month'>('day');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFilter, setDateFilter] = useState<string>(todayLocalISODate);
   const [monthFilter, setMonthFilter] = useState('');
   const [userFilter, setUserFilter] = useState<string>('');
   const [users, setUsers] = useState<{ id: number; username: string }[]>([]);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [appTz, setAppTz] = useState<string>('UTC');
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const buildExportParams = (): Record<string, string> => {
+    const params: Record<string, string> = {};
+    if (actionFilter) params.action = actionFilter;
+    if (successFilter !== '') params.success = successFilter;
+    if (userFilter) params.user_id = userFilter;
+    if (dateMode === 'day' && dateFilter) {
+      const bounds = zonedDayBounds(dateFilter, appTz);
+      if (bounds) {
+        params.from = bounds.from;
+        params.to = bounds.to;
+      }
+    } else if (dateMode === 'month' && monthFilter) {
+      const bounds = zonedMonthBounds(monthFilter, appTz);
+      if (bounds) {
+        params.from = bounds.from;
+        params.to = bounds.to;
+      }
+    }
+    return params;
+  };
+
+  const fetchExportBlob = async (): Promise<Blob> => {
+    const res = await api.get('/audit-logs/export.pdf', {
+      params: buildExportParams(),
+      responseType: 'blob',
+    });
+    return res.data as Blob;
+  };
+
+  const handlePreview = async () => {
+    setError('');
+    setExporting(true);
+    try {
+      const blob = await fetchExportBlob();
+      const url = window.URL.createObjectURL(blob);
+      // Revoke any previous URL to avoid leaks.
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(url);
+    } catch {
+      setError('Could not generate audit log preview.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setError('');
+    setExporting(true);
+    try {
+      const blob = await fetchExportBlob();
+      const url = window.URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `certdax-audit-log-${stamp}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError('Could not export audit log.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const closePreview = () => {
+    if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = async () => {
     setLoading(true);
@@ -243,6 +331,51 @@ export default function AuditLog() {
   const page = Math.floor(offset / PAGE_SIZE) + 1;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  if (previewUrl) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+              <History className="w-6 h-6 text-emerald-500" />
+              Audit log preview
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              PDF of the current filtered view. Use Export to save it.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export PDF
+            </button>
+            <button
+              type="button"
+              onClick={closePreview}
+              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back
+            </button>
+          </div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <iframe
+            src={previewUrl}
+            title="Audit log preview"
+            className="w-full"
+            style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -252,7 +385,7 @@ export default function AuditLog() {
         </h1>
         <p className="text-sm text-slate-500 mt-1">
           Chronological record of authentication, settings, user and report
-          activity. The same data is included in monthly PDF reports.
+          activity. Use Preview or Export PDF to save the current filtered view.
         </p>
       </div>
 
@@ -307,12 +440,12 @@ export default function AuditLog() {
               <Calendar className="w-3 h-3" />
               {dateMode === 'day' ? 'Date' : 'Month'}
             </label>
-            <div className="flex items-center gap-1">
+            <div className="flex items-stretch gap-2">
               <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs">
                 <button
                   type="button"
                   onClick={() => setDateMode('day')}
-                  className={`px-2 py-2 transition-colors ${
+                  className={`px-3 py-2 transition-colors ${
                     dateMode === 'day'
                       ? 'bg-emerald-500 text-white'
                       : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -323,7 +456,7 @@ export default function AuditLog() {
                 <button
                   type="button"
                   onClick={() => setDateMode('month')}
-                  className={`px-2 py-2 transition-colors border-l border-slate-300 ${
+                  className={`px-3 py-2 transition-colors border-l border-slate-300 ${
                     dateMode === 'month'
                       ? 'bg-emerald-500 text-white'
                       : 'bg-white text-slate-600 hover:bg-slate-100'
@@ -347,18 +480,6 @@ export default function AuditLog() {
                   className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  const now = new Date().toISOString();
-                  if (dateMode === 'day') setDateFilter(now.slice(0, 10));
-                  else setMonthFilter(now.slice(0, 7));
-                }}
-                className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-2 rounded-lg text-sm font-medium transition-colors"
-                title={dateMode === 'day' ? 'Today' : 'This month'}
-              >
-                {dateMode === 'day' ? 'Today' : 'This month'}
-              </button>
             </div>
           </div>
           <button
@@ -367,14 +488,14 @@ export default function AuditLog() {
             className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
           >
             <Filter className="w-4 h-4" />
-            Apply
+            Apply Filters
           </button>
           <button
             type="button"
             onClick={() => {
               setActionFilter('');
               setSuccessFilter('');
-              setDateFilter('');
+              setDateFilter(todayLocalISODate());
               setMonthFilter('');
               setUserFilter('');
               setOffset(0);
@@ -384,7 +505,27 @@ export default function AuditLog() {
             title="Reset all filters"
           >
             <X className="w-4 h-4" />
-            Clear
+            Clear Filters
+          </button>
+          <button
+            type="button"
+            onClick={handlePreview}
+            disabled={exporting}
+            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            title="Preview a PDF of the current view"
+          >
+            <Eye className="w-4 h-4" />
+            Preview PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exporting}
+            className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            title="Download a PDF of the current view"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
           </button>
           <button
             type="button"

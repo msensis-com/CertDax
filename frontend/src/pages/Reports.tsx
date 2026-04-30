@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, FileText, RefreshCw, Trash2, Eye, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Download, FileText, RefreshCw, Trash2, Eye, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 import api from '../services/api';
 
 interface MonthlyReport {
@@ -39,6 +39,8 @@ export default function Reports() {
   const initial = previousMonth();
   const [year, setYear] = useState(initial.year);
   const [month, setMonth] = useState(initial.month);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLabel, setPreviewLabel] = useState<string>('');
 
   const load = async () => {
     setLoading(true);
@@ -92,22 +94,49 @@ export default function Reports() {
     }
   };
 
-  const handlePreview = () => {
-    const url = `/api/reports/preview?year=${year}&month=${month}`;
-    const token = localStorage.getItem('token');
-    // Open in new tab with auth via fetch + blob URL since auth header can't be added to window.open directly
-    fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => {
-        if (!r.ok) throw new Error('Failed');
-        return r.blob();
-      })
-      .then((blob) => {
-        const blobUrl = window.URL.createObjectURL(blob);
-        window.open(blobUrl, '_blank');
-        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
-      })
-      .catch(() => setError('Preview failed.'));
+  const handlePreview = async () => {
+    setError('');
+    try {
+      const res = await api.get('/reports/preview', {
+        params: { year, month },
+        responseType: 'blob',
+      });
+      const blob = res.data as Blob;
+      const blobUrl = window.URL.createObjectURL(blob);
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(blobUrl);
+      setPreviewLabel(`${MONTHS[month - 1]} ${year}`);
+    } catch {
+      setError('Preview failed.');
+    }
   };
+
+  const handleArchivePreview = async (r: MonthlyReport) => {
+    setError('');
+    try {
+      const res = await api.get(`/reports/${r.id}/download`, { responseType: 'blob' });
+      const blob = res.data as Blob;
+      const blobUrl = window.URL.createObjectURL(blob);
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(blobUrl);
+      setPreviewLabel(`${MONTHS[r.month - 1]} ${r.year}`);
+    } catch {
+      setError('Preview failed.');
+    }
+  };
+
+  const closePreview = () => {
+    if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+    setPreviewLabel('');
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDelete = async (r: MonthlyReport) => {
     if (!confirm(`Delete the report for ${MONTHS[r.month - 1]} ${r.year}?`)) return;
@@ -123,6 +152,41 @@ export default function Reports() {
   const yearOptions: number[] = [];
   for (let y = now.getFullYear(); y >= now.getFullYear() - 5; y--) yearOptions.push(y);
 
+  if (previewUrl) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+              <FileText className="w-6 h-6 text-emerald-500" />
+              {previewLabel} preview
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              On-the-fly PDF preview. Use Generate &amp; store on the previous
+              page to keep this report in the archive.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={closePreview}
+            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <iframe
+            src={previewUrl}
+            title="Report preview"
+            className="w-full"
+            style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -131,9 +195,10 @@ export default function Reports() {
           Monthly reports
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Download a PDF summary of certificate activity, deployments and audit
-          events. Reports for the previous month are generated automatically on
-          the 1st and emailed to administrators.
+          Download a PDF summary of certificate activity and deployments.
+          Reports for the previous month are generated automatically on the
+          1st and emailed to administrators. Audit log activity is exported
+          separately from the Audit log page.
         </p>
       </div>
 
@@ -253,7 +318,15 @@ export default function Reports() {
                       {formatBytes(r.file_size)}
                     </td>
                     <td className="px-6 py-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                      <div className="flex items-center justify-end gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleArchivePreview(r)}
+                          className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-800 text-xs font-medium"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Preview
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleDownload(r)}
