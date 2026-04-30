@@ -41,6 +41,7 @@ export default function Reports() {
   const [month, setMonth] = useState(initial.month);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLabel, setPreviewLabel] = useState<string>('');
+  const [periods, setPeriods] = useState<{ year: number; month: number }[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -56,6 +57,26 @@ export default function Reports() {
 
   useEffect(() => {
     load();
+  }, []);
+
+  useEffect(() => {
+    api
+      .get<{ year: number; month: number }[]>('/reports/periods')
+      .then(({ data }) => {
+        setPeriods(data);
+        // If the default selection (previous month) has no data, pick the
+        // most recent period that does so the dropdowns aren't stuck on a
+        // disabled value.
+        if (data.length > 0) {
+          const exists = data.some((p) => p.year === initial.year && p.month === initial.month);
+          if (!exists) {
+            setYear(data[0].year);
+            setMonth(data[0].month);
+          }
+        }
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleGenerate = async () => {
@@ -149,8 +170,31 @@ export default function Reports() {
   };
 
   const now = new Date();
-  const yearOptions: number[] = [];
-  for (let y = now.getFullYear(); y >= now.getFullYear() - 5; y--) yearOptions.push(y);
+  const fallbackYears: number[] = [];
+  for (let y = now.getFullYear(); y >= now.getFullYear() - 5; y--) fallbackYears.push(y);
+
+  // Show only months/years that actually appear in the period catalog.
+  // When a year is selected we narrow the months to that year (and vice
+  // versa) so admins can't pick a combination that has no data. If the
+  // catalog is empty we fall back to the rolling lists so the page is
+  // still usable on a fresh install.
+  const hasPeriods = periods.length > 0;
+  const availableYears: number[] = hasPeriods
+    ? Array.from(
+        new Set(periods.filter((p) => p.month === month).map((p) => p.year)),
+      ).sort((a, b) => b - a)
+    : fallbackYears;
+  const availableMonths: number[] = hasPeriods
+    ? Array.from(
+        new Set(periods.filter((p) => p.year === year).map((p) => p.month)),
+      ).sort((a, b) => a - b)
+    : Array.from({ length: 12 }, (_, i) => i + 1);
+  // If the current filters narrow to nothing (e.g. user picked a month not
+  // present in the chosen year), fall back to all distinct values.
+  const allYears = Array.from(new Set(periods.map((p) => p.year))).sort((a, b) => b - a);
+  const allMonths = Array.from(new Set(periods.map((p) => p.month))).sort((a, b) => a - b);
+  const yearList = availableYears.length > 0 ? availableYears : (hasPeriods ? allYears : fallbackYears);
+  const monthList = availableMonths.length > 0 ? availableMonths : (hasPeriods ? allMonths : Array.from({ length: 12 }, (_, i) => i + 1));
 
   if (previewUrl) {
     return (
@@ -225,9 +269,9 @@ export default function Reports() {
               onChange={(e) => setMonth(parseInt(e.target.value))}
               className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              {MONTHS.map((m, i) => (
-                <option key={m} value={i + 1}>
-                  {m}
+              {monthList.map((m) => (
+                <option key={m} value={m}>
+                  {MONTHS[m - 1]}
                 </option>
               ))}
             </select>
@@ -239,7 +283,7 @@ export default function Reports() {
               onChange={(e) => setYear(parseInt(e.target.value))}
               className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
-              {yearOptions.map((y) => (
+              {yearList.map((y) => (
                 <option key={y} value={y}>
                   {y}
                 </option>

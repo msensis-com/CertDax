@@ -169,6 +169,11 @@ function todayLocalISODate(): string {
   return `${y}-${m}-${day}`;
 }
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
 export default function AuditLog() {
   const [data, setData] = useState<AuditLogList>({ total: 0, items: [] });
   const [loading, setLoading] = useState(true);
@@ -176,33 +181,51 @@ export default function AuditLog() {
   const [offset, setOffset] = useState(0);
   const [actionFilter, setActionFilter] = useState('');
   const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
-  const [dateMode, setDateMode] = useState<'day' | 'month'>('day');
-  const [dateFilter, setDateFilter] = useState<string>(todayLocalISODate);
-  const [monthFilter, setMonthFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState<number | ''>('');
+  const [yearFilter, setYearFilter] = useState<number | ''>('');
   const [userFilter, setUserFilter] = useState<string>('');
   const [users, setUsers] = useState<{ id: number; username: string }[]>([]);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [appTz, setAppTz] = useState<string>('UTC');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [periods, setPeriods] = useState<{ year: number; month: number }[]>([]);
+
+  // Months/years available given the other selection. When neither is
+  // selected we offer all distinct values; when one is set we narrow the
+  // other to combinations that actually exist in the data.
+  const availableYears: number[] = (() => {
+    const ys = periods
+      .filter((p) => monthFilter === '' || p.month === monthFilter)
+      .map((p) => p.year);
+    return Array.from(new Set(ys)).sort((a, b) => b - a);
+  })();
+  const availableMonths: number[] = (() => {
+    const ms = periods
+      .filter((p) => yearFilter === '' || p.year === yearFilter)
+      .map((p) => p.month);
+    return Array.from(new Set(ms)).sort((a, b) => a - b);
+  })();
+
+  // Returns the active date bounds: a specific month+year if both are
+  // selected, otherwise today.
+  const computeDateBounds = (): { from: string; to: string } | null => {
+    if (monthFilter !== '' && yearFilter !== '') {
+      const mm = String(monthFilter).padStart(2, '0');
+      return zonedMonthBounds(`${yearFilter}-${mm}`, appTz);
+    }
+    return zonedDayBounds(todayLocalISODate(), appTz);
+  };
 
   const buildExportParams = (): Record<string, string> => {
     const params: Record<string, string> = {};
     if (actionFilter) params.action = actionFilter;
     if (successFilter !== '') params.success = successFilter;
     if (userFilter) params.user_id = userFilter;
-    if (dateMode === 'day' && dateFilter) {
-      const bounds = zonedDayBounds(dateFilter, appTz);
-      if (bounds) {
-        params.from = bounds.from;
-        params.to = bounds.to;
-      }
-    } else if (dateMode === 'month' && monthFilter) {
-      const bounds = zonedMonthBounds(monthFilter, appTz);
-      if (bounds) {
-        params.from = bounds.from;
-        params.to = bounds.to;
-      }
+    const bounds = computeDateBounds();
+    if (bounds) {
+      params.from = bounds.from;
+      params.to = bounds.to;
     }
     return params;
   };
@@ -275,18 +298,10 @@ export default function AuditLog() {
       if (actionFilter) params.action = actionFilter;
       if (successFilter !== '') params.success = successFilter;
       if (userFilter) params.user_id = userFilter;
-      if (dateMode === 'day' && dateFilter) {
-        const bounds = zonedDayBounds(dateFilter, appTz);
-        if (bounds) {
-          params.from = bounds.from;
-          params.to = bounds.to;
-        }
-      } else if (dateMode === 'month' && monthFilter) {
-        const bounds = zonedMonthBounds(monthFilter, appTz);
-        if (bounds) {
-          params.from = bounds.from;
-          params.to = bounds.to;
-        }
+      const bounds = computeDateBounds();
+      if (bounds) {
+        params.from = bounds.from;
+        params.to = bounds.to;
       }
       const { data } = await api.get<AuditLogList>('/audit-logs', { params });
       setData(data);
@@ -319,6 +334,13 @@ export default function AuditLog() {
           [...data].sort((a, b) => a.username.localeCompare(b.username)),
         );
       })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    api
+      .get<{ year: number; month: number }[]>('/audit-logs/periods')
+      .then(({ data }) => setPeriods(data))
       .catch(() => {});
   }, []);
 
@@ -438,49 +460,37 @@ export default function AuditLog() {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1">
               <Calendar className="w-3 h-3" />
-              {dateMode === 'day' ? 'Date' : 'Month'}
+              Month
             </label>
-            <div className="flex items-stretch gap-2">
-              <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden text-xs">
-                <button
-                  type="button"
-                  onClick={() => setDateMode('day')}
-                  className={`px-3 py-2 transition-colors ${
-                    dateMode === 'day'
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  Day
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDateMode('month')}
-                  className={`px-3 py-2 transition-colors border-l border-slate-300 ${
-                    dateMode === 'month'
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  Month
-                </button>
-              </div>
-              {dateMode === 'day' ? (
-                <input
-                  type="date"
-                  value={dateFilter}
-                  onChange={(e) => setDateFilter(e.target.value)}
-                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              ) : (
-                <input
-                  type="month"
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              )}
-            </div>
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value === '' ? '' : parseInt(e.target.value))}
+              disabled={availableMonths.length === 0}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-50 disabled:text-slate-400"
+            >
+              <option value="">Today</option>
+              {availableMonths.map((m) => (
+                <option key={m} value={m}>
+                  {MONTH_NAMES[m - 1]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Year</label>
+            <select
+              value={yearFilter}
+              onChange={(e) => setYearFilter(e.target.value === '' ? '' : parseInt(e.target.value))}
+              disabled={availableYears.length === 0}
+              className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-50 disabled:text-slate-400"
+            >
+              <option value="">Today</option>
+              {availableYears.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
           </div>
           <button
             type="button"
@@ -495,8 +505,8 @@ export default function AuditLog() {
             onClick={() => {
               setActionFilter('');
               setSuccessFilter('');
-              setDateFilter(todayLocalISODate());
               setMonthFilter('');
+              setYearFilter('');
               setUserFilter('');
               setOffset(0);
               setTimeout(load, 0);

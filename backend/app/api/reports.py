@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
 from app.database import get_db
+from app.models.certificate import Certificate
+from app.models.deployment import CertificateDeployment
 from app.models.monthly_report import MonthlyReport
+from app.models.selfsigned import SelfSignedCertificate
 from app.models.user import User
 from app.schemas.report import GenerateReportRequest, MonthlyReportResponse
 from app.services import audit_service, report_service
@@ -82,6 +85,62 @@ def download_report(
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Content-Length": str(rec.file_size),
         },
+    )
+
+
+@router.get("/periods")
+def list_report_periods(
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Return distinct (year, month) buckets where there is certificate or
+    deployment activity, expressed in the admin-configured timezone. Used by
+    the report generator UI to show only months/years that would actually
+    produce a non-empty report."""
+    tz, _ = report_service._resolve_tz(db)  # noqa: SLF001
+    seen: set[tuple[int, int]] = set()
+
+    def _add(ts: datetime | None) -> None:
+        if ts is None:
+            return
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        local = ts.astimezone(tz)
+        seen.add((local.year, local.month))
+
+    for (issued, renewed, updated, expires) in db.query(
+        Certificate.issued_at,
+        Certificate.last_renewal_attempt,
+        Certificate.updated_at,
+        Certificate.expires_at,
+    ).all():
+        _add(issued)
+        _add(renewed)
+        _add(updated)
+        _add(expires)
+    for (issued, renewed, expires) in db.query(
+        SelfSignedCertificate.issued_at,
+        SelfSignedCertificate.last_renewal_attempt,
+        SelfSignedCertificate.expires_at,
+    ).all():
+        _add(issued)
+        _add(renewed)
+        _add(expires)
+    for (deployed, created) in db.query(
+        CertificateDeployment.deployed_at,
+        CertificateDeployment.created_at,
+    ).all():
+        _add(deployed or created)
+
+    # Always include months for which a stored report already exists, so
+    # the UI lets admins regenerate them.
+    for (y, m) in db.query(MonthlyReport.year, MonthlyReport.month).all():
+        seen.add((int(y), int(m)))
+
+    return sorted(
+        ({"year": y, "month": m} for (y, m) in seen),
+        key=lambda r: (r["year"], r["month"]),
+        reverse=True,
     )
 
 
