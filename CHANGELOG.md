@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.0 — 2026-04-30
+
+### ✨ Features
+- feat(reports): split audit log into its own PDF export and embed previews (e017a60)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.2.2...v1.3.0)
+
+---
+
+
 ## v1.2.2 — 2026-04-30
 
 ### 🐛 Fixes
