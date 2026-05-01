@@ -291,6 +291,98 @@ class VaultClient:
         b64 = resp["data"]["plaintext"]
         return base64.b64decode(b64).decode("utf-8")
 
+    # ------------------------------------------------------------------
+    # AppRole administration (per-agent enrolment)
+    #
+    # Used by the agent-enrolment flow: the backend creates an AppRole
+    # bound to a tightly-scoped policy, generates a fresh ``secret_id``
+    # and response-wraps it so the operator only ever sees the wrap
+    # token (never the secret_id itself).
+    # ------------------------------------------------------------------
+
+    def approle_create(
+        self,
+        role_name: str,
+        *,
+        token_policies: list[str],
+        token_ttl: str = "1h",
+        token_max_ttl: str = "24h",
+        secret_id_ttl: str = "10m",
+        secret_id_num_uses: int = 1,
+    ) -> str:
+        """Create or update an AppRole. Returns the role_id."""
+        self.hvac.auth.approle.create_or_update_approle(
+            role_name=role_name,
+            token_policies=token_policies,
+            token_ttl=token_ttl,
+            token_max_ttl=token_max_ttl,
+            secret_id_ttl=secret_id_ttl,
+            secret_id_num_uses=secret_id_num_uses,
+        )
+        resp = self.hvac.auth.approle.read_role_id(role_name=role_name)
+        return resp["data"]["role_id"]
+
+    def approle_delete(self, role_name: str) -> None:
+        try:
+            self.hvac.auth.approle.delete_role(role_name=role_name)
+        except InvalidPath:
+            return
+
+    def approle_generate_wrapped_secret_id(
+        self, role_name: str, *, wrap_ttl: str = "10m"
+    ) -> str:
+        """Generate a fresh secret_id and response-wrap it.
+
+        The caller hands the returned wrap-token to the operator;
+        whoever unwraps it first gets the real secret_id (single use).
+        """
+        # hvac's wrap_ttl support varies — go through the raw adapter
+        # to be explicit.
+        resp = self.hvac.write(
+            f"auth/approle/role/{role_name}/secret-id",
+            wrap_ttl=wrap_ttl,
+        )
+        wrap = resp.get("wrap_info") or {}
+        token = wrap.get("token")
+        if not token:
+            raise VaultError("Vault did not return a wrap token for secret_id")
+        return token
+
+    # ------------------------------------------------------------------
+    # Policy administration
+    # ------------------------------------------------------------------
+
+    def policy_put(self, name: str, hcl: str) -> None:
+        self.hvac.sys.create_or_update_policy(name=name, policy=hcl)
+
+    def policy_delete(self, name: str) -> None:
+        try:
+            self.hvac.sys.delete_policy(name=name)
+        except InvalidPath:
+            return
+
+    # ------------------------------------------------------------------
+    # PKI (internal mTLS)
+    # ------------------------------------------------------------------
+
+    def pki_ca_chain_pem(self) -> str:
+        """Return the internal CA chain PEM (root + intermediate)."""
+        resp = self.hvac.secrets.pki.read_ca_certificate_chain(
+            mount_point=settings.VAULT_PKI_MOUNT
+        )
+        # hvac returns the body as a string here.
+        if isinstance(resp, str):
+            return resp
+        return resp.get("data", {}).get("ca_chain", "") or ""
+
+    def pki_revoke_serial(self, serial: str) -> None:
+        try:
+            self.hvac.secrets.pki.revoke_certificate(
+                serial_number=serial, mount_point=settings.VAULT_PKI_MOUNT
+            )
+        except InvalidPath:
+            return
+
 
 # Module-level singleton. The application instantiates and connects
 # this once during startup; everything else imports ``vault`` and uses
