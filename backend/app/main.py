@@ -19,8 +19,6 @@ async def lifespan(app: FastAPI):
     # Validate required settings
     if not settings.SECRET_KEY:
         raise RuntimeError("SECRET_KEY is not set. Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(64))\"")
-    if not settings.CORS_ORIGINS:
-        raise RuntimeError("CORS_ORIGINS is not set. Set it to your frontend URL (e.g. https://certdax.example.com)")
     os.makedirs("data", exist_ok=True)
     # Vault is mandatory — refuse to start without it. There is no
     # local-crypto fallback; see RFC 0001.
@@ -47,13 +45,26 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.DEBUG else None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS.split(","),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS: if CORS_ORIGINS is set in the environment, restrict to that list.
+# Otherwise allow any origin. Auth uses bearer tokens (Authorization header),
+# not cookies, so allow_credentials=False is safe and lets us use "*".
+if settings.CORS_ORIGINS:
+    _cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 app.include_router(api_router, prefix="/api")
 
