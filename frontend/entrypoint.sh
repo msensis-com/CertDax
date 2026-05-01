@@ -16,6 +16,14 @@ RENEW_INTERVAL="${RENEW_INTERVAL:-86400}" # 24h
 CRED_DIR="${CRED_DIR:-/vault-bootstrap/frontend}"
 TLS_DIR="${TLS_DIR:-/etc/nginx/tls}"
 BOOTSTRAP_OVER_HTTP="${BOOTSTRAP_OVER_HTTP:-false}"
+# When set, the plain-HTTP listener serves the full dashboard (SPA +
+# /api/ + /openbao/) instead of redirecting to https://$host:8443. Use
+# this when a TLS-terminating reverse proxy (nginx, Apache, HAProxy)
+# is in front of CertDax with a public-CA cert (Let's Encrypt). Agent
+# / operator mTLS endpoints stay on the 8443 listener — they cannot
+# be terminated by a public-CA proxy because they require the internal
+# CertDax CA for client cert verification.
+BEHIND_REVERSE_PROXY="${BEHIND_REVERSE_PROXY:-false}"
 
 mkdir -p "$TLS_DIR"
 
@@ -60,6 +68,114 @@ EOF
         ;;
     *)
         : > "$HTTP_EXTRA"
+        ;;
+esac
+
+# Render the HTTP listener's main routing block. Two modes:
+#
+#   * default ("redirect"): every request that isn't the install
+#     bootstrap surface redirects to https://$host:8443. Used for
+#     dev / direct-host access where the only TLS endpoint is the
+#     frontend's own internal-CA cert on port 8443.
+#
+#   * "proxied" (BEHIND_REVERSE_PROXY=true): the listener serves the
+#     full dashboard. Use when an external reverse proxy (nginx,
+#     Apache, HAProxy, Traefik) terminates Let's Encrypt TLS and
+#     forwards plain HTTP to the container. The proxy MUST set
+#     X-Forwarded-Proto=https so the backend builds correct URLs.
+#     Agent / k8s-operator endpoints return 421 here — those paths
+#     require mTLS and are only available on the 8443 listener with
+#     the internal CertDax CA.
+HTTP_MODE=/etc/nginx/snippets/http-mode.conf
+case "$(echo "$BEHIND_REVERSE_PROXY" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on)
+        cat > "$HTTP_MODE" <<'EOF'
+# Reverse-proxy mode: serve dashboard SPA + dashboard API + /openbao/
+# over plain HTTP. The upstream proxy is responsible for TLS termination
+# and for setting X-Forwarded-Proto=https.
+include /etc/nginx/snippets/resolver.conf;
+
+set $real_scheme https;
+
+# Security headers
+add_header X-Content-Type-Options "nosniff" always;
+add_header X-Frame-Options "SAMEORIGIN" always;
+add_header X-XSS-Protection "1; mode=block" always;
+add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+gzip on;
+gzip_types text/plain text/css application/json application/javascript text/xml application/xml text/javascript image/svg+xml;
+gzip_min_length 256;
+
+root /usr/share/nginx/html;
+index index.html;
+
+# Agent / operator endpoints require mTLS and are only available on
+# the 8443 listener (internal CertDax CA). Tell well-behaved clients
+# to retry on the correct host:port.
+location /api/agent/ {
+    return 421;
+}
+location /api/k8s-operator/ {
+    return 421;
+}
+
+location /api/ {
+    proxy_pass $backend_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 300s;
+    client_max_body_size 10m;
+}
+
+location ~ ^/(health|version) {
+    proxy_pass $backend_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+}
+
+location /openbao/ {
+    rewrite ^/openbao/(.*)$ /$1 break;
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+
+location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+}
+
+location / {
+    try_files $uri $uri/ /index.html;
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    add_header Pragma "no-cache" always;
+    add_header Expires "0" always;
+}
+EOF
+        ;;
+    *)
+        cat > "$HTTP_MODE" <<'EOF'
+# Default: redirect everything to https://$host:8443. Locations more
+# specific than `/` (e.g. the install bootstrap surface in
+# http-extra.conf) take precedence and bypass this redirect.
+location / {
+    return 301 https://$host:8443$request_uri;
+}
+EOF
         ;;
 esac
 

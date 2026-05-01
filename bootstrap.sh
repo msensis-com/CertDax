@@ -61,6 +61,39 @@ SECRET_KEY=$(gen_token 64)
 DB_PASSWORD=$(gen_token 32)
 VAULT_DEV_ROOT_TOKEN=$(gen_token 32)
 
+# ── Reverse-proxy interview ─────────────────────────────────────────
+# Skip when stdin isn't a TTY (CI, piped install, --non-interactive).
+BEHIND_REVERSE_PROXY="false"
+FRONTEND_HOSTNAME="localhost"
+FRONTEND_ALT_NAMES="frontend,frontend.certdax.internal,localhost"
+AGENT_BACKEND_URL=""
+INSTALL_BOOTSTRAP_URL=""
+
+if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
+  echo
+  printf 'Will CertDax sit behind a reverse proxy with an ACME certificate? [y/N]: '
+  read -r reply
+  case "$reply" in
+    y|Y|yes|YES)
+      BEHIND_REVERSE_PROXY="true"
+      printf 'Public hostname (e.g. certdax.example.com): '
+      read -r FRONTEND_HOSTNAME
+      FRONTEND_HOSTNAME="${FRONTEND_HOSTNAME:-localhost}"
+      FRONTEND_ALT_NAMES="${FRONTEND_HOSTNAME},frontend,localhost"
+      AGENT_BACKEND_URL="https://${FRONTEND_HOSTNAME}:8443"
+      INSTALL_BOOTSTRAP_URL="https://${FRONTEND_HOSTNAME}"
+      echo
+      echo "Configured:"
+      echo "  Dashboard URL: https://${FRONTEND_HOSTNAME}/  (your reverse proxy → 127.0.0.1:8081)"
+      echo "  Agent mTLS:    https://${FRONTEND_HOSTNAME}:8443/  (open this port on your firewall)"
+      echo
+      ;;
+    *)
+      echo "Skipping reverse-proxy setup; using direct host access on :8081 / :8443."
+      ;;
+  esac
+fi
+
 if [ -f "$TARGET" ]; then
   cp "$TARGET" "${TARGET}.bak"
   echo "Existing $TARGET backed up to ${TARGET}.bak"
@@ -74,15 +107,30 @@ escape() { printf '%s' "$1" | sed -e 's/[\\&]/\\&/g'; }
 SECRET_KEY_ESC=$(escape "$SECRET_KEY")
 DB_PASSWORD_ESC=$(escape "$DB_PASSWORD")
 VAULT_DEV_ROOT_TOKEN_ESC=$(escape "$VAULT_DEV_ROOT_TOKEN")
+BEHIND_REVERSE_PROXY_ESC=$(escape "$BEHIND_REVERSE_PROXY")
+FRONTEND_HOSTNAME_ESC=$(escape "$FRONTEND_HOSTNAME")
+FRONTEND_ALT_NAMES_ESC=$(escape "$FRONTEND_ALT_NAMES")
+AGENT_BACKEND_URL_ESC=$(escape "$AGENT_BACKEND_URL")
+INSTALL_BOOTSTRAP_URL_ESC=$(escape "$INSTALL_BOOTSTRAP_URL")
 
 awk \
   -v sk="$SECRET_KEY_ESC" \
   -v dbp="$DB_PASSWORD_ESC" \
   -v vrt="$VAULT_DEV_ROOT_TOKEN_ESC" \
+  -v brp="$BEHIND_REVERSE_PROXY_ESC" \
+  -v fh="$FRONTEND_HOSTNAME_ESC" \
+  -v fan="$FRONTEND_ALT_NAMES_ESC" \
+  -v abu="$AGENT_BACKEND_URL_ESC" \
+  -v ibu="$INSTALL_BOOTSTRAP_URL_ESC" \
   '
   /^SECRET_KEY=/             { print "SECRET_KEY=" sk; next }
   /^DB_PASSWORD=/            { print "DB_PASSWORD=" dbp; next }
   /^VAULT_DEV_ROOT_TOKEN=/   { print "VAULT_DEV_ROOT_TOKEN=" vrt; next }
+  /^BEHIND_REVERSE_PROXY=/   { print "BEHIND_REVERSE_PROXY=" brp; next }
+  /^FRONTEND_HOSTNAME=/      { print "FRONTEND_HOSTNAME=" fh; next }
+  /^FRONTEND_ALT_NAMES=/     { print "FRONTEND_ALT_NAMES=" fan; next }
+  /^AGENT_BACKEND_URL=/      { print "AGENT_BACKEND_URL=" abu; next }
+  /^INSTALL_BOOTSTRAP_URL=/  { print "INSTALL_BOOTSTRAP_URL=" ibu; next }
   { print }
   ' "$EXAMPLE" > "$TARGET"
 
