@@ -72,6 +72,14 @@ services:
       VAULT_ADDR: http://openbao:8200
       VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN}
       BOOTSTRAP_OUTPUT_DIR: /vault-bootstrap
+      # Forwarded so the PKI "frontend" role's allowed_domains
+      # includes the operator's chosen hostname(s). Without these
+      # the frontend container's cert-issue request gets HTTP 400
+      # ("common name not allowed by this role") whenever
+      # FRONTEND_HOSTNAME is set to anything other than the built-in
+      # defaults (frontend / frontend.certdax.internal / localhost).
+      FRONTEND_HOSTNAME: ${FRONTEND_HOSTNAME:-localhost}
+      FRONTEND_ALT_NAMES: ${FRONTEND_ALT_NAMES:-frontend,frontend.certdax.internal,localhost}
     volumes:
       - vault-bootstrap:/vault-bootstrap
     depends_on:

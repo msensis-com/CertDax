@@ -302,12 +302,24 @@ def _setup_pki(client: hvac.Client) -> None:
     )
     # Frontend: server-only cert. Allow common local hostnames and IP
     # SANs so a single cert works for browsers hitting localhost,
-    # 127.0.0.1, the docker service name and a custom hostname set via
-    # FRONTEND_HOSTNAME.
+    # 127.0.0.1, the docker service name and any custom hostnames set
+    # via FRONTEND_HOSTNAME / FRONTEND_ALT_NAMES (the public FQDN of
+    # the dashboard, the WireGuard IP, etc — whatever the operator
+    # wants the issued server cert to cover).
+    allowed = {"frontend.certdax.internal", "localhost", "frontend"}
+    fe_hostname = os.environ.get("FRONTEND_HOSTNAME", "").strip()
+    if fe_hostname:
+        allowed.add(fe_hostname)
+    fe_alt = os.environ.get("FRONTEND_ALT_NAMES", "").strip()
+    if fe_alt:
+        for name in fe_alt.split(","):
+            name = name.strip()
+            if name:
+                allowed.add(name)
     client.secrets.pki.create_or_update_role(
         name="frontend",
         extra_params={
-            "allowed_domains": "frontend.certdax.internal,localhost,frontend",
+            "allowed_domains": ",".join(sorted(allowed)),
             "allow_subdomains": True,
             "allow_bare_domains": True,
             "allow_localhost": True,
