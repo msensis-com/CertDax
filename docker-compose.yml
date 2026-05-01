@@ -64,8 +64,9 @@ services:
       dockerfile: backend/Dockerfile
     restart: "no"
     # Run as root so the one-shot init can write to the named volume
-    # (Docker creates it root-owned). The backend mounts it :ro, so
-    # root-owned 0644 files are still readable by the appuser process.
+    # (Docker creates it root-owned). The bootstrap chmods the
+    # credential files 0o444 so the non-root backend can read them
+    # via its read-only mount.
     user: "0:0"
     command: ["python", "-m", "app.bootstrap.vault"]
     environment:
