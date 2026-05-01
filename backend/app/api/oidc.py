@@ -17,6 +17,7 @@ from app.database import get_db
 from app.models.group import Group
 from app.models.oidc_settings import OidcSettings
 from app.models.user import User
+from app.services import audit_service
 from app.utils.crypto import decrypt
 
 router = APIRouter()
@@ -128,6 +129,15 @@ def oidc_callback(
     """Handle the IdP callback: exchange code for tokens, create/update user, return JWT."""
     # Verify state (HMAC-signed, works across workers)
     if not _verify_state(state):
+        audit_service.log_action(
+            action="auth.login",
+            success=False,
+            request=request,
+            resource_type="auth_method",
+            resource_name="OIDC",
+            details={"method": "oidc", "reason": "invalid_state"},
+            db=db,
+        )
         raise HTTPException(status_code=400, detail="Invalid state parameter")
 
     cfg = _get_oidc(db)
@@ -153,6 +163,15 @@ def oidc_callback(
     )
     if token_resp.status_code != 200:
         logger.error(f"OIDC token exchange failed: {token_resp.status_code} {token_resp.text}")
+        audit_service.log_action(
+            action="auth.login",
+            success=False,
+            request=request,
+            resource_type="auth_method",
+            resource_name="OIDC",
+            details={"method": "oidc", "reason": "token_exchange_failed", "status": token_resp.status_code},
+            db=db,
+        )
         raise HTTPException(status_code=400, detail="OIDC token exchange failed")
 
     token_data = token_resp.json()
@@ -183,6 +202,15 @@ def oidc_callback(
 
     sub = claims.get("sub")
     if not sub:
+        audit_service.log_action(
+            action="auth.login",
+            success=False,
+            request=request,
+            resource_type="auth_method",
+            resource_name="OIDC",
+            details={"method": "oidc", "reason": "missing_sub"},
+            db=db,
+        )
         raise HTTPException(status_code=400, detail="No 'sub' claim in OIDC token")
 
     email = claims.get("email", "")
@@ -212,6 +240,16 @@ def oidc_callback(
     if not user:
         # Auto-create user
         if not cfg.auto_create_users:
+            audit_service.log_action(
+                action="auth.login",
+                username=email or preferred_username,
+                success=False,
+                request=request,
+                resource_type="auth_method",
+                resource_name="OIDC",
+                details={"method": "oidc", "reason": "auto_create_disabled", "sub": sub},
+                db=db,
+            )
             raise HTTPException(
                 status_code=403,
                 detail="Automatic user creation is disabled. Please contact an administrator.",
@@ -275,5 +313,15 @@ def oidc_callback(
 
     # Create our own JWT and redirect to frontend
     token = create_token(user.id)
+    audit_service.log_action(
+        action="auth.login",
+        user=user,
+        success=True,
+        request=request,
+        resource_type="auth_method",
+        resource_name="OIDC",
+        details={"method": "oidc"},
+        db=db,
+    )
     base_url = _get_base_url(request)
     return RedirectResponse(f"{base_url}/login?token={token}")

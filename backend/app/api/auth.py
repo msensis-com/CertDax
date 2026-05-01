@@ -118,6 +118,9 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
             username=req.username,
             success=False,
             request=request,
+            resource_type="auth_method",
+            resource_name="Local",
+            details={"method": "local"},
             db=db,
         )
         raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -127,6 +130,9 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
         user=user,
         success=True,
         request=request,
+        resource_type="auth_method",
+        resource_name="Local",
+        details={"method": "local"},
         db=db,
     )
     return _build_login_response(user, db)
