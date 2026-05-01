@@ -1,5 +1,36 @@
 # Changelog
 
+## v6.0.0 — Unreleased (feature/openbao)
+
+### 💥 Breaking
+- **OpenBao integration**: every long-lived secret (customer cert keys, app
+  secrets, agent enrolment, mTLS PKI, install-token signing) now lives in
+  OpenBao/Vault. Single-binary CertDax with Fernet-encrypted DB columns is
+  gone. New deployments require Vault to be reachable; the bundled Helm chart
+  ships an in-cluster OpenBao by default.
+- Agent identity is now mTLS only — the legacy `Authorization: Bearer …`
+  agent-token path has been removed. Old agents must be re-enrolled.
+- `deployment_targets.agent_token_hash` column dropped (auto-migrated).
+
+### ✨ Features
+- Phase 2: app secrets (OIDC, SMTP, providers, ACME, TOTP) moved to KV v2
+- Phase 3: customer cert private keys + EAB credentials wrapped via Transit
+- Phase 4a/4b: per-agent AppRole + wrapped secret_id enrolment
+- Phase 4c: Go agent rewrite — unwraps secret_id, AppRole login,
+  PKI-issued mTLS cert with 50%-lifetime renewLoop, hot-reloading TLS client
+- Phase 4d: nginx mTLS proxy contract (`X-SSL-Client-*`), header stripping
+- Phase 4e: install tokens are now Ed25519 JWTs signed by Vault Transit
+- Phase 5: Helm chart with bundled OpenBao StatefulSet, post-install init Job
+  (operator init + unseal loop, persists keys to a K8s Secret), Kubernetes
+  auth method, bootstrap Job runs `app.bootstrap.vault`
+- Phase 5c: Helm chart now supports `storage.type=raft` with multi-replica
+  HA — init Job bootstraps pod-0 as raft leader and joins followers
+  automatically
+- Schema: added `vault_role_name` + `cert_serial` to `deployment_targets`
+
+---
+
+
 ## v5.1.15 — 2026-04-25
 
 ### ✨ Features

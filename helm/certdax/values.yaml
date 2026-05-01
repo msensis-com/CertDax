@@ -108,8 +108,11 @@ certdax:
 # point at an external instance you already operate.
 #
 # Production sizing tip: for HA, set replicaCount=3 and switch
-# storage.type to "raft" — see helm/certdax/README.md for the
-# full Raft layout (this default chart ships single-node).
+# storage.type to "raft". The init Job will bootstrap pod-0 as
+# the leader and join the remaining pods to the raft cluster
+# automatically. All replicas share one set of unseal keys
+# (Shamir); for cloud-KMS auto-unseal, configure the seal
+# stanza in openbao-configmap.yaml.
 openbao:
   enabled: true
   image:
@@ -121,8 +124,8 @@ openbao:
     type: ClusterIP
     port: 8200
   storage:
-    # "file" (single node, PVC) or "raft" (HA — chart support coming
-    # in a follow-up release; for now use replicaCount: 1 + file).
+    # "file" (single node, PVC) or "raft" (multi-replica HA, requires
+    # replicaCount >= 3 for quorum).
     type: file
     size: 4Gi
     storageClass: ""

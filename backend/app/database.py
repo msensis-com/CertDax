@@ -112,6 +112,9 @@ def _migrate_db():
             ("protected", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("pending_uninstall", "BOOLEAN NOT NULL DEFAULT FALSE"),
             ("pending_uninstall_delete_files", "BOOLEAN NOT NULL DEFAULT FALSE"),
+            # OpenBao migration: per-agent Vault AppRole + last-issued PKI cert serial.
+            ("vault_role_name", "VARCHAR(100)"),
+            ("cert_serial", "VARCHAR(80)"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:
@@ -119,6 +122,17 @@ def _migrate_db():
                     conn.execute(
                         text(f"ALTER TABLE deployment_targets ADD COLUMN {col_name} {col_type}")
                     )
+            # OpenBao migration: legacy bearer token column is no longer used.
+            # SQLite supports DROP COLUMN since 3.35; Postgres has had it forever.
+            if "agent_token_hash" in existing_cols:
+                try:
+                    conn.execute(
+                        text("ALTER TABLE deployment_targets DROP COLUMN agent_token_hash")
+                    )
+                except Exception:
+                    # Older SQLite (<3.35) cannot drop columns; leave the
+                    # orphan column in place — the ORM no longer maps it.
+                    pass
 
     if "certificates" in existing_tables:
         existing_cols = {c["name"] for c in inspector.get_columns("certificates")}

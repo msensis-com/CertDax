@@ -48,6 +48,14 @@ spec:
               value: {{ .Values.openbao.init.keyShares | quote }}
             - name: KEY_THRESHOLD
               value: {{ .Values.openbao.init.keyThreshold | quote }}
+            - name: STORAGE_TYPE
+              value: {{ .Values.openbao.storage.type | quote }}
+            - name: REPLICAS
+              value: {{ .Values.openbao.replicaCount | quote }}
+            - name: HEADLESS_SVC
+              value: {{ printf "%s-internal" (include "certdax.openbaoFullname" .) | quote }}
+            - name: STS_NAME
+              value: {{ include "certdax.openbaoFullname" . | quote }}
           command:
             - /bin/sh
             - -c
@@ -75,12 +83,38 @@ spec:
                 sleep 2
               done
 
+              # Per-pod address helper. In raft mode we must talk
+              # directly to the StatefulSet pod (via the headless
+              # service) for init / unseal / raft-join — the regular
+              # Service round-robins, which makes those calls
+              # non-deterministic.
+              pod_addr() {
+                # $1 = ordinal (0-based)
+                echo "http://${STS_NAME}-${1}.${HEADLESS_SVC}.${NAMESPACE}.svc:8200"
+              }
+
+              # Where do we send the cluster-init call? Pod-0 in raft
+              # mode (it becomes the bootstrap leader); the regular
+              # Service in file-storage mode.
+              if [ "${STORAGE_TYPE}" = "raft" ]; then
+                LEADER_ADDR=$(pod_addr 0)
+                # Wait for pod-0 specifically.
+                for i in $(seq 1 60); do
+                  if curl -fsS -o /dev/null -w '%{http_code}' "${LEADER_ADDR}/v1/sys/health" | grep -qE '^(200|429|472|473|501|503)$'; then
+                    break
+                  fi
+                  sleep 2
+                done
+              else
+                LEADER_ADDR="${BAO_ADDR}"
+              fi
+
               # 1. Initialise the cluster if necessary.
-              status=$(curl -sS "${BAO_ADDR}/v1/sys/init")
+              status=$(curl -sS "${LEADER_ADDR}/v1/sys/init")
               initialised=$(echo "${status}" | jq -r '.initialized // false')
               if [ "${initialised}" != "true" ]; then
                 echo "[init] initialising cluster (shares=${KEY_SHARES} threshold=${KEY_THRESHOLD})"
-                init_resp=$(curl -fsS -X POST -d "{\"secret_shares\":${KEY_SHARES},\"secret_threshold\":${KEY_THRESHOLD}}" "${BAO_ADDR}/v1/sys/init")
+                init_resp=$(curl -fsS -X POST -d "{\"secret_shares\":${KEY_SHARES},\"secret_threshold\":${KEY_THRESHOLD}}" "${LEADER_ADDR}/v1/sys/init")
                 # Persist into a Kubernetes Secret. ``--save-config`` is
                 # avoided so we don't leak the keys into an annotation.
                 root_token=$(echo "${init_resp}" | jq -r '.root_token')
@@ -101,28 +135,79 @@ spec:
                 echo "[init] cluster already initialised"
               fi
 
-              # 2. Unseal every replica until Vault reports unsealed.
-              # We may have started with sealed pods after a node
-              # restart; replay the keys until the active node is
-              # ready.
-              for i in $(seq 1 60); do
-                sealed=$(curl -sS "${BAO_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
-                if [ "${sealed}" = "false" ]; then
-                  echo "[init] cluster is unsealed"
-                  break
-                fi
-                echo "[init] unsealing..."
-                idx=0
+              # Helper: replay all unseal keys from the Secret against $1.
+              unseal_one() {
+                addr="$1"
+                jdx=0
                 while true; do
-                  key=$(kubectl get secret "${KEYS_SECRET}" -n "${NAMESPACE}" -o jsonpath="{.data.unseal-key-${idx}}" 2>/dev/null | base64 -d || true)
-                  if [ -z "${key}" ]; then
+                  k=$(kubectl get secret "${KEYS_SECRET}" -n "${NAMESPACE}" -o jsonpath="{.data.unseal-key-${jdx}}" 2>/dev/null | base64 -d || true)
+                  if [ -z "${k}" ]; then
                     break
                   fi
-                  curl -fsS -X POST -d "{\"key\":\"${key}\"}" "${BAO_ADDR}/v1/sys/unseal" >/dev/null || true
-                  idx=$((idx + 1))
+                  curl -fsS -X POST -d "{\"key\":\"${k}\"}" "${addr}/v1/sys/unseal" >/dev/null || true
+                  jdx=$((jdx + 1))
                 done
-                sleep 2
-              done
+              }
+
+              if [ "${STORAGE_TYPE}" = "raft" ]; then
+                # 2a. Unseal pod-0 (the raft bootstrap leader) first.
+                for i in $(seq 1 60); do
+                  sealed=$(curl -sS "${LEADER_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
+                  if [ "${sealed}" = "false" ]; then
+                    echo "[init] leader (pod-0) is unsealed"
+                    break
+                  fi
+                  echo "[init] unsealing leader..."
+                  unseal_one "${LEADER_ADDR}"
+                  sleep 2
+                done
+
+                # 2b. Each follower joins the raft cluster, then is
+                # unsealed with the same keys (shamir keys are shared
+                # across all peers in a non-auto-unseal raft setup).
+                ord=1
+                while [ "${ord}" -lt "${REPLICAS}" ]; do
+                  follower_addr=$(pod_addr "${ord}")
+                  # Wait for the follower's listener.
+                  for i in $(seq 1 60); do
+                    if curl -fsS -o /dev/null -w '%{http_code}' "${follower_addr}/v1/sys/health" | grep -qE '^(200|429|472|473|501|503)$'; then
+                      break
+                    fi
+                    sleep 2
+                  done
+                  # Skip if already part of the raft cluster.
+                  fstatus=$(curl -sS "${follower_addr}/v1/sys/init" | jq -r '.initialized // false')
+                  if [ "${fstatus}" != "true" ]; then
+                    echo "[init] joining ${STS_NAME}-${ord} to raft via ${LEADER_ADDR}"
+                    curl -fsS -X POST \
+                      -d "{\"leader_api_addr\":\"${LEADER_ADDR}\"}" \
+                      "${follower_addr}/v1/sys/storage/raft/join" >/dev/null || true
+                  fi
+                  for i in $(seq 1 60); do
+                    sealed=$(curl -sS "${follower_addr}/v1/sys/seal-status" | jq -r '.sealed')
+                    if [ "${sealed}" = "false" ]; then
+                      echo "[init] ${STS_NAME}-${ord} is unsealed"
+                      break
+                    fi
+                    unseal_one "${follower_addr}"
+                    sleep 2
+                  done
+                  ord=$((ord + 1))
+                done
+              else
+                # 2. (file storage) Unseal until the cluster Service
+                # reports unsealed. Single replica → single seal state.
+                for i in $(seq 1 60); do
+                  sealed=$(curl -sS "${BAO_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
+                  if [ "${sealed}" = "false" ]; then
+                    echo "[init] cluster is unsealed"
+                    break
+                  fi
+                  echo "[init] unsealing..."
+                  unseal_one "${BAO_ADDR}"
+                  sleep 2
+                done
+              fi
 
               # 3. Final readiness check — fail the Job if still sealed
               # so the bootstrap Job won't even start.
