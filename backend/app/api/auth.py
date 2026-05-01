@@ -166,8 +166,10 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
     user.password_reset_token = reset_token
     db.commit()
 
-    # Derive frontend URL from the browser's Origin/Referer, fall back to config
-    frontend_url = settings.FRONTEND_URL
+    # Derive frontend URL: browser Origin/Referer first, then the public URL
+    # configured in the Setup Wizard (app_settings.api_base_url), finally
+    # the FRONTEND_URL env var as a last resort.
+    frontend_url = ""
     origin = request.headers.get("origin")
     referer = request.headers.get("referer")
     if origin:
@@ -176,6 +178,13 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
         from urllib.parse import urlparse
         parsed = urlparse(referer)
         frontend_url = f"{parsed.scheme}://{parsed.netloc}"
+    if not frontend_url:
+        from app.models.app_settings import AppSettings
+        app_cfg = db.query(AppSettings).first()
+        if app_cfg and app_cfg.api_base_url:
+            frontend_url = app_cfg.api_base_url.rstrip("/")
+    if not frontend_url:
+        frontend_url = settings.FRONTEND_URL
 
     reset_url = f"{frontend_url}/reset-password?token={reset_token}"
 

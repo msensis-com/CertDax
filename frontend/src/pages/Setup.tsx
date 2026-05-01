@@ -3,13 +3,19 @@ import { useNavigate } from 'react-router-dom';
 import { Lock, User, Mail, ChevronRight, ChevronLeft, Check, Rocket, Globe } from 'lucide-react';
 import api from '../services/api';
 
-type Step = 'welcome' | 'admin' | 'smtp' | 'complete';
+type Step = 'welcome' | 'domain' | 'admin' | 'smtp' | 'complete';
 
 export default function Setup() {
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>('welcome');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  // Public URL (Step 1) — used for agent install scripts and password
+  // reset emails. Defaults to the URL the wizard itself was loaded from.
+  const [publicUrl, setPublicUrl] = useState(() => {
+    try { return window.location.origin; } catch { return ''; }
+  });
 
   // Admin fields
   const [username, setUsername] = useState('');
@@ -35,7 +41,6 @@ export default function Setup() {
   const [timezone, setTimezone] = useState('UTC');
   const [timezones, setTimezones] = useState<string[]>([]);
   const [tzFilter, setTzFilter] = useState('');
-  const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [apiBaseUrlFromEnv, setApiBaseUrlFromEnv] = useState(false);
 
   useEffect(() => {
@@ -50,7 +55,7 @@ export default function Setup() {
     } catch {}
   }, []);
 
-  const steps: Step[] = ['welcome', 'admin', 'smtp', 'complete'];
+  const steps: Step[] = ['welcome', 'domain', 'admin', 'smtp', 'complete'];
   const stepIndex = steps.indexOf(step);
 
   const handleComplete = async () => {
@@ -77,7 +82,7 @@ export default function Setup() {
       body.default_cas_enabled = defaultCas;
       if (acmeEmail) body.acme_contact_email = acmeEmail;
       body.timezone = timezone;
-      if (!apiBaseUrlFromEnv && apiBaseUrl) body.api_base_url = apiBaseUrl;
+      if (!apiBaseUrlFromEnv && publicUrl) body.api_base_url = publicUrl;
 
       const { data } = await api.post('/setup/complete', body);
       localStorage.setItem('token', data.access_token);
@@ -94,6 +99,7 @@ export default function Setup() {
     }
   };
 
+  const canProceedDomain = apiBaseUrlFromEnv || /^https?:\/\/.+/i.test(publicUrl.trim());
   const canProceedAdmin = username.length >= 3 && email.includes('@') && password.length >= 6 && password === passwordConfirm;
   const canProceedSmtp = !configureSmtp || (smtpHost !== '' && smtpFromEmail !== '');
 
@@ -112,7 +118,7 @@ export default function Setup() {
         {/* Progress bar */}
         {step !== 'complete' && (
           <div className="flex items-center justify-center gap-2 mb-8">
-            {['Welcome', 'Account', 'Settings', 'Done'].map((label, i) => (
+            {['Welcome', 'Domain', 'Account', 'Settings', 'Done'].map((label, i) => (
               <div key={label} className="flex items-center gap-2">
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
                   i < stepIndex ? 'bg-emerald-500 text-white' :
@@ -124,7 +130,7 @@ export default function Setup() {
                 <span className={`text-xs hidden sm:block ${i <= stepIndex ? 'text-emerald-400' : 'text-slate-500'}`}>
                   {label}
                 </span>
-                {i < 3 && <div className={`w-8 h-0.5 ${i < stepIndex ? 'bg-emerald-500' : 'bg-slate-700'}`} />}
+                {i < 4 && <div className={`w-8 h-0.5 ${i < stepIndex ? 'bg-emerald-500' : 'bg-slate-700'}`} />}
               </div>
             ))}
           </div>
@@ -153,12 +159,12 @@ export default function Setup() {
               </p>
               <div className="bg-slate-50 rounded-lg p-4 text-left text-sm text-slate-600 space-y-2">
                 <div className="flex items-center gap-3">
-                  <User className="w-5 h-5 text-emerald-500 shrink-0" />
-                  <span>Create an administrator account</span>
+                  <Globe className="w-5 h-5 text-emerald-500 shrink-0" />
+                  <span>Confirm your public URL</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <Globe className="w-5 h-5 text-emerald-500 shrink-0" />
-                  <span>Configure timezone and general settings</span>
+                  <User className="w-5 h-5 text-emerald-500 shrink-0" />
+                  <span>Create an administrator account</span>
                 </div>
                 <div className="flex items-center gap-3">
                   <Mail className="w-5 h-5 text-emerald-500 shrink-0" />
@@ -166,13 +172,67 @@ export default function Setup() {
                 </div>
               </div>
               <button
-                onClick={() => setStep('admin')}
+                onClick={() => setStep('domain')}
                 className="mt-8 w-full flex items-center justify-center gap-2 bg-emerald-500 text-white py-3 rounded-lg hover:bg-emerald-600 transition-colors font-medium"
               >
                 Get started
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
+          )}
+
+          {/* Step: Public URL */}
+          {step === 'domain' && (
+            <>
+              <h2 className="text-xl font-semibold text-slate-900 mb-1">
+                Public URL
+              </h2>
+              <p className="text-sm text-slate-500 mb-6">
+                The public URL where users and agents will reach this CertDax
+                instance. Used in agent install scripts and password reset emails.
+              </p>
+
+              {apiBaseUrlFromEnv ? (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-sm text-slate-600">
+                  The public URL is already configured via the <code className="font-mono text-xs">API_BASE_URL</code> environment variable.
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">
+                    <Globe className="w-4 h-4 inline mr-1 -mt-0.5" />
+                    Public URL
+                  </label>
+                  <input
+                    type="url"
+                    value={publicUrl}
+                    onChange={(e) => setPublicUrl(e.target.value)}
+                    placeholder="https://certdax.example.com"
+                    className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                  />
+                  <p className="text-xs text-slate-400 mt-1">
+                    Pre-filled from your browser. Change it if CertDax is behind a different public hostname.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex gap-3 mt-8">
+                <button
+                  onClick={() => setStep('welcome')}
+                  className="flex items-center justify-center gap-1 px-4 py-2.5 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors font-medium"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Back
+                </button>
+                <button
+                  onClick={() => { setError(''); setStep('admin'); }}
+                  disabled={!canProceedDomain}
+                  className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 text-white py-2.5 rounded-lg hover:bg-emerald-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Next
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </>
           )}
 
           {/* Step: Admin Account */}
@@ -246,7 +306,7 @@ export default function Setup() {
 
               <div className="flex gap-3 mt-8">
                 <button
-                  onClick={() => setStep('welcome')}
+                  onClick={() => setStep('domain')}
                   className="flex items-center justify-center gap-1 px-4 py-2.5 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors font-medium"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -302,22 +362,6 @@ export default function Setup() {
                   </select>
                   <p className="text-xs text-slate-400 mt-1">Used for timestamps in notifications. Current: <strong>{timezone}</strong></p>
                 </div>
-
-                {!apiBaseUrlFromEnv && (
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">
-                      API Hostname
-                    </label>
-                    <input
-                      type="url"
-                      value={apiBaseUrl}
-                      onChange={(e) => setApiBaseUrl(e.target.value)}
-                      placeholder="https://certdax.example.com"
-                      className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
-                    />
-                    <p className="text-xs text-slate-400 mt-1">Public URL agents use to reach CertDax. Leave empty to auto-detect.</p>
-                  </div>
-                )}
               </div>
 
               {/* Email Server */}
