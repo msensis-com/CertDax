@@ -216,12 +216,22 @@ def _enable_audit(client: hvac.Client) -> None:
 
 
 def _setup_pki(client: hvac.Client) -> None:
-    # Root: self-signed.
+    # Root: self-signed. OpenBao returns 200 with an empty body on a
+    # freshly mounted PKI engine, so probe via list_issuers (which is
+    # explicit about whether any issuer exists) and fall back to the
+    # legacy CA read for older deployments.
+    has_ca = False
     try:
-        client.secrets.pki.read_ca_certificate(mount_point=PKI_MOUNT)
-        has_ca = True
+        resp = client.list(f"{PKI_MOUNT}/issuers")
+        if resp and resp.get("data", {}).get("keys"):
+            has_ca = True
     except Exception:
-        has_ca = False
+        # Older mounts without the issuers endpoint
+        try:
+            ca = client.secrets.pki.read_ca_certificate(mount_point=PKI_MOUNT)
+            has_ca = bool(ca)
+        except Exception:
+            has_ca = False
 
     if not has_ca:
         logger.info("Generating internal root CA")
