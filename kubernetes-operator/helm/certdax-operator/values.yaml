@@ -28,6 +28,38 @@ certdax:
   # Use an existing secret for operator token
   # The secret must contain a key named "operator-token"
   existingOperatorTokenSecret: ""
+  # PEM-encoded CA bundle that signed the CertDax frontend's TLS cert
+  # AND the operator's own Vault-issued client cert (RFC 0001 §6.3,
+  # ``pki_internal``). Required when ``vault.enabled=true`` because the
+  # operator opens an mTLS connection to the backend.
+  caBundle: ""
+  # Reference an existing secret with key "ca-bundle" instead of inlining.
+  existingCABundleSecret: ""
+
+# ============================================================
+# Vault enrolment (RFC 0001 §6.3)
+# ============================================================
+# Enable to authenticate the operator via a Vault-issued mTLS client
+# cert instead of the legacy bearer ``operatorToken``. The wrap_token
+# is single-use and short-lived; obtain it from the CertDax UI when
+# you (re-)register this operator.
+vault:
+  enabled: false
+  # Address of the OpenBao / Vault instance, reachable from the
+  # operator pod. For a remote/edge cluster this is typically a
+  # public HTTPS endpoint published next to the CertDax backend.
+  addr: ""
+  roleId: ""
+  wrapToken: ""
+  # PKI parameters. Defaults match the bootstrap shipped by CertDax.
+  pkiMount: "pki_internal"
+  pkiRole: "operator"
+  # CN to request from the PKI role. The CertDax backend includes
+  # this in the enrolment bundle as ``common_name``; copy it verbatim.
+  commonName: ""
+  certTTL: "24h"
+  # Use an existing secret with keys: role-id, wrap-token (both single-use).
+  existingSecret: ""
 
 # Cluster name for identification in CertDax dashboard
 clusterName: ""
@@ -52,6 +84,17 @@ resources:
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# Extra /etc/hosts entries injected into the operator pod. Useful in
+# air-gapped or local-test setups where the CertDax frontend (and
+# Vault) hostname does not resolve via DNS but you still want the
+# server cert SAN check to succeed.
+# Example:
+#   hostAliases:
+#     - ip: 169.254.1.2
+#       hostnames:
+#         - frontend.certdax.internal
+hostAliases: []
 
 # Pod security context
 podSecurityContext:

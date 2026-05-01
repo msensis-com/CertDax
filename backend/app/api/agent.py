@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -515,31 +515,55 @@ def _parse_version(v: str) -> tuple:
         return (0, 0, 0)
 
 
+def _bundled_agent_version() -> str:
+    """Return the version of the agent binaries bundled with this backend.
+
+    Reads agent-dist/VERSION if present (written at build time), otherwise
+    falls back to the value of the AGENT_LATEST_VERSION env var, otherwise
+    "0.0.0" (which disables updates).
+    """
+    try:
+        version_file = os.path.join(settings.AGENT_BINARIES_DIR, "VERSION")
+        if os.path.isfile(version_file):
+            with open(version_file, "r", encoding="utf-8") as f:
+                v = f.read().strip()
+                if v:
+                    return v
+    except Exception:
+        pass
+    return os.environ.get("AGENT_LATEST_VERSION", "0.0.0")
+
+
 @router.get("/update/check")
 def agent_update_check(
     request: Request,
     target: DeploymentTarget = Depends(get_agent_target),
     version: str = None,
 ):
-    server_version = request.app.version
-    # Prefer the version reported in the query param (always reflects the
-    # currently running binary) over the DB-cached value which may lag behind
-    # a just-completed self-update.
+    # Agent self-update compares the running agent binary's version against
+    # the version of the agent binaries bundled with the backend — NOT against
+    # the backend product version (request.app.version), which uses an
+    # independent SemVer scheme.
+    bundled_version = _bundled_agent_version()
     agent_version = version or target.agent_version or "0.0.0"
-    update_available = _parse_version(server_version) > _parse_version(agent_version)
+    update_available = _parse_version(bundled_version) > _parse_version(agent_version)
     return {
         "update_available": update_available,
         "current_version": agent_version,
-        "latest_version": server_version,
+        "latest_version": bundled_version,
     }
 
 
 @router.get("/update/download")
 def agent_update_download(
     target: DeploymentTarget = Depends(get_agent_target),
+    os_param: str = Query(default="", alias="os"),
+    arch: str = Query(default=""),
 ):
-    agent_os = (target.agent_os or "").lower()
-    agent_arch = target.agent_arch or "amd64"
+    # Prefer query params (always reflect the running binary's OS/arch),
+    # fall back to DB-cached values from a previous heartbeat.
+    agent_os = (os_param or target.agent_os or "").lower()
+    agent_arch = arch or target.agent_arch or "amd64"
 
     goos = "windows" if "windows" in agent_os else "linux"
     ext = ".exe" if goos == "windows" else ""

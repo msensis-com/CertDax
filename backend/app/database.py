@@ -344,6 +344,14 @@ def _migrate_db():
         if "pending_uninstall" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN pending_uninstall BOOLEAN NOT NULL DEFAULT FALSE"))
+        # OpenBao migration (RFC 0001 §6.3): per-operator Vault AppRole
+        # + last-issued PKI cert serial.
+        if "vault_role_name" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN vault_role_name VARCHAR(100)"))
+        if "cert_serial" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE k8s_operators ADD COLUMN cert_serial VARCHAR(80)"))
 
     # --- K8s deployments table ---
     if "k8s_deployments" not in existing_tables:

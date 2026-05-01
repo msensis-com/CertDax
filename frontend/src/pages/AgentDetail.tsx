@@ -56,6 +56,17 @@ export default function AgentDetailPage() {
   const [downloadingInstaller, setDownloadingInstaller] = useState(false);
   const [downloadingScript, setDownloadingScript] = useState(false);
 
+  // Origin to use in the install one-liner. See Agents.tsx for context.
+  const [installOrigin, setInstallOrigin] = useState<string>(window.location.origin);
+  useEffect(() => {
+    api.get('/agents/install-bootstrap-url')
+      .then(r => {
+        const url = (r.data?.bootstrap_url || '').trim();
+        if (url) setInstallOrigin(url.replace(/\/$/, ''));
+      })
+      .catch(() => { /* fall back to window.location.origin */ });
+  }, []);
+
   // Edit settings
   const [editingSettings, setEditingSettings] = useState(false);
   const [editDeployPath, setEditDeployPath] = useState('');
@@ -1296,9 +1307,9 @@ export default function AgentDetailPage() {
                       </div>
                       {modalCaId ? (
                         <div className="bg-slate-900 rounded-lg p-3 relative">
-                          <pre className="text-xs text-emerald-400 font-mono whitespace-pre-wrap break-all pr-8">{`iwr -useb "${window.location.origin}/api/agents/${id}/install/windows-script?ca_id=${modalCaId}&token=${localStorage.getItem('token') ?? ''}" | iex`}</pre>
+                          <pre className="text-xs text-emerald-400 font-mono whitespace-pre-wrap break-all pr-8">{`iwr -useb "${installOrigin}/api/agents/${id}/install/windows-script?ca_id=${modalCaId}&token=${localStorage.getItem('token') ?? ''}" | iex`}</pre>
                           <button
-                            onClick={() => copyToClipboard(`iwr -useb "${window.location.origin}/api/agents/${id}/install/windows-script?ca_id=${modalCaId}&token=${localStorage.getItem('token') ?? ''}" | iex`, 'pscmd')}
+                            onClick={() => copyToClipboard(`iwr -useb "${installOrigin}/api/agents/${id}/install/windows-script?ca_id=${modalCaId}&token=${localStorage.getItem('token') ?? ''}" | iex`, 'pscmd')}
                             className="absolute top-2 right-2 p-1.5 bg-slate-800 text-slate-300 rounded hover:bg-slate-700"
                           >
                             {copied === 'pscmd' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}

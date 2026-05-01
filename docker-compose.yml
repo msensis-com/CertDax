@@ -33,6 +33,14 @@ services:
       BAO_ADDR: http://0.0.0.0:8200
     cap_add:
       - IPC_LOCK
+    ports:
+      - "127.0.0.1:8200:8200"
+      # Extra binding so non-loopback callers (e.g. pods in a local
+      # kind cluster reaching the host via 169.254.1.2) can talk to
+      # Vault during dev/smoke tests. Production deploys put Vault
+      # behind the same TLS terminator as the rest of the stack —
+      # see docs/rfcs/0001-openbao-integration.md.
+      - "8201:8200"
     expose:
       - "8200"
     healthcheck:
@@ -89,8 +97,17 @@ services:
     environment:
       DATABASE_URL: postgresql://certdax:${DB_PASSWORD}@db:5432/certdax
       VAULT_ADDR: http://openbao:8200
+      # Externally-reachable Vault URL for agents and K8s operators.
+      # Leave empty in dev: the backend then derives it as
+      # `${backend_url}/openbao` (i.e. the same FQDN the caller used
+      # to hit /api), so there is exactly one inbound endpoint to
+      # whitelist and no hard-coded localhost. Set explicitly only
+      # when Vault lives on a different domain.
+      VAULT_AGENT_ADDR: ${VAULT_AGENT_ADDR:-}
       VAULT_AUTH_METHOD: approle
       VAULT_BOOTSTRAP_DIR: /vault-bootstrap
+      AGENT_BACKEND_URL: ${AGENT_BACKEND_URL:-https://localhost:8443}
+      INSTALL_BOOTSTRAP_URL: ${INSTALL_BOOTSTRAP_URL:-http://localhost:8080}
     depends_on:
       db:
         condition: service_healthy
@@ -116,9 +133,26 @@ services:
     build: ./frontend
     restart: unless-stopped
     ports:
-      - "8081:80"
+      - "8080:80"
+      - "8443:8443"
+    environment:
+      VAULT_ADDR: http://openbao:8200
+      FRONTEND_HOSTNAME: ${FRONTEND_HOSTNAME:-localhost}
+      FRONTEND_ALT_NAMES: ${FRONTEND_ALT_NAMES:-frontend,frontend.certdax.internal,localhost}
+      FRONTEND_IP_SANS: ${FRONTEND_IP_SANS:-127.0.0.1}
+      # Expose the install bootstrap surface (CA cert + script +
+      # signed binary) over plain HTTP. Required for the docker-compose
+      # shape because the frontend serves a self-signed cert that the
+      # agent host doesn't yet trust. Production deployments using a
+      # public CA cert should leave this off.
+      BOOTSTRAP_OVER_HTTP: ${BOOTSTRAP_OVER_HTTP:-true}
+    volumes:
+      - vault-bootstrap:/vault-bootstrap:ro
     depends_on:
-      - backend
+      backend:
+        condition: service_started
+      openbao-bootstrap:
+        condition: service_completed_successfully
     logging:
       driver: json-file
       options:

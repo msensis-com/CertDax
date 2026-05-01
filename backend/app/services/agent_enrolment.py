@@ -44,6 +44,20 @@ TOKEN_MAX_TTL = "24h"
 INTERNAL_DOMAIN = "agents.certdax.internal"
 
 
+def _resolve_vault_addr(backend_url: str) -> str:
+    """Pick the Vault URL we ship to remote agents.
+
+    See ``app.services.operator_enrolment._resolve_vault_addr`` for
+    the rationale — same precedence rules.
+    """
+    explicit = settings.VAULT_AGENT_ADDR.strip()
+    if explicit:
+        return explicit
+    if backend_url:
+        return backend_url.rstrip("/") + "/openbao"
+    return settings.VAULT_ADDR
+
+
 def common_name_for(agent_id: int) -> str:
     """Stable mTLS common name for a given agent id.
 
@@ -92,12 +106,27 @@ path "auth/token/lookup-self" {{ capabilities = ["read"] }}
 
 
 def _ensure_backend_url() -> str:
-    url = settings.AGENT_BACKEND_URL.strip()
+    # Resolution order:
+    #   1) AGENT_BACKEND_URL env var (legacy / explicit override)
+    #   2) API_BASE_URL env var (used by agent install scripts)
+    #   3) app_settings.api_base_url (set by the Setup Wizard)
+    url = (settings.AGENT_BACKEND_URL or "").strip()
+    if not url:
+        url = (settings.API_BASE_URL or "").strip()
+    if not url:
+        try:
+            from app.database import SessionLocal
+            from app.models.app_settings import AppSettings
+            with SessionLocal() as db:
+                row = db.query(AppSettings).first()
+                if row and row.api_base_url:
+                    url = row.api_base_url.strip()
+        except Exception:
+            pass
     if not url:
         raise RuntimeError(
-            "AGENT_BACKEND_URL is not configured. Set it to the URL "
-            "agents should use to reach the backend (e.g. "
-            "https://certdax.example.com)."
+            "Public URL is not configured. Set it via the Setup Wizard "
+            "or the AGENT_BACKEND_URL / API_BASE_URL environment variable."
         )
     return url.rstrip("/")
 
@@ -143,7 +172,7 @@ def enrol_agent(target: DeploymentTarget) -> AgentEnrolmentBundle:
     target.vault_role_name = role_name
 
     return AgentEnrolmentBundle(
-        vault_addr=settings.VAULT_ADDR,
+        vault_addr=_resolve_vault_addr(backend_url),
         role_id=role_id,
         wrap_token=wrap_token,
         wrap_ttl_seconds=WRAP_TTL_SECONDS,

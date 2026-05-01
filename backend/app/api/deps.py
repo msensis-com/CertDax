@@ -184,6 +184,29 @@ def get_agent_target(
     return target
 
 
+# ---------------------------------------------------------------------------
+# K8s operator authentication.
+# CN format: ``<operator_id>.operators.certdax.internal``.
+# ---------------------------------------------------------------------------
+
+_INTERNAL_OPERATOR_DOMAIN = ".operators.certdax.internal"
+
+
+def _parse_operator_id_from_cn(cn: str) -> int | None:
+    if not cn or not cn.endswith(_INTERNAL_OPERATOR_DOMAIN):
+        return None
+    prefix = cn[: -len(_INTERNAL_OPERATOR_DOMAIN)]
+    return int(prefix) if prefix.isdigit() else None
+
+
+def operator_id_from_mtls(request: Request) -> int | None:
+    """Return the operator id from a verified mTLS client cert, or None."""
+    cn = _agent_cn_from_request(request)  # parser is identical
+    if not cn:
+        return None
+    return _parse_operator_id_from_cn(cn)
+
+
 def visible_group_ids(db: Session, user: User, resource_type: str) -> list[int]:
     """Return group IDs the user can see for a given resource type.
 

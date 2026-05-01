@@ -20,6 +20,7 @@ from app.models.k8s_deployment import K8sDeployment
 from app.models.selfsigned import SelfSignedCertificate
 from app.models.certificate import Certificate
 from app.models.user import User
+from app.services.operator_enrolment import enrol_operator, revoke_operator
 from app.utils.crypto import hash_token
 
 router = APIRouter()
@@ -183,13 +184,56 @@ def create_operator(
         created_at=datetime.now(timezone.utc),
     )
     db.add(op)
+    db.flush()  # Need op.id before Vault enrolment.
+
+    # Provision a Vault AppRole + per-operator policy and capture the
+    # one-shot wrap_token so the cluster operator can plug it into the
+    # helm values. The legacy bearer ``operator_token`` is still
+    # returned for the transition period: clusters that haven't been
+    # re-deployed yet keep working until they roll over.
+    enrolment = None
+    try:
+        bundle = enrol_operator(op)
+        enrolment = bundle.model_dump()
+    except Exception as exc:  # pragma: no cover — Vault outage path
+        # Don't block operator creation if Vault is briefly unavailable;
+        # the dashboard exposes a re-enrol action.
+        enrolment = {"error": f"Vault enrolment failed: {exc}"}
+
     db.commit()
     db.refresh(op)
 
     resp = _operator_response(op, db)
     resp["operator_token"] = token
     resp["api_key"] = raw_api_key
+    resp["enrolment"] = enrolment
     return resp
+
+
+@router.post("/{operator_id}/enroll", summary="(Re-)issue Vault enrolment bundle")
+def reenrol_operator(
+    operator_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Mint a fresh Vault enrolment bundle (drops any old AppRole).
+
+    Used when re-installing the operator chart on a new cluster, or
+    when the previous wrap_token expired before it was consumed. The
+    response is the one-shot bundle — copy the values into helm
+    immediately, the wrap_token is single-use and short-lived.
+    """
+    gids = visible_group_ids(db, user, "k8s_operators")
+    op = (
+        db.query(K8sOperator)
+        .filter(K8sOperator.id == operator_id, K8sOperator.group_id.in_(gids))
+        .first()
+    )
+    if not op:
+        raise HTTPException(status_code=404, detail="Operator not found")
+    bundle = enrol_operator(op)
+    db.commit()
+    return bundle.model_dump()
 
 
 @router.get("/{operator_id}", summary="Get K8s operator detail")
@@ -255,6 +299,11 @@ def delete_operator(
         linked_key = db.query(ApiKey).filter(ApiKey.id == op.api_key_id).first()
         if linked_key:
             db.delete(linked_key)
+    # Tear down Vault primitives (AppRole + policy) — best effort.
+    try:
+        revoke_operator(op)
+    except Exception:
+        pass
     db.delete(op)
     db.commit()
     return {"status": "deleted"}

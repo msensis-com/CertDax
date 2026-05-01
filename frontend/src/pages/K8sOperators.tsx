@@ -49,6 +49,7 @@ export default function K8sOperators() {
       state: {
         operatorToken: data.operator_token,
         apiKey: data.api_key,
+        enrolment: data.enrolment,
       },
     });
   };

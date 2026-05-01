@@ -92,12 +92,28 @@ path "{TRANSIT_MOUNT}/keys/install-tokens"     {{ capabilities = ["read"] }}
 path "auth/approle/role/agent-*"               {{ capabilities = ["create", "read", "update", "delete"] }}
 path "auth/approle/role/agent-*/role-id"       {{ capabilities = ["read"] }}
 path "auth/approle/role/agent-*/secret-id"     {{ capabilities = ["update"] }}
+path "auth/approle/role/operator-*"            {{ capabilities = ["create", "read", "update", "delete"] }}
+path "auth/approle/role/operator-*/role-id"    {{ capabilities = ["read"] }}
+path "auth/approle/role/operator-*/secret-id"  {{ capabilities = ["update"] }}
+path "sys/policy/agent-*"                       {{ capabilities = ["create", "read", "update", "delete"] }}
+path "sys/policies/acl/agent-*"                 {{ capabilities = ["create", "read", "update", "delete"] }}
+path "sys/policy/operator-*"                    {{ capabilities = ["create", "read", "update", "delete"] }}
+path "sys/policies/acl/operator-*"              {{ capabilities = ["create", "read", "update", "delete"] }}
 path "{PKI_MOUNT}/issue/backend"               {{ capabilities = ["update"] }}
 path "{PKI_MOUNT}/cert/*"                       {{ capabilities = ["read"] }}
 path "{PKI_MOUNT}/revoke"                       {{ capabilities = ["update"] }}
 path "sys/wrapping/wrap"                        {{ capabilities = ["update"] }}
 path "sys/wrapping/lookup"                      {{ capabilities = ["update"] }}
 path "auth/token/renew-self"                    {{ capabilities = ["update"] }}
+"""
+
+# Frontend (nginx) policy: allowed to issue its own server cert from
+# the internal PKI, read the CA chain, and renew its login token.
+FRONTEND_POLICY = f"""
+path "{PKI_MOUNT}/issue/frontend"     {{ capabilities = ["update"] }}
+path "{PKI_MOUNT}/ca/pem"             {{ capabilities = ["read"] }}
+path "{PKI_MOUNT}/ca_chain"           {{ capabilities = ["read"] }}
+path "auth/token/renew-self"          {{ capabilities = ["update"] }}
 """
 
 # State marker we write at the end. Presence implies "do not redo
@@ -113,7 +129,13 @@ def main() -> int:
         return 2
     client = _wait_for_vault()
     if _already_bootstrapped(client):
-        logger.info("Vault already bootstrapped — nothing to do")
+        # Policies are cheap to re-apply and may have changed across
+        # CertDax versions (e.g. a new release adds operator-* paths).
+        # Doing this every boot keeps an upgraded install in sync
+        # without forcing operators through a manual re-bootstrap.
+        _put_policy(client, "certdax-backend", BACKEND_POLICY)
+        _put_policy(client, "certdax-frontend", FRONTEND_POLICY)
+        logger.info("Vault already bootstrapped — policies refreshed, nothing else to do")
         return 0
 
     _enable_engines(client)
@@ -122,11 +144,18 @@ def main() -> int:
     _setup_transit(client)
     _enable_approle(client)
     _put_policy(client, "certdax-backend", BACKEND_POLICY)
+    _put_policy(client, "certdax-frontend", FRONTEND_POLICY)
     if BOOTSTRAP_MODE == "kubernetes":
         _setup_kubernetes_auth(client)
     else:
         role_id, secret_id = _setup_backend_approle(client)
         _write_backend_credentials(role_id, secret_id)
+        # The frontend container terminates TLS for the dashboard and
+        # for agent mTLS. It logs in via AppRole at startup, issues
+        # itself a server cert, and uses the same internal CA to
+        # verify agent client certs.
+        fe_role_id, fe_secret_id = _setup_frontend_approle(client)
+        _write_frontend_credentials(client, fe_role_id, fe_secret_id)
     _mark_done(client)
     logger.info("Bootstrap complete")
     return 0
@@ -270,6 +299,28 @@ def _setup_pki(client: hvac.Client) -> None:
         "operator",
         allowed_domains=["operators.certdax.internal"],
         allow_subdomains=True,
+    )
+    # Frontend: server-only cert. Allow common local hostnames and IP
+    # SANs so a single cert works for browsers hitting localhost,
+    # 127.0.0.1, the docker service name and a custom hostname set via
+    # FRONTEND_HOSTNAME.
+    client.secrets.pki.create_or_update_role(
+        name="frontend",
+        extra_params={
+            "allowed_domains": "frontend.certdax.internal,localhost,frontend",
+            "allow_subdomains": True,
+            "allow_bare_domains": True,
+            "allow_localhost": True,
+            "allow_ip_sans": True,
+            "allow_glob_domains": False,
+            "max_ttl": "720h",
+            "ttl": "168h",
+            "key_type": "ec",
+            "key_bits": 256,
+            "server_flag": True,
+            "client_flag": False,
+        },
+        mount_point=PKI_MOUNT,
     )
 
 
@@ -428,6 +479,51 @@ def _write_backend_credentials(role_id: str, secret_id: str) -> None:
     except OSError:
         pass
     logger.info("Backend AppRole credentials written to %s", BOOTSTRAP_OUTPUT_DIR)
+
+
+def _setup_frontend_approle(client: hvac.Client) -> tuple[str, str]:
+    role_name = "certdax-frontend"
+    logger.info("Creating AppRole '%s'", role_name)
+    client.auth.approle.create_or_update_approle(
+        role_name=role_name,
+        token_policies=["certdax-frontend"],
+        token_ttl="1h",
+        token_max_ttl="24h",
+        secret_id_ttl="0",
+        secret_id_num_uses=0,
+    )
+    role_id = client.auth.approle.read_role_id(role_name=role_name)["data"]["role_id"]
+    secret_id = client.auth.approle.generate_secret_id(role_name=role_name)["data"]["secret_id"]
+    return role_id, secret_id
+
+
+def _write_frontend_credentials(client: hvac.Client, role_id: str, secret_id: str) -> None:
+    BOOTSTRAP_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    fe_dir = BOOTSTRAP_OUTPUT_DIR / "frontend"
+    fe_dir.mkdir(parents=True, exist_ok=True)
+    (fe_dir / "role_id").write_text(role_id)
+    (fe_dir / "secret_id").write_text(secret_id)
+    # Drop the CA chain in pem form so the frontend can use it as
+    # ssl_client_certificate (verify agent client certs) and so it can
+    # be served to operators who want to import the trust root.
+    try:
+        # Use the adapter directly: pki_internal/ca/pem returns raw PEM
+        # bytes, not a JSON envelope, so client.read() chokes on it.
+        resp = client.adapter.get(f"/v1/{PKI_MOUNT}/ca/pem")
+        if hasattr(resp, "text"):
+            pem = resp.text or ""
+        else:
+            pem = resp.decode() if isinstance(resp, (bytes, bytearray)) else str(resp or "")
+        if pem.strip():
+            (fe_dir / "ca.pem").write_text(pem)
+    except Exception as exc:
+        logger.warning("Could not pre-write frontend CA chain: %s", exc)
+    try:
+        for f in ("role_id", "secret_id"):
+            (fe_dir / f).chmod(0o400)
+    except OSError:
+        pass
+    logger.info("Frontend AppRole credentials written to %s", fe_dir)
 
 
 def _mark_done(client: hvac.Client) -> None:

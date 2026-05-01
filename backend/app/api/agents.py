@@ -36,6 +36,39 @@ router = APIRouter()
 OFFLINE_THRESHOLD_SECONDS = 120
 
 
+# Public endpoint — the dashboard displays a one-liner that downloads
+# the install script, but in dev/self-hosted shapes the dashboard is
+# served from https://<host>:8443 with a self-signed cert that the
+# agent host doesn't yet trust. The frontend uses this endpoint to
+# discover the URL it should embed in the snippet.
+@router.get("/install-bootstrap-url")
+def install_bootstrap_url(request: Request):
+    """Return the URL the dashboard should put in the install one-liner.
+
+    Resolution order:
+      1) ``INSTALL_BOOTSTRAP_URL`` env var (explicit override)
+      2) If ``BOOTSTRAP_OVER_HTTP=true`` is set on the *frontend*
+         container, the dashboard already detects that itself; we
+         still return AGENT_BACKEND_URL so the script body uses
+         HTTPS for everything after the trust import.
+      3) ``AGENT_BACKEND_URL`` (the canonical URL agents talk to)
+      4) The request's own origin
+    """
+    bootstrap = (settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/")
+    canonical = (settings.AGENT_BACKEND_URL or settings.API_BASE_URL or "").strip().rstrip("/")
+    if not canonical:
+        forwarded_proto = request.headers.get("x-forwarded-proto", "https")
+        forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+        if forwarded_host:
+            canonical = f"{forwarded_proto}://{forwarded_host}"
+        else:
+            canonical = str(request.base_url).rstrip("/")
+    return {
+        "bootstrap_url": bootstrap or canonical,
+        "canonical_url": canonical,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Install bearer token (one-shot, short-lived).
 #
@@ -132,6 +165,8 @@ def create_agent(
 
     data = {c.name: getattr(target, c.name) for c in target.__table__.columns}
     data["enrolment"] = bundle
+    data["install_token"] = _make_install_token(target.id)
+    data["install_token_expires_in"] = _INSTALL_TOKEN_TTL_SECONDS
     resp = DeploymentTargetCreateResponse.model_validate(data)
     resp.status = _compute_status(target)
     return resp
@@ -909,6 +944,8 @@ def get_install_script(
     _db_base_url = (_app.api_base_url or "").strip().rstrip("/") if _app else ""
     if _db_base_url:
         api_url = _db_base_url
+    elif _settings.AGENT_BACKEND_URL:
+        api_url = _settings.AGENT_BACKEND_URL.rstrip("/")
     elif _settings.API_BASE_URL:
         api_url = _settings.API_BASE_URL.rstrip("/")
     else:
@@ -1211,6 +1248,8 @@ def get_windows_install_script(
     _db_base_url = (_app.api_base_url or "").strip().rstrip("/") if _app else ""
     if _db_base_url:
         api_url = _db_base_url
+    elif _settings.AGENT_BACKEND_URL:
+        api_url = _settings.AGENT_BACKEND_URL.rstrip("/")
     elif _settings.API_BASE_URL:
         api_url = _settings.API_BASE_URL.rstrip("/")
     else:
@@ -1224,14 +1263,22 @@ def get_windows_install_script(
     # Generate a one-shot install bearer token for the binary download.
     # The running agent uses mTLS, not this token.
     install_token = _make_install_token(target.id)
+    install_token = _make_install_token(target.id)
 
     # Mint a fresh enrolment bundle (drops any old AppRole).
     bundle = agent_enrolment.enrol_agent(target)
     db.commit()
 
     auth_header = f'Authorization: Bearer {install_token}'
-    binary_base_url = f"{api_url}/api/agents/{agent_id}/install/windows-binary?ca_id={ca_id}"
-    ca_cert_url = f"{api_url}/api/agents/{agent_id}/install/ca-cert?ca_id={ca_id}"
+    # The CA cert + binary are downloaded BEFORE the trust import on
+    # the agent host. If a separate plain-HTTP bootstrap URL is set
+    # (dev / self-hosted with self-signed dashboard cert) use that
+    # for those two downloads. All other URLs in the script body —
+    # the agent runtime URL, future API calls — keep using the
+    # canonical HTTPS api_url.
+    bootstrap_url = (_settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/") or api_url
+    binary_base_url = f"{bootstrap_url}/api/agents/{agent_id}/install/windows-binary?ca_id={ca_id}"
+    ca_cert_url = f"{bootstrap_url}/api/agents/{agent_id}/install/ca-cert?ca_id={ca_id}"
 
     # Indent CA chain for here-string in YAML
     ca_chain_indented = "\n".join("  " + line for line in bundle.ca_chain_pem.splitlines())
@@ -1311,7 +1358,7 @@ common_name: "$CommonName"
 vault_addr: "$VaultAddr"
 role_id: "$RoleId"
 wrap_token: "$WrapToken"
-state_dir: "$StateDir"
+state_dir: '$StateDir'
 poll_interval: 30
 ca_chain_pem: |
 {ca_chain_indented}

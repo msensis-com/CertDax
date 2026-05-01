@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -827,7 +828,8 @@ const updateCheckInterval = 1 * time.Hour
 // checkAndUpdate queries the server for the latest agent version and triggers
 // a self-update if the server version is newer than the running version.
 func (a *Agent) checkAndUpdate() {
-	resp, err := a.apiRequest("GET", "/api/agent/update/check?version="+version, nil)
+	qs := fmt.Sprintf("version=%s&os=%s&arch=%s", url.QueryEscape(version), runtime.GOOS, runtime.GOARCH)
+	resp, err := a.apiRequest("GET", "/api/agent/update/check?"+qs, nil)
 	if err != nil {
 		log.Printf("[WARN] Update check failed: %v", err)
 		return
@@ -861,7 +863,8 @@ func (a *Agent) checkAndUpdate() {
 // performUpdate downloads the new agent binary from the server and replaces
 // the running binary, then restarts the process.
 func (a *Agent) performUpdate() error {
-	resp, err := a.apiRequest("GET", "/api/agent/update/download", nil)
+	qs := fmt.Sprintf("os=%s&arch=%s", runtime.GOOS, runtime.GOARCH)
+	resp, err := a.apiRequest("GET", "/api/agent/update/download?"+qs, nil)
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}

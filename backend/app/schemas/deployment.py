@@ -75,6 +75,8 @@ class AgentEnrolmentBundle(BaseModel):
 
 class DeploymentTargetCreateResponse(DeploymentTargetResponse):
     enrolment: AgentEnrolmentBundle
+    install_token: str
+    install_token_expires_in: int
 
 
 class AgentCertificateResponse(BaseModel):

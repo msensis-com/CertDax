@@ -61,11 +61,31 @@ export default function K8sOperatorDetailPage() {
 
   // Credentials passed from create flow (only available once)
   const initialCredentials = useRef(
-    (location.state as { operatorToken?: string; apiKey?: string } | null) ?? {}
+    (location.state as {
+      operatorToken?: string;
+      apiKey?: string;
+      enrolment?: {
+        vault_addr?: string;
+        role_id?: string;
+        wrap_token?: string;
+        common_name?: string;
+        ca_chain_pem?: string;
+        error?: string;
+      };
+    } | null) ?? {}
   );
-  const [credentials] = useState<{ operatorToken?: string; apiKey?: string }>(
-    initialCredentials.current
-  );
+  const [credentials] = useState<{
+    operatorToken?: string;
+    apiKey?: string;
+    enrolment?: {
+      vault_addr?: string;
+      role_id?: string;
+      wrap_token?: string;
+      common_name?: string;
+      ca_chain_pem?: string;
+      error?: string;
+    };
+  }>(initialCredentials.current);
 
   // Deploy certificate modal state
   const [showDeployModal, setShowDeployModal] = useState(false);
@@ -89,12 +109,96 @@ export default function K8sOperatorDetailPage() {
 
   const helmInstallCmd = useMemo(() => {
     const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    // Dev-mode (localhost): assume kind on host. Use chart from local clone,
+    // local image already loaded via `kind load docker-image`, and override
+    // apiUrl/vault.addr to the host-visible address from inside kind pods.
     const apiUrl = isLocal
-      ? 'http://certdax-backend.certdax.svc.cluster.local:8000/api'
+      ? 'https://frontend.certdax.internal:8443/api'
       : `${window.location.origin}/api`;
     const esc = helmShell === 'bash' ? '\\' : '`';
-    return `helm install certdax-operator certdax/certdax-operator ${esc}\n  --namespace certdax-system --create-namespace ${esc}\n  --set certdax.apiUrl=${apiUrl} ${esc}\n  --set certdax.apiKey=${credentials.apiKey || '<YOUR_API_KEY>'} ${esc}\n  --set certdax.operatorToken=${credentials.operatorToken || '<OPERATOR_TOKEN>'} ${esc}\n  --set clusterName=${operator?.cluster_name || 'my-cluster'}`;
-  }, [helmShell, credentials.apiKey, credentials.operatorToken, operator?.cluster_name]);
+    const cluster = operator?.cluster_name || 'my-cluster';
+    const apiKey = credentials.apiKey || '<YOUR_API_KEY>';
+    const operatorToken = credentials.operatorToken || '<OPERATOR_TOKEN>';
+    const chartRef = isLocal
+      ? './kubernetes-operator/helm/certdax-operator'
+      : 'certdax/certdax-operator';
+
+    const enr = credentials.enrolment;
+    const hasVault = !!(enr && !enr.error && enr.role_id && enr.wrap_token && enr.common_name && enr.ca_chain_pem);
+
+    if (!hasVault) {
+      // Legacy bearer-only flow (kept as fallback when Vault enrolment failed
+      // or this build/cluster has no OpenBao).
+      return `helm install certdax-operator ${chartRef} ${esc}\n  --namespace certdax-system --create-namespace ${esc}\n  --set certdax.apiUrl=${apiUrl} ${esc}\n  --set certdax.apiKey=${apiKey} ${esc}\n  --set certdax.operatorToken=${operatorToken} ${esc}\n  --set clusterName=${cluster}`;
+    }
+
+    // RFC 0001 §6.3: AppRole + mTLS heartbeat. The operator must unwrap a
+    // wrap_token via OpenBao before it talks to the backend, so we ship
+    // the wrap_token, role_id, common_name and CA bundle alongside the
+    // legacy api_key (kept for now for the certificate-fetch path).
+    // Trust the backend's bundle.vault_addr (driven by VAULT_AGENT_ADDR or
+    // derived from AGENT_BACKEND_URL). In dev mode the host part of that URL
+    // is whatever hostname the admin is browsing on (typically `localhost`),
+    // but the operator pod runs in kind where `localhost` is the pod itself.
+    // Rewrite to the kind-reachable hostAlias so it matches `apiUrl`.
+    let vaultAddr = enr!.vault_addr || '';
+    if (isLocal) {
+      vaultAddr = vaultAddr.replace(
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i,
+        'https://frontend.certdax.internal:8443',
+      );
+    }
+    const roleId = enr!.role_id || '';
+    const wrapToken = enr!.wrap_token || '';
+    const commonName = enr!.common_name || '';
+    const caPem = (enr!.ca_chain_pem || '').trimEnd();
+
+    // Dev-only `--set` lines: pull the operator image from the host's local
+    // store (loaded via `kind load docker-image`) and resolve the made-up
+    // hostnames `frontend.certdax.internal` to the kind-pod-reachable host IP.
+    const devExtraBash = isLocal
+      ? [
+          `  --set image.repository=localhost/certdax-operator ${esc}`,
+          `  --set image.tag=dev ${esc}`,
+          `  --set image.pullPolicy=IfNotPresent ${esc}`,
+          `  --set hostAliases[0].ip=169.254.1.2 ${esc}`,
+          `  --set 'hostAliases[0].hostnames[0]=frontend.certdax.internal' ${esc}`,
+        ]
+      : [];
+    const devExtraPwsh = isLocal
+      ? ` --set image.repository=localhost/certdax-operator --set image.tag=dev --set image.pullPolicy=IfNotPresent --set hostAliases[0].ip=169.254.1.2 --set 'hostAliases[0].hostnames[0]=frontend.certdax.internal'`
+      : '';
+
+    if (helmShell === 'bash') {
+      return [
+        `cat > ca.pem <<'EOF'`,
+        caPem,
+        `EOF`,
+        ``,
+        `helm install certdax-operator ${chartRef} ${esc}`,
+        `  --namespace certdax-system --create-namespace ${esc}`,
+        `  --set certdax.apiUrl=${apiUrl} ${esc}`,
+        `  --set certdax.apiKey=${apiKey} ${esc}`,
+        `  --set clusterName=${cluster} ${esc}`,
+        `  --set vault.enabled=true ${esc}`,
+        `  --set vault.addr=${vaultAddr} ${esc}`,
+        `  --set vault.roleId=${roleId} ${esc}`,
+        `  --set vault.wrapToken=${wrapToken} ${esc}`,
+        `  --set vault.commonName=${commonName} ${esc}`,
+        ...devExtraBash,
+        `  --set-file certdax.caBundle=./ca.pem`,
+      ].join('\n');
+    }
+
+    // PowerShell: paste-proof variant. Here-strings + backtick-continuations
+    // get mangled by PSReadLine bracketed-paste in some terminals, so we
+    // base64-encode the PEM and chain both statements on one line with `;`
+    // to guarantee write-then-install order. NOTE: [IO.File]::WriteAllBytes
+    // uses [Environment]::CurrentDirectory, NOT $PWD — so we explicitly
+    // resolve against $PWD to match helm's `./ca.pem` lookup.
+    const caB64 = btoa(caPem + '\n');
+    return `[IO.File]::WriteAllBytes((Join-Path $PWD 'ca.pem'),[Convert]::FromBase64String("${caB64}"));helm install certdax-operator ${chartRef} --namespace certdax-system --create-namespace --set certdax.apiUrl=${apiUrl} --set certdax.apiKey=${apiKey} --set clusterName=${cluster} --set vault.enabled=true --set vault.addr=${vaultAddr} --set vault.roleId=${roleId} --set vault.wrapToken=${wrapToken} --set vault.commonName=${commonName}${devExtraPwsh} --set-file certdax.caBundle=./ca.pem`;
+  }, [helmShell, credentials.apiKey, credentials.operatorToken, credentials.enrolment, operator?.cluster_name]);
 
   const fetchOperator = async () => {
     try {

@@ -1,0 +1,176 @@
+"""K8s operator enrolment flow against OpenBao / Vault.
+
+Implements RFC 0001 §6.3 in its AppRole shape (the operator pod runs
+in a remote / disconnected cluster and cannot do Kubernetes auth
+against our Vault — see scope decision in feature/openbao). The shape
+mirrors :mod:`app.services.agent_enrolment` exactly, only the PKI role
+``operator`` and CN domain ``operators.certdax.internal`` differ.
+
+A bundle is returned to the dashboard (or surfaced via Helm values)
+exactly once: ``role_id`` + ``wrap_token``. The operator pod unwraps
+the wrap_token at startup, performs ``auth/approle/login``, and then
+issues itself an mTLS client cert from
+``pki_internal/issue/operator``.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+
+from app.config import settings
+from app.models.k8s_operator import K8sOperator
+from app.schemas.deployment import AgentEnrolmentBundle
+from app.services.vault import vault
+
+logger = logging.getLogger(__name__)
+
+
+WRAP_TTL = "10m"
+WRAP_TTL_SECONDS = 600
+
+TOKEN_TTL = "1h"
+TOKEN_MAX_TTL = "24h"
+
+INTERNAL_DOMAIN = "operators.certdax.internal"
+
+
+def _resolve_vault_addr(backend_url: str) -> str:
+    """Pick the Vault URL we ship to remote operators.
+
+    Order of precedence:
+      1. ``VAULT_AGENT_ADDR`` env var (explicit override, e.g. when
+         Vault lives on its own subdomain).
+      2. ``${backend_url}/openbao`` — the nginx proxy on the same FQDN
+         the caller used to reach /api. This means a freshly cloned
+         install needs zero env config: whatever hostname the admin
+         opens the dashboard with becomes the Vault URL too.
+      3. ``VAULT_ADDR`` (Docker-internal ``http://openbao:8200``) as a
+         last-ditch fallback so the field is never empty. Remote
+         operators won't be able to reach it, but the bundle will
+         still be valid.
+    """
+    explicit = settings.VAULT_AGENT_ADDR.strip()
+    if explicit:
+        return explicit
+    if backend_url:
+        return backend_url.rstrip("/") + "/openbao"
+    return settings.VAULT_ADDR
+
+
+def common_name_for(operator_id: int) -> str:
+    return f"{operator_id}.{INTERNAL_DOMAIN}"
+
+
+def policy_name_for(operator_id: int) -> str:
+    return f"operator-{operator_id}"
+
+
+def role_name_for(operator_id: int) -> str:
+    return f"operator-{operator_id}-{uuid.uuid4().hex[:8]}"
+
+
+def _policy_hcl(operator_id: int) -> str:
+    cn = common_name_for(operator_id)
+    pki = settings.VAULT_PKI_MOUNT
+    return f"""
+path "{pki}/issue/operator" {{
+  capabilities = ["update"]
+  allowed_parameters = {{
+    "common_name" = ["{cn}"]
+    "ttl"         = ["24h", "12h", "6h", "1h"]
+    "format"      = ["pem", "der"]
+    "private_key_format" = ["der", "pkcs8"]
+  }}
+}}
+
+path "auth/token/renew-self" {{ capabilities = ["update"] }}
+path "auth/token/lookup-self" {{ capabilities = ["read"] }}
+""".strip()
+
+
+def _ensure_backend_url() -> str:
+    url = (settings.AGENT_BACKEND_URL or "").strip()
+    if not url:
+        url = (settings.API_BASE_URL or "").strip()
+    if not url:
+        try:
+            from app.database import SessionLocal
+            from app.models.app_settings import AppSettings
+            with SessionLocal() as db:
+                row = db.query(AppSettings).first()
+                if row and row.api_base_url:
+                    url = row.api_base_url.strip()
+        except Exception:
+            pass
+    if not url:
+        raise RuntimeError(
+            "Public URL is not configured. Set it via the Setup Wizard "
+            "or the AGENT_BACKEND_URL / API_BASE_URL environment variable."
+        )
+    return url.rstrip("/")
+
+
+def enrol_operator(operator: K8sOperator) -> AgentEnrolmentBundle:
+    """Provision Vault primitives for ``operator`` and return a bundle.
+
+    Idempotent: replaces any previous AppRole for this operator. The
+    schema reuses ``AgentEnrolmentBundle`` (the field set is identical
+    — only the wire-level "agent_id" name differs in spirit).
+    """
+    backend_url = _ensure_backend_url()
+
+    if operator.id is None:
+        raise RuntimeError(
+            "enrol_operator called with an unsaved K8sOperator; flush first."
+        )
+
+    if operator.vault_role_name:
+        vault.approle_delete(operator.vault_role_name)
+
+    policy_name = policy_name_for(operator.id)
+    role_name = role_name_for(operator.id)
+
+    vault.policy_put(policy_name, _policy_hcl(operator.id))
+    role_id = vault.approle_create(
+        role_name,
+        token_policies=[policy_name],
+        token_ttl=TOKEN_TTL,
+        token_max_ttl=TOKEN_MAX_TTL,
+        secret_id_ttl=WRAP_TTL,
+        secret_id_num_uses=1,
+    )
+    wrap_token = vault.approle_generate_wrapped_secret_id(
+        role_name, wrap_ttl=WRAP_TTL
+    )
+
+    operator.vault_role_name = role_name
+
+    return AgentEnrolmentBundle(
+        vault_addr=_resolve_vault_addr(backend_url),
+        role_id=role_id,
+        wrap_token=wrap_token,
+        wrap_ttl_seconds=WRAP_TTL_SECONDS,
+        ca_chain_pem=vault.pki_ca_chain_pem(),
+        backend_url=backend_url,
+        agent_id=operator.id,
+        common_name=common_name_for(operator.id),
+    )
+
+
+def revoke_operator(operator: K8sOperator) -> None:
+    if operator.vault_role_name:
+        try:
+            vault.approle_delete(operator.vault_role_name)
+        except Exception:
+            logger.exception(
+                "Vault approle_delete failed for %s", operator.vault_role_name
+            )
+        operator.vault_role_name = None
+
+    if operator.id is not None:
+        policy_name = policy_name_for(operator.id)
+        try:
+            vault.policy_delete(policy_name)
+        except Exception:
+            logger.exception("Vault policy_delete failed for %s", policy_name)

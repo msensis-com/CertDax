@@ -71,13 +71,27 @@ def _refresh_pubkeys() -> None:
     versions = vault.transit_read_public_keys(INSTALL_TOKEN_KEY)
     parsed: dict[int, Ed25519PublicKey] = {}
     for ver, pem in versions.items():
-        try:
-            key = serialization.load_pem_public_key(pem.encode("utf-8"))
-        except Exception:
-            logger.warning("Failed to parse install-tokens public key v%d", ver)
-            continue
-        if not isinstance(key, Ed25519PublicKey):
-            logger.warning("install-tokens v%d is not Ed25519, skipping", ver)
+        key: Ed25519PublicKey | None = None
+        # HashiCorp Vault returns a PEM-encoded SubjectPublicKeyInfo
+        # for ed25519. OpenBao returns the raw 32-byte public key as
+        # base64 (no PEM wrapping). Support both.
+        text = pem.strip()
+        if "BEGIN" in text:
+            try:
+                loaded = serialization.load_pem_public_key(text.encode("utf-8"))
+                if isinstance(loaded, Ed25519PublicKey):
+                    key = loaded
+            except Exception:
+                logger.warning("Failed to parse install-tokens public key v%d (PEM)", ver)
+        else:
+            try:
+                raw = base64.b64decode(text)
+                if len(raw) == 32:
+                    key = Ed25519PublicKey.from_public_bytes(raw)
+            except Exception:
+                logger.warning("Failed to parse install-tokens public key v%d (raw)", ver)
+        if key is None:
+            logger.warning("install-tokens v%d unusable, skipping", ver)
             continue
         parsed[ver] = key
     with _pubkeys_lock:

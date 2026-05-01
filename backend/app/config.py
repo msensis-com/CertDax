@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     # every enrolment bundle so the operator does not have to guess.
     AGENT_BACKEND_URL: str = ""
 
+    # Where the dashboard tells operators to fetch the install script.
+    # In production this is the same as AGENT_BACKEND_URL (HTTPS). For
+    # dev / self-hosted shapes where the frontend serves a self-signed
+    # cert, set this to the plain-HTTP listener (e.g. ``http://host:8080``)
+    # so the very first ``iwr | iex`` doesn't need a trust bypass.
+    INSTALL_BOOTSTRAP_URL: str = ""
+
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8000
@@ -47,6 +54,10 @@ class Settings(BaseSettings):
     # The address of the OpenBao server. CertDax cannot start without
     # being able to reach it; there is no local-crypto fallback.
     VAULT_ADDR: str = "http://openbao:8200"
+    # The address agents should use to reach Vault. Defaults to
+    # VAULT_ADDR when unset, but in docker-compose / split-network
+    # deployments this should be the externally-reachable URL.
+    VAULT_AGENT_ADDR: str = ""
     # KV v2 mount used for app secrets and bootstrap state.
     VAULT_KV_MOUNT: str = "secret"
     # Transit mount used to encrypt customer private keys.

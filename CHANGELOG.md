@@ -51,7 +51,16 @@
 - Phase 5c: Helm chart now supports `storage.type=raft` with multi-replica
   HA — init Job bootstraps pod-0 as raft leader and joins followers
   automatically
+- Phase 6: K8s operator now enrols against OpenBao at startup (AppRole +
+  wrap_token), receives an mTLS client cert from `pki_internal/issue/operator`,
+  and posts heartbeats over mTLS. The dashboard emits a Vault-aware Helm
+  install snippet; bundle is one-shot.
+- OpenBao reverse-proxy at `/openbao/` on the public TLS port — single
+  inbound endpoint for remote agents and operators in disconnected clusters.
+  Backend derives `vault_addr` from the dashboard's URL, so no hardcoded
+  hostnames in the install bundle.
 - Schema: added `vault_role_name` + `cert_serial` to `deployment_targets`
+  and `k8s_operators`
 
 ---
 
