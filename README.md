@@ -92,22 +92,21 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 ### Docker Compose
 
 ```bash
-# 1. Clone and configure
-cp .env.example .env
+# 1. Generate .env with random secrets (creates .env from .env.example
+#    and fills in SECRET_KEY, DB_PASSWORD, VAULT_DEV_ROOT_TOKEN).
+#    Idempotent — re-running is a no-op unless you pass --force.
+./bootstrap.sh           # Linux / macOS
+# or:
+.\bootstrap.ps1          # Windows PowerShell
 
-# 2. Generate required secrets
-python3 -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(64))"
-python3 -c "import base64, os; print('ENCRYPTION_KEY=' + base64.urlsafe_b64encode(os.urandom(32)).decode())"
-python3 -c "import secrets; print('DB_PASSWORD=' + secrets.token_urlsafe(32))"
-
-# 3. Edit .env with the generated values and your domain
+# 2. Optional: edit .env to set your domain (CORS_ORIGINS, FRONTEND_URL)
 nano .env
 
-# 4. Pull the images and start the application
+# 3. Pull the images and start the application
 docker compose pull
 docker compose up -d
 
-# 5. Open your browser and create the first admin account
+# 4. Open your browser and create the first admin account
 ```
 
 #### Upgrading
