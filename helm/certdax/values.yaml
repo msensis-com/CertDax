@@ -84,12 +84,8 @@ certdax:
   # -- JWT signing key (required). Must be identical across all replicas.
   # Generate with: python3 -c "import secrets; print(secrets.token_urlsafe(64))"
   secretKey: ""
-  # -- Encryption key for private keys at rest (recommended).
-  # Generate with: python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
-  # If empty the backend generates one — but it MUST be identical across replicas.
-  encryptionKey: ""
-  # -- Use an existing K8s secret for secretKey and encryptionKey instead
-  # The secret must contain keys "secret-key" and "encryption-key"
+  # -- Use an existing K8s secret for secretKey instead
+  # The secret must contain key "secret-key"
   existingSecret: ""
   # -- Contact email for ACME certificate requests
   acmeContactEmail: "admin@example.com"

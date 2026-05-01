@@ -19,7 +19,6 @@ class DeploymentTarget(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     hostname: Mapped[str] = mapped_column(String(255))
-    agent_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Vault AppRole bound to this agent. Owns a per-agent policy and
     # has the right to issue exactly one common_name from
     # ``pki_internal/issue/agent``. Set at enrolment time. Dropped on

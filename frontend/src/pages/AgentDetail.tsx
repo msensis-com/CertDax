@@ -348,8 +348,11 @@ export default function AgentDetailPage() {
   };
 
   const handleRegenerateToken = async () => {
-    const { data } = await api.post(`/agents/${id}/regenerate-token`);
-    setNewToken(data.agent_token);
+    // Mints a fresh enrolment bundle (drops old AppRole + revokes old cert)
+    // and a short-lived install-token for the curl one-liner.
+    await api.post(`/agents/${id}/re-enroll`);
+    const { data } = await api.post(`/agents/${id}/install-token`);
+    setNewToken(data.install_token);
     if (agent?.os_type === 'windows' && availableCAs.length === 0) {
       setLoadingCAs(true);
       try {

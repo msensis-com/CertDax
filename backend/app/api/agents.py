@@ -28,11 +28,60 @@ from app.schemas.deployment import (
     DeploymentTargetUpdate,
 )
 from app.services import agent_enrolment
-from app.utils.crypto import generate_agent_token, hash_token
+from app.utils.crypto import hash_token
 
 router = APIRouter()
 
 OFFLINE_THRESHOLD_SECONDS = 120
+
+
+# ---------------------------------------------------------------------------
+# Install bearer token (one-shot, short-lived).
+#
+# The install script needs to download the (generic) agent binary and, on
+# Windows, the CA cert + signed Windows binary. Those endpoints used to
+# accept the per-agent static token from the deployment_targets table;
+# that token went away in OpenBao Phase 4d. We now mint a JWT with
+# ``purpose=agent_install`` and ``agent_id=<id>`` at install-script
+# generation time and embed it in the script. Default TTL: 1 hour.
+#
+# The running agent does NOT use this token — it authenticates via mTLS.
+# ---------------------------------------------------------------------------
+
+
+_INSTALL_TOKEN_TTL_SECONDS = 3600
+
+
+def _make_install_token(agent_id: int) -> str:
+    from datetime import datetime, timezone
+    from jose import jwt as _jwt
+
+    now = datetime.now(timezone.utc)
+    payload = {
+        "purpose": "agent_install",
+        "agent_id": agent_id,
+        "iat": int(now.timestamp()),
+        "exp": int(now.timestamp()) + _INSTALL_TOKEN_TTL_SECONDS,
+    }
+    return _jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def _verify_install_token(token: str) -> int | None:
+    """Return the agent_id encoded in a valid install token, or None."""
+    from jose import JWTError, jwt as _jwt
+
+    try:
+        payload = _jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        return None
+    if payload.get("purpose") != "agent_install":
+        return None
+    aid = payload.get("agent_id")
+    return int(aid) if isinstance(aid, int) else None
 
 _WINDOWS_AGENT_BINARIES = {
     "amd64": "certdax-agent-windows-amd64.exe",
@@ -157,18 +206,12 @@ def download_agent_binary(
 
     # Authenticated via JWT / API key (logged-in user) — allow
     if not user:
-        # Fallback: try agent token auth
+        # Fallback: install bearer token (short-lived JWT minted at
+        # install-script generation time).
         auth_header = request.headers.get("authorization", "")
         token = auth_header.replace("Bearer ", "") if auth_header.startswith("Bearer ") else ""
-        if not token:
+        if not token or _verify_install_token(token) is None:
             raise HTTPException(status_code=401, detail="Authorization required")
-
-        token_hash_val = hash_token(token)
-        target = db.query(DeploymentTarget).filter(
-            DeploymentTarget.agent_token_hash == token_hash_val
-        ).first()
-        if not target:
-            raise HTTPException(status_code=401, detail="Invalid token")
 
     binary_dir = os.path.abspath(settings.AGENT_BINARIES_DIR)
     binary_path = os.path.normpath(os.path.join(binary_dir, f"certdax-agent-linux-{arch}"))
@@ -418,22 +461,6 @@ def set_agent_protected(
     return {"protected": target.protected}
 
 
-@router.post("/{agent_id}/regenerate-token")
-def regenerate_agent_token(
-    agent_id: int,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """Legacy endpoint kept for backward compatibility — redirects to re-enrolment.
-
-    The static agent token is no longer used for authentication; the
-    agent now authenticates via mTLS. Calling this endpoint runs the
-    same flow as ``POST /{agent_id}/re-enroll`` and returns a fresh
-    enrolment bundle.
-    """
-    return re_enroll_agent(agent_id, db=db, user=user)
-
-
 @router.post("/{agent_id}/re-enroll", response_model=AgentEnrolmentBundle)
 def re_enroll_agent(
     agent_id: int,
@@ -469,6 +496,28 @@ def re_enroll_agent(
     bundle = agent_enrolment.enrol_agent(target)
     db.commit()
     return bundle
+
+
+@router.post("/{agent_id}/install-token")
+def get_agent_install_token(
+    agent_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Return a short-lived install bearer token for ``agent_id``.
+
+    Used by the install-command UI so the operator can paste a curl
+    one-liner into the target host's shell. The token is scoped to
+    the install script + binary download endpoints; the running agent
+    never sees or uses it.
+    """
+    target = db.query(DeploymentTarget).filter(
+        DeploymentTarget.id == agent_id,
+        DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return {"install_token": _make_install_token(target.id), "expires_in": _INSTALL_TOKEN_TTL_SECONDS}
 
 
 # Certificate assignment
@@ -842,37 +891,38 @@ def get_install_script(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    # Authenticate via agent token (Bearer) OR user JWT
-    auth_header = request.headers.get("authorization", "")
-    token = auth_header.replace("Bearer ", "") if auth_header.startswith("Bearer ") else ""
+    """Return the Linux install script for ``agent_id``.
 
-    target = db.query(DeploymentTarget).filter(DeploymentTarget.id == agent_id).first()
+    Authentication: a logged-in user with access to the agent's group,
+    OR a valid install-token JWT (used by the curl one-liner).
+    """
+    auth_header = request.headers.get("authorization", "")
+    raw = auth_header[7:] if auth_header.startswith("Bearer ") else ""
+    if not raw:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    install_aid = _verify_install_token(raw)
+    if install_aid == agent_id:
+        target = db.query(DeploymentTarget).filter(DeploymentTarget.id == agent_id).first()
+    else:
+        user = resolve_user_from_raw_token(raw, db)
+        if not user:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        target = db.query(DeploymentTarget).filter(
+            DeploymentTarget.id == agent_id,
+            DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+        ).first()
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
-
-    # Try agent token auth
-    if token and target.agent_token_hash == hash_token(token):
-        pass  # Authenticated via agent token
-    else:
-        # Fall back to user JWT auth
-        try:
-            from app.api.deps import get_current_user as _get_user
-            _get_user(token, db)  # type: ignore[arg-type]
-        except Exception:
-            raise HTTPException(status_code=401, detail="Invalid token")
-
-    # Generate a one-shot install bearer token. This is used ONLY by the
-    # install script to download the signed binary; the running agent
-    # authenticates via mTLS, not via this token. The bearer path is
-    # removed entirely in Phase 4d.
-    token, token_hash = generate_agent_token()
-    target.agent_token_hash = token_hash
 
     # Mint a fresh enrolment bundle (drops any old AppRole). The wrap_token
     # is single-use and short-lived; it must be embedded in the install
     # script and consumed by the agent on first start.
     bundle = agent_enrolment.enrol_agent(target)
     db.commit()
+
+    # Short-lived bearer that authorises only the binary download.
+    install_token = _make_install_token(target.id)
 
     # Determine API URL: prefer DB setting, then env var, then forwarded headers, then request
     from app.config import settings as _settings
@@ -898,7 +948,7 @@ def get_install_script(
     script = INSTALL_SCRIPT_TEMPLATE.format(
         agent_name=target.name,
         api_url=api_url,
-        install_token=token,
+        install_token=install_token,
         agent_id=bundle.agent_id,
         common_name=bundle.common_name,
         vault_addr=bundle.vault_addr,
@@ -1068,10 +1118,11 @@ def download_windows_agent_binary(
             DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
         ).first()
     else:
-        token_hash = hash_token(raw)
+        install_aid = _verify_install_token(raw)
+        if install_aid != agent_id:
+            raise HTTPException(status_code=401, detail="Invalid token")
         target = db.query(DeploymentTarget).filter(
             DeploymentTarget.id == agent_id,
-            DeploymentTarget.agent_token_hash == token_hash,
         ).first()
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
@@ -1134,10 +1185,11 @@ def download_agent_ca_cert(
             DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
         ).first()
     else:
-        token_hash = hash_token(raw)
+        install_aid = _verify_install_token(raw)
+        if install_aid != agent_id:
+            raise HTTPException(status_code=401, detail="Invalid token")
         target = db.query(DeploymentTarget).filter(
             DeploymentTarget.id == agent_id,
-            DeploymentTarget.agent_token_hash == token_hash,
         ).first()
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
@@ -1192,15 +1244,14 @@ def get_windows_install_script(
             api_url = str(request.base_url).rstrip("/")
 
     # Generate a one-shot install bearer token for the binary download.
-    # Removed entirely in Phase 4d.
-    token, token_hash = generate_agent_token()
-    target.agent_token_hash = token_hash
+    # The running agent uses mTLS, not this token.
+    install_token = _make_install_token(target.id)
 
     # Mint a fresh enrolment bundle (drops any old AppRole).
     bundle = agent_enrolment.enrol_agent(target)
     db.commit()
 
-    auth_header = f'Authorization: Bearer {token}'
+    auth_header = f'Authorization: Bearer {install_token}'
     binary_base_url = f"{api_url}/api/agents/{agent_id}/install/windows-binary?ca_id={ca_id}"
     ca_cert_url = f"{api_url}/api/agents/{agent_id}/install/ca-cert?ca_id={ca_id}"
 
@@ -1216,7 +1267,7 @@ $ErrorActionPreference = "Stop"
 
 $AgentName  = "{target.name}"
 $ApiUrl     = "{api_url}"
-$InstallToken = "{token}"
+$InstallToken = "{install_token}"
 $VaultAddr  = "{bundle.vault_addr}"
 $AgentId    = {bundle.agent_id}
 $CommonName = "{bundle.common_name}"
@@ -1512,9 +1563,8 @@ def download_windows_installer(
         else:
             api_url = str(request.base_url).rstrip("/")
 
-    # Generate a fresh agent token (token rotated on each installer download)
-    token, token_hash = generate_agent_token()
-    target.agent_token_hash = token_hash
+    # Mint a fresh enrolment bundle for this installer (drops any old AppRole).
+    bundle = agent_enrolment.enrol_agent(target)
     db.commit()
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -1538,10 +1588,18 @@ def download_windows_installer(
             f.write(ca_cert_pem)
 
         # --- Write config.yaml (bundled into installer) ---
+        ca_chain_yaml = "\n".join("  " + line for line in bundle.ca_chain_pem.splitlines())
         with open(config_yaml, "w") as f:
-            f.write(f'api_url: "{api_url}"\n')
-            f.write(f'agent_token: "{token}"\n')
+            f.write(f'backend_url: "{api_url}"\n')
+            f.write(f'agent_id: {bundle.agent_id}\n')
+            f.write(f'common_name: "{bundle.common_name}"\n')
+            f.write(f'vault_addr: "{bundle.vault_addr}"\n')
+            f.write(f'role_id: "{bundle.role_id}"\n')
+            f.write(f'wrap_token: "{bundle.wrap_token}"\n')
+            f.write('state_dir: "C:\\\\ProgramData\\\\CertDax\\\\state"\n')
             f.write("poll_interval: 30\n")
+            f.write("ca_chain_pem: |\n")
+            f.write(ca_chain_yaml + "\n")
 
         # --- Write service installer PS1 (bundled into installer) ---
         # PowerShell variables ($InstallDir etc.) are safe inside Python f-strings

@@ -14,7 +14,7 @@ from app.schemas.deployment import (
     DeploymentTargetResponse,
     DeploymentTargetUpdate,
 )
-from app.utils.crypto import generate_agent_token
+from app.services import agent_enrolment
 
 router = APIRouter()
 
@@ -62,23 +62,22 @@ def create_target(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    token, token_hash = generate_agent_token()
-
     target = DeploymentTarget(
         name=req.name,
         hostname=req.hostname,
         deploy_path=req.deploy_path,
         reload_command=req.reload_command,
-        agent_token_hash=token_hash,
         group_id=user.group_id,
     )
     db.add(target)
+    db.flush()
+    bundle = agent_enrolment.enrol_agent(target)
     db.commit()
     db.refresh(target)
 
-    resp = DeploymentTargetCreateResponse.model_validate(target)
-    resp.agent_token = token
-    return resp
+    data = {c.name: getattr(target, c.name) for c in target.__table__.columns}
+    data["enrolment"] = bundle
+    return DeploymentTargetCreateResponse.model_validate(data)
 
 
 @router.put("/targets/{target_id}", response_model=DeploymentTargetResponse)

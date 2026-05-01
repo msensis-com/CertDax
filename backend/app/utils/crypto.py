@@ -1,63 +1,12 @@
 import base64
 import hashlib
 import json
-import logging
-import os
-import secrets
 
-from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 from cryptography import x509
-
-from app.config import settings
-
-logger = logging.getLogger(__name__)
-
-_fernet: Fernet | None = None
-
-
-def ensure_encryption_key():
-    global _fernet
-    if settings.ENCRYPTION_KEY:
-        _fernet = Fernet(settings.ENCRYPTION_KEY.encode())
-    else:
-        key_path = "data/.encryption_key"
-        if os.path.exists(key_path):
-            with open(key_path, "r") as f:
-                key = f.read().strip()
-        else:
-            key = Fernet.generate_key().decode()
-            os.makedirs("data", exist_ok=True)
-            with open(key_path, "w") as f:
-                f.write(key)
-            os.chmod(key_path, 0o600)
-        _fernet = Fernet(key.encode())
-        logger.warning(
-            "ENCRYPTION_KEY not set — using filesystem key at data/.encryption_key. "
-            "This is NOT safe for multi-node deployments (Swarm/K8s). "
-            "Set ENCRYPTION_KEY in your environment for production clusters."
-        )
-
-
-def encrypt(data: str) -> str:
-    if _fernet is None:
-        ensure_encryption_key()
-    return _fernet.encrypt(data.encode()).decode()
-
-
-def decrypt(data: str) -> str:
-    if _fernet is None:
-        ensure_encryption_key()
-    return _fernet.decrypt(data.encode()).decode()
-
-
-def generate_agent_token() -> tuple[str, str]:
-    token = secrets.token_hex(32)
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    return token, token_hash
 
 
 def hash_token(token: str) -> str:

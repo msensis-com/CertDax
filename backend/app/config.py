@@ -10,7 +10,6 @@ class Settings(BaseSettings):
 
     # Security — SECRET_KEY must be set via .env or environment variable
     SECRET_KEY: str = ""
-    ENCRYPTION_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRY_MINUTES: int = 1440
 

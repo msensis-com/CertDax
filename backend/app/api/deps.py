@@ -13,7 +13,6 @@ from app.models.user import User
 from app.utils.crypto import hash_token
 
 security = HTTPBearer()
-_optional_security = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
@@ -125,19 +124,16 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 # ---------------------------------------------------------------------------
 # Agent authentication.
 #
-# OpenBao Phase 4c introduced mTLS-based agent identity. The reverse proxy
-# (or, in Phase 4d, uvicorn directly) verifies the agent's client cert
-# against the internal CA chain and forwards the verified subject to the
-# backend. We accept it via either:
+# Agents authenticate exclusively via a Vault-issued mTLS client cert.
+# The reverse proxy (or, when terminating TLS directly, uvicorn) verifies
+# the cert against the internal CA chain and forwards the verified
+# subject to the backend. We accept it via either:
 #
-#   - request.scope["client_cert_cn"] — populated by a future TLS-aware
-#     ASGI middleware once we drop the proxy.
-#   - X-SSL-Client-Verify=SUCCESS + X-SSL-Client-S-DN headers — the de-facto
-#     nginx convention.
-#
-# The legacy ``Authorization: Bearer <agent_token>`` path is kept for
-# backward compatibility with pre-Phase-4 agents and is removed in
-# Phase 4d once all agents have been re-enrolled.
+#   - request.scope["client_cert_cn"] — populated by a TLS-aware ASGI
+#     middleware when uvicorn terminates TLS itself.
+#   - X-SSL-Client-Verify=SUCCESS + X-SSL-Client-S-DN headers — the
+#     de-facto nginx convention. The proxy MUST overwrite these headers
+#     on every request so a client cannot spoof them.
 #
 # CN format: ``<agent_id>.agents.certdax.internal``.
 # ---------------------------------------------------------------------------
@@ -171,40 +167,20 @@ def _agent_cn_from_request(request: Request) -> str | None:
     return None
 
 
-def _agent_from_mtls(request: Request, db: Session) -> DeploymentTarget | None:
-    cn = _agent_cn_from_request(request)
-    if not cn:
-        return None
-    agent_id = _parse_agent_id_from_cn(cn)
-    if agent_id is None:
-        return None
-    return db.query(DeploymentTarget).filter(DeploymentTarget.id == agent_id).first()
-
-
 def get_agent_target(
     request: Request,
     db: Session = Depends(get_db),
-    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_security),
 ) -> DeploymentTarget:
-    """Resolve the calling agent.
-
-    Tries mTLS client cert first (Phase 4c+), falls back to the legacy
-    bearer token for older agents during the transition.
-    """
-    target = _agent_from_mtls(request, db)
-    if target is not None:
-        return target
-
-    if credentials is None:
-        raise HTTPException(status_code=401, detail="Agent authentication required")
-    token_hash = hash_token(credentials.credentials)
-    target = (
-        db.query(DeploymentTarget)
-        .filter(DeploymentTarget.agent_token_hash == token_hash)
-        .first()
-    )
+    """Resolve the calling agent from its verified mTLS client cert."""
+    cn = _agent_cn_from_request(request)
+    if not cn:
+        raise HTTPException(status_code=401, detail="mTLS client certificate required")
+    agent_id = _parse_agent_id_from_cn(cn)
+    if agent_id is None:
+        raise HTTPException(status_code=401, detail="Invalid agent certificate subject")
+    target = db.query(DeploymentTarget).filter(DeploymentTarget.id == agent_id).first()
     if target is None:
-        raise HTTPException(status_code=401, detail="Invalid agent credentials")
+        raise HTTPException(status_code=401, detail="Unknown agent")
     return target
 
 

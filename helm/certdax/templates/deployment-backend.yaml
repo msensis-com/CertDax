@@ -54,14 +54,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "certdax.secretName" . }}
                   key: secret-key
-            {{- if or .Values.certdax.encryptionKey .Values.certdax.existingSecret }}
-            - name: ENCRYPTION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "certdax.secretName" . }}
-                  key: encryption-key
-                  optional: true
-            {{- end }}
             {{- if .Values.postgresql.enabled }}
             - name: DB_PASSWORD
               valueFrom:
