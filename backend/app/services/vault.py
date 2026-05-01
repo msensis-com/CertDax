@@ -291,6 +291,37 @@ class VaultClient:
         b64 = resp["data"]["plaintext"]
         return base64.b64decode(b64).decode("utf-8")
 
+    def transit_sign(self, key_name: str, message: bytes) -> str:
+        """Sign ``message`` with the named asymmetric Transit key.
+
+        Returns the Vault signature blob ``vault:v<n>:<base64>``. For
+        Ed25519 keys the embedded signature is the raw 64-byte
+        Ed25519 signature; the caller is responsible for re-encoding
+        as needed (e.g. base64url for JWT compact serialisation).
+        """
+        import base64
+
+        b64 = base64.b64encode(message).decode("ascii")
+        # Use the raw write API rather than hvac's ``sign_data`` helper
+        # because the latter unconditionally injects ``hash_algorithm``,
+        # which Ed25519 keys reject.
+        resp = self.hvac.write_data(
+            f"{settings.VAULT_TRANSIT_MOUNT}/sign/{key_name}",
+            data={"input": b64},
+        )
+        return resp["data"]["signature"]
+
+    def transit_read_public_keys(self, key_name: str) -> dict[int, str]:
+        """Return ``{version: public_key_pem}`` for an asymmetric key."""
+        resp = self.hvac.secrets.transit.read_key(
+            name=key_name, mount_point=settings.VAULT_TRANSIT_MOUNT
+        )
+        out: dict[int, str] = {}
+        for ver, info in (resp.get("data", {}).get("keys") or {}).items():
+            if isinstance(info, dict) and "public_key" in info:
+                out[int(ver)] = info["public_key"]
+        return out
+
     # ------------------------------------------------------------------
     # AppRole administration (per-agent enrolment)
     #

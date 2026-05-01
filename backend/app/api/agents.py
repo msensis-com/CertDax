@@ -28,6 +28,7 @@ from app.schemas.deployment import (
     DeploymentTargetUpdate,
 )
 from app.services import agent_enrolment
+from app.services import install_tokens
 from app.utils.crypto import hash_token
 
 router = APIRouter()
@@ -41,47 +42,24 @@ OFFLINE_THRESHOLD_SECONDS = 120
 # The install script needs to download the (generic) agent binary and, on
 # Windows, the CA cert + signed Windows binary. Those endpoints used to
 # accept the per-agent static token from the deployment_targets table;
-# that token went away in OpenBao Phase 4d. We now mint a JWT with
-# ``purpose=agent_install`` and ``agent_id=<id>`` at install-script
-# generation time and embed it in the script. Default TTL: 1 hour.
+# that token went away in OpenBao Phase 4d. Phase 4e moved signing into
+# Vault Transit (Ed25519 key ``install-tokens``) so the private key
+# never lives in the backend process. See ``app.services.install_tokens``.
 #
 # The running agent does NOT use this token — it authenticates via mTLS.
 # ---------------------------------------------------------------------------
 
 
-_INSTALL_TOKEN_TTL_SECONDS = 3600
+_INSTALL_TOKEN_TTL_SECONDS = install_tokens.INSTALL_TOKEN_TTL_SECONDS
 
 
 def _make_install_token(agent_id: int) -> str:
-    from datetime import datetime, timezone
-    from jose import jwt as _jwt
-
-    now = datetime.now(timezone.utc)
-    payload = {
-        "purpose": "agent_install",
-        "agent_id": agent_id,
-        "iat": int(now.timestamp()),
-        "exp": int(now.timestamp()) + _INSTALL_TOKEN_TTL_SECONDS,
-    }
-    return _jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return install_tokens.mint(agent_id)
 
 
 def _verify_install_token(token: str) -> int | None:
     """Return the agent_id encoded in a valid install token, or None."""
-    from jose import JWTError, jwt as _jwt
-
-    try:
-        payload = _jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.JWT_ALGORITHM],
-        )
-    except JWTError:
-        return None
-    if payload.get("purpose") != "agent_install":
-        return None
-    aid = payload.get("agent_id")
-    return int(aid) if isinstance(aid, int) else None
+    return install_tokens.verify(token)
 
 _WINDOWS_AGENT_BINARIES = {
     "amd64": "certdax-agent-windows-amd64.exe",

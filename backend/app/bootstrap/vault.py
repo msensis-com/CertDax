@@ -70,6 +70,8 @@ path "{KV_MOUNT}/metadata/bootstrap/*"  {{ capabilities = ["list", "delete"] }}
 path "{TRANSIT_MOUNT}/encrypt/customer-certs"  {{ capabilities = ["update"] }}
 path "{TRANSIT_MOUNT}/decrypt/customer-certs"  {{ capabilities = ["update"] }}
 path "{TRANSIT_MOUNT}/rewrap/customer-certs"   {{ capabilities = ["update"] }}
+path "{TRANSIT_MOUNT}/sign/install-tokens"     {{ capabilities = ["update"] }}
+path "{TRANSIT_MOUNT}/keys/install-tokens"     {{ capabilities = ["read"] }}
 path "auth/approle/role/agent-*"               {{ capabilities = ["create", "read", "update", "delete"] }}
 path "auth/approle/role/agent-*/role-id"       {{ capabilities = ["read"] }}
 path "auth/approle/role/agent-*/secret-id"     {{ capabilities = ["update"] }}
@@ -265,21 +267,43 @@ def _put_pki_role(
 def _setup_transit(client: hvac.Client) -> None:
     try:
         client.secrets.transit.read_key(name="customer-certs", mount_point=TRANSIT_MOUNT)
+    except Exception:
+        logger.info("Creating Transit key 'customer-certs'")
+        client.secrets.transit.create_key(
+            name="customer-certs",
+            # Allow rotation but disallow deletion as a safety belt — losing
+            # this key means losing every customer private key.
+            exportable=False,
+            allow_plaintext_backup=False,
+            key_type="aes256-gcm96",
+            mount_point=TRANSIT_MOUNT,
+        )
+        client.secrets.transit.update_key_configuration(
+            name="customer-certs",
+            deletion_allowed=False,
+            mount_point=TRANSIT_MOUNT,
+        )
+
+    # Asymmetric Ed25519 key used to sign one-shot install-token JWTs.
+    # The private half never leaves Vault; the backend fetches the public
+    # key on first verify and caches it in-process. Rotating this key
+    # invalidates outstanding install tokens, which is the desired
+    # behaviour after a suspected compromise.
+    try:
+        client.secrets.transit.read_key(name="install-tokens", mount_point=TRANSIT_MOUNT)
         return
     except Exception:
         pass
-    logger.info("Creating Transit key 'customer-certs'")
+    logger.info("Creating Transit key 'install-tokens'")
     client.secrets.transit.create_key(
-        name="customer-certs",
-        # Allow rotation but disallow deletion as a safety belt — losing
-        # this key means losing every customer private key.
+        name="install-tokens",
         exportable=False,
         allow_plaintext_backup=False,
-        key_type="aes256-gcm96",
+        key_type="ed25519",
         mount_point=TRANSIT_MOUNT,
     )
     client.secrets.transit.update_key_configuration(
-        name="customer-certs",
+        name="install-tokens",
         deletion_allowed=False,
         mount_point=TRANSIT_MOUNT,
     )
