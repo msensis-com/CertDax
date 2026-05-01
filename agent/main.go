@@ -119,26 +119,26 @@ func setupLogging() func() {
 // Phase 4 (OpenBao integration) replaces the old static-token model
 // with an mTLS identity issued by Vault. The config now contains:
 //
-//   backend_url:  where the backend lives (https://...). Used for all
-//                 deployment API calls; mTLS-authenticated.
-//   agent_id:     numeric id assigned by the backend at enrolment.
-//                 Embedded in common_name; used by the backend to
-//                 authorise the cert.
-//   common_name:  the X.509 CN we will request, e.g.
-//                 "42.agents.certdax.internal". Provided by the backend
-//                 in the enrolment bundle so the agent does not have
-//                 to reconstruct it.
-//   vault_addr:   where Vault lives (the agent talks directly to it).
-//   role_id:      AppRole role id (public, baked into the bundle).
-//   wrap_token:   single-use response-wrap token. Consumed at first
-//                 boot to obtain the secret_id, then scrubbed from the
-//                 config file.
-//   state_dir:    where cert.pem / cert.key / ca.pem / vault_token live.
-//   pki_mount /
-//   pki_role:     where to issue from. Defaults match the backend
-//                 bootstrap (pki_internal / agent).
-//   cert_ttl:     requested TTL when issuing certs. Defaults to 24h.
-//   poll_interval: deployment poll interval, seconds.
+//	backend_url:  where the backend lives (https://...). Used for all
+//	              deployment API calls; mTLS-authenticated.
+//	agent_id:     numeric id assigned by the backend at enrolment.
+//	              Embedded in common_name; used by the backend to
+//	              authorise the cert.
+//	common_name:  the X.509 CN we will request, e.g.
+//	              "42.agents.certdax.internal". Provided by the backend
+//	              in the enrolment bundle so the agent does not have
+//	              to reconstruct it.
+//	vault_addr:   where Vault lives (the agent talks directly to it).
+//	role_id:      AppRole role id (public, baked into the bundle).
+//	wrap_token:   single-use response-wrap token. Consumed at first
+//	              boot to obtain the secret_id, then scrubbed from the
+//	              config file.
+//	state_dir:    where cert.pem / cert.key / ca.pem / vault_token live.
+//	pki_mount /
+//	pki_role:     where to issue from. Defaults match the backend
+//	              bootstrap (pki_internal / agent).
+//	cert_ttl:     requested TTL when issuing certs. Defaults to 24h.
+//	poll_interval: deployment poll interval, seconds.
 //
 // ca_chain_pem may be present on first boot only; the installer pastes
 // it from the enrolment bundle. We persist it to <state_dir>/ca.pem

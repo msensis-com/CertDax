@@ -133,7 +133,7 @@ func acquireVaultToken(cfg *Config, vc *vaultClient) (string, error) {
 	return token, nil
 }
 
-// clearWrapTokenFromConfig removes the ``wrap_token:`` line from the
+// clearWrapTokenFromConfig removes the “wrap_token:“ line from the
 // on-disk YAML config. We do not fully re-serialise the file because
 // that would lose comments and operator-specific formatting; a simple
 // line-based filter is enough for our use case.

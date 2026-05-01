@@ -30,8 +30,8 @@ import (
 // connect with a vanilla http.Client. In production it is reachable
 // over TLS using the same internal CA chain that signs our agent cert.
 type vaultClient struct {
-	addr   string
-	hc     *http.Client
+	addr string
+	hc   *http.Client
 }
 
 func newVaultClient(addr string, caPEM []byte) *vaultClient {
@@ -158,7 +158,7 @@ func (v *vaultClient) RenewToken(token string) (ttl time.Duration, err error) {
 }
 
 // IssueCert asks the configured PKI role to issue a fresh client cert
-// for ``commonName``. The Vault role must allow this CN — the backend
+// for “commonName“. The Vault role must allow this CN — the backend
 // scopes the per-agent policy so each agent can only issue its own.
 type issuedCert struct {
 	CertPEM    string
@@ -170,9 +170,9 @@ type issuedCert struct {
 
 func (v *vaultClient) IssueCert(token, pkiMount, role, commonName, ttl string) (*issuedCert, error) {
 	body := map[string]string{
-		"common_name": commonName,
-		"ttl":         ttl,
-		"format":      "pem",
+		"common_name":        commonName,
+		"ttl":                ttl,
+		"format":             "pem",
 		"private_key_format": "pkcs8",
 	}
 	resp, err := v.do("POST", pkiMount+"/issue/"+role, token, body)

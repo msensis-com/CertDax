@@ -90,7 +90,7 @@ func loadCert(stateDir string) (cert *x509.Certificate, certPEM, keyPEM []byte, 
 	return parsed, certPEM, keyPEM, nil
 }
 
-// certExpiringSoon reports whether ``cert`` should be replaced. We
+// certExpiringSoon reports whether “cert“ should be replaced. We
 // renew at 50% of the certificate's lifetime so a single failed renew
 // still leaves us with plenty of margin before the cert is invalid.
 func certExpiringSoon(cert *x509.Certificate, now time.Time) bool {
