@@ -1,0 +1,209 @@
+package main
+
+// First-time and ongoing enrolment against Vault.
+//
+// Boot-time decision tree:
+//
+//   1. If <state>/cert.pem exists and is not yet at 50% lifetime, use
+//      it as-is. Skip Vault entirely.
+//   2. Otherwise we need a fresh certificate. Acquire a Vault token:
+//      - Prefer the cached <state>/vault_token if it still works
+//        (renew-self succeeds).
+//      - Else perform an AppRole login. If config.WrapToken is set
+//        we first unwrap it to obtain the secret_id; otherwise we use
+//        config.SecretID (set only by tests).
+//   3. Use the Vault token to issue a new mTLS client cert from the
+//      configured PKI role. Persist cert + key + token to disk.
+//   4. After a successful first-time enrolment, scrub the wrap_token
+//      from the on-disk config so a subsequent restart does not try to
+//      unwrap it again (it is single-use anyway, but failing loud on
+//      the second boot would mask the real cause).
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"strings"
+	"time"
+)
+
+// ensureCertificate makes sure <state>/cert.pem and <state>/cert.key
+// hold a valid, fresh mTLS client cert. Returns the path to the cert
+// and key files for the caller to load into a tls.Config.
+func ensureCertificate(cfg *Config) error {
+	if err := ensureStateDir(cfg.StateDir); err != nil {
+		return err
+	}
+
+	// Step 1: do we already have a usable cert on disk?
+	if cert, _, _, err := loadCert(cfg.StateDir); err == nil {
+		if !certExpiringSoon(cert, time.Now()) {
+			log.Printf("[INFO] Using existing mTLS cert (CN=%s, expires %s)", cert.Subject.CommonName, cert.NotAfter.Format(time.RFC3339))
+			return nil
+		}
+		log.Printf("[INFO] Existing mTLS cert is past 50%% lifetime; renewing")
+	}
+
+	// Step 2: get a Vault token.
+	caPEM, _ := readStateFile(cfg.StateDir, stateCAPEM)
+	if len(caPEM) == 0 && cfg.CAChainPEM != "" {
+		// First boot: the installer wrote the CA chain into the config
+		// rather than the state dir. Persist it now so future boots
+		// don't depend on the config file containing it.
+		if err := writeStateFile(cfg.StateDir, stateCAPEM, []byte(cfg.CAChainPEM), 0644); err != nil {
+			return fmt.Errorf("persist ca chain: %w", err)
+		}
+		caPEM = []byte(cfg.CAChainPEM)
+	}
+
+	vc := newVaultClient(cfg.VaultAddr, caPEM)
+	token, err := acquireVaultToken(cfg, vc)
+	if err != nil {
+		return err
+	}
+
+	// Step 3: issue the client cert.
+	log.Printf("[INFO] Requesting new mTLS client cert from Vault (CN=%s)", cfg.CommonName)
+	issued, err := vc.IssueCert(token, cfg.PKIMount, cfg.PKIRole, cfg.CommonName, cfg.CertTTL)
+	if err != nil {
+		return fmt.Errorf("issue client cert: %w", err)
+	}
+
+	if err := writeStateFile(cfg.StateDir, stateCertPEM, []byte(issued.CertPEM), 0644); err != nil {
+		return fmt.Errorf("write cert.pem: %w", err)
+	}
+	if err := writeStateFile(cfg.StateDir, stateCertKey, []byte(issued.KeyPEM), 0600); err != nil {
+		return fmt.Errorf("write cert.key: %w", err)
+	}
+	if err := writeStateFile(cfg.StateDir, stateCertSerial, []byte(issued.Serial), 0644); err != nil {
+		return fmt.Errorf("write cert.serial: %w", err)
+	}
+	if err := writeStateFile(cfg.StateDir, stateVaultToken, []byte(token), 0600); err != nil {
+		return fmt.Errorf("write vault_token: %w", err)
+	}
+	log.Printf("[INFO] mTLS cert issued (serial=%s)", issued.Serial)
+
+	// Step 4: clear the wrap_token from the on-disk config. Best-effort:
+	// failure to rewrite the config does not break the agent.
+	if cfg.WrapToken != "" {
+		clearWrapTokenFromConfig(cfg.configPath)
+		cfg.WrapToken = ""
+	}
+	return nil
+}
+
+func acquireVaultToken(cfg *Config, vc *vaultClient) (string, error) {
+	// Try the cached token first.
+	if cached, err := readStateFile(cfg.StateDir, stateVaultToken); err == nil && len(cached) > 0 {
+		token := strings.TrimSpace(string(cached))
+		if _, err := vc.RenewToken(token); err == nil {
+			log.Printf("[INFO] Reused cached Vault token")
+			return token, nil
+		}
+		log.Printf("[INFO] Cached Vault token rejected; falling back to AppRole login")
+	}
+
+	// Need to obtain a secret_id.
+	secretID := cfg.SecretID
+	if secretID == "" {
+		if cfg.WrapToken == "" {
+			return "", errors.New("no cached vault token, no wrap_token in config, and no secret_id supplied — agent must be re-enrolled")
+		}
+		log.Printf("[INFO] Unwrapping operator-supplied wrap token")
+		s, err := vc.Unwrap(cfg.WrapToken)
+		if err != nil {
+			return "", fmt.Errorf("unwrap wrap_token: %w", err)
+		}
+		secretID = s
+	}
+
+	if cfg.RoleID == "" {
+		return "", errors.New("config.role_id is empty — cannot perform AppRole login")
+	}
+	log.Printf("[INFO] Performing AppRole login")
+	token, ttl, err := vc.AppRoleLogin(cfg.RoleID, secretID)
+	if err != nil {
+		return "", fmt.Errorf("approle login: %w", err)
+	}
+	log.Printf("[INFO] Vault AppRole login OK (token TTL %s)", ttl)
+	if err := writeStateFile(cfg.StateDir, stateVaultToken, []byte(token), 0600); err != nil {
+		log.Printf("[WARN] Could not persist vault token: %v", err)
+	}
+	return token, nil
+}
+
+// clearWrapTokenFromConfig removes the ``wrap_token:`` line from the
+// on-disk YAML config. We do not fully re-serialise the file because
+// that would lose comments and operator-specific formatting; a simple
+// line-based filter is enough for our use case.
+func clearWrapTokenFromConfig(path string) {
+	if path == "" {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(raw), "\n")
+	out := make([]string, 0, len(lines))
+	stripped := false
+	for _, l := range lines {
+		t := strings.TrimSpace(l)
+		if !stripped && strings.HasPrefix(t, "wrap_token:") {
+			stripped = true
+			continue
+		}
+		out = append(out, l)
+	}
+	if !stripped {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strings.Join(out, "\n")), 0600); err != nil {
+		log.Printf("[WARN] Could not rewrite config without wrap_token: %v", err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		log.Printf("[WARN] Could not replace config: %v", err)
+		_ = os.Remove(tmp)
+		return
+	}
+	log.Printf("[INFO] wrap_token consumed and removed from %s", path)
+}
+
+// renewLoop is run as a goroutine for the lifetime of the agent. It
+// renews the Vault token at 50% TTL and re-issues the mTLS cert at
+// 50% lifetime. Both operations are idempotent and safe to retry.
+func (a *Agent) renewLoop(stop <-chan struct{}) {
+	check := time.NewTicker(15 * time.Minute)
+	defer check.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-check.C:
+		}
+		a.maybeRenewCert()
+	}
+}
+
+func (a *Agent) maybeRenewCert() {
+	cert, _, _, err := loadCert(a.config.StateDir)
+	if err != nil {
+		log.Printf("[WARN] renew check: cannot load cert: %v", err)
+		return
+	}
+	if !certExpiringSoon(cert, time.Now()) {
+		return
+	}
+	log.Printf("[INFO] Renewing mTLS client cert")
+	if err := ensureCertificate(&a.config); err != nil {
+		log.Printf("[WARN] cert renewal failed (will retry): %v", err)
+		return
+	}
+	// Rebuild the HTTP client with the new cert+key.
+	if err := a.rebuildHTTPClient(); err != nil {
+		log.Printf("[WARN] could not rebuild mTLS client after renewal: %v", err)
+	}
+}

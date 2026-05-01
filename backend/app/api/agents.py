@@ -745,10 +745,11 @@ INSTALL_SCRIPT_TEMPLATE = r"""#!/bin/sh
 set -e
 
 API_URL="{api_url}"
-AGENT_TOKEN="{agent_token}"
+INSTALL_TOKEN="{install_token}"
 INSTALL_DIR="/usr/local/bin"
 BINARY_NAME="certdax-agent"
 CONFIG_DIR="/etc/certdax"
+STATE_DIR="/var/lib/certdax"
 
 # Detect architecture
 ARCH=$(uname -m)
@@ -764,13 +765,14 @@ echo "CertDax Agent Installer"
 echo "==========================="
 echo "Agent:        {agent_name}"
 echo "Architecture: ${{ARCH}} (${{GOARCH}})"
-echo "API URL:      ${{API_URL}}"
+echo "Backend URL:  ${{API_URL}}"
+echo "Vault URL:    {vault_addr}"
 echo ""
 
 # Download binary
 DOWNLOAD_URL="${{API_URL}}/api/agents/install/binary/${{GOARCH}}"
 echo "Downloading agent binary..."
-curl -fsSL -H "Authorization: Bearer ${{AGENT_TOKEN}}" -o /tmp/${{BINARY_NAME}} "${{DOWNLOAD_URL}}" || {{
+curl -fsSL -H "Authorization: Bearer ${{INSTALL_TOKEN}}" -o /tmp/${{BINARY_NAME}} "${{DOWNLOAD_URL}}" || {{
   echo "Error: could not download binary. Make sure the binaries are available on the server."
   echo "Alternative: manually copy the binary to ${{INSTALL_DIR}}/${{BINARY_NAME}}"
   echo ""
@@ -784,12 +786,20 @@ if [ -z "${{SKIP_BINARY}}" ]; then
   echo "Installed binary to ${{INSTALL_DIR}}/${{BINARY_NAME}}"
 fi
 
-# Create config
-mkdir -p "${{CONFIG_DIR}}"
+# Create config + state dirs
+mkdir -p "${{CONFIG_DIR}}" "${{STATE_DIR}}"
+chmod 700 "${{STATE_DIR}}"
 cat > "${{CONFIG_DIR}}/config.yaml" <<YAML
-api_url: "${{API_URL}}"
-agent_token: "${{AGENT_TOKEN}}"
+backend_url: "${{API_URL}}"
+agent_id: {agent_id}
+common_name: "{common_name}"
+vault_addr: "{vault_addr}"
+role_id: "{role_id}"
+wrap_token: "{wrap_token}"
+state_dir: "${{STATE_DIR}}"
 poll_interval: 30
+ca_chain_pem: |
+{ca_chain_indented}
 YAML
 chmod 600 "${{CONFIG_DIR}}/config.yaml"
 echo "Config written to ${{CONFIG_DIR}}/config.yaml"
@@ -851,9 +861,17 @@ def get_install_script(
         except Exception:
             raise HTTPException(status_code=401, detail="Invalid token")
 
-    # Generate a new token for this install
+    # Generate a one-shot install bearer token. This is used ONLY by the
+    # install script to download the signed binary; the running agent
+    # authenticates via mTLS, not via this token. The bearer path is
+    # removed entirely in Phase 4d.
     token, token_hash = generate_agent_token()
     target.agent_token_hash = token_hash
+
+    # Mint a fresh enrolment bundle (drops any old AppRole). The wrap_token
+    # is single-use and short-lived; it must be embedded in the install
+    # script and consumed by the agent on first start.
+    bundle = agent_enrolment.enrol_agent(target)
     db.commit()
 
     # Determine API URL: prefer DB setting, then env var, then forwarded headers, then request
@@ -873,10 +891,20 @@ def get_install_script(
         else:
             api_url = str(request.base_url).rstrip("/")
 
+    ca_chain_indented = "\n".join(
+        "    " + line for line in bundle.ca_chain_pem.splitlines()
+    )
+
     script = INSTALL_SCRIPT_TEMPLATE.format(
         agent_name=target.name,
         api_url=api_url,
-        agent_token=token,
+        install_token=token,
+        agent_id=bundle.agent_id,
+        common_name=bundle.common_name,
+        vault_addr=bundle.vault_addr,
+        role_id=bundle.role_id,
+        wrap_token=bundle.wrap_token,
+        ca_chain_indented=ca_chain_indented,
     )
     return PlainTextResponse(content=script, media_type="text/plain")
 
@@ -1163,14 +1191,21 @@ def get_windows_install_script(
         else:
             api_url = str(request.base_url).rstrip("/")
 
-    # Generate a new token
+    # Generate a one-shot install bearer token for the binary download.
+    # Removed entirely in Phase 4d.
     token, token_hash = generate_agent_token()
     target.agent_token_hash = token_hash
+
+    # Mint a fresh enrolment bundle (drops any old AppRole).
+    bundle = agent_enrolment.enrol_agent(target)
     db.commit()
 
     auth_header = f'Authorization: Bearer {token}'
     binary_base_url = f"{api_url}/api/agents/{agent_id}/install/windows-binary?ca_id={ca_id}"
     ca_cert_url = f"{api_url}/api/agents/{agent_id}/install/ca-cert?ca_id={ca_id}"
+
+    # Indent CA chain for here-string in YAML
+    ca_chain_indented = "\n".join("  " + line for line in bundle.ca_chain_pem.splitlines())
 
     script = f"""#Requires -RunAsAdministrator
 # CertDax Windows Agent Installer
@@ -1181,10 +1216,16 @@ $ErrorActionPreference = "Stop"
 
 $AgentName  = "{target.name}"
 $ApiUrl     = "{api_url}"
-$AgentToken = "{token}"
+$InstallToken = "{token}"
+$VaultAddr  = "{bundle.vault_addr}"
+$AgentId    = {bundle.agent_id}
+$CommonName = "{bundle.common_name}"
+$RoleId     = "{bundle.role_id}"
+$WrapToken  = "{bundle.wrap_token}"
 $InstallDir = "C:\\ProgramData\\CertDax"
 $BinaryPath = "$InstallDir\\certdax-agent.exe"
 $ConfigPath = "$InstallDir\\config.yaml"
+$StateDir   = "$InstallDir\\state"
 $ServiceName = "CertDaxAgent"
 
 Write-Host "CertDax Agent Installer" -ForegroundColor Cyan
@@ -1207,7 +1248,7 @@ Write-Host ""
 
 $BinaryUrl  = "{binary_base_url}&arch=$Arch"
 $CaCertUrl  = "{ca_cert_url}"
-$headers    = @{{ Authorization = "Bearer $AgentToken" }}
+$headers    = @{{ Authorization = "Bearer $InstallToken" }}
 
 # Step 1 – Install CA certificate into Trusted Root + Trusted Publishers
 # Adding to TrustedPublisher suppresses the SmartScreen reputation warning for this CA.
@@ -1233,10 +1274,18 @@ Write-Host "   Binary downloaded to $BinaryPath" -ForegroundColor Green
 
 # Step 3 – Write configuration file
 Write-Host "[3/4] Writing configuration..." -ForegroundColor Yellow
+New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
 @"
-api_url: "$ApiUrl"
-agent_token: "$AgentToken"
+backend_url: "$ApiUrl"
+agent_id: $AgentId
+common_name: "$CommonName"
+vault_addr: "$VaultAddr"
+role_id: "$RoleId"
+wrap_token: "$WrapToken"
+state_dir: "$StateDir"
 poll_interval: 30
+ca_chain_pem: |
+{ca_chain_indented}
 "@ | Set-Content -Path $ConfigPath -Encoding UTF8
 Write-Host "   Config written to $ConfigPath" -ForegroundColor Green
 

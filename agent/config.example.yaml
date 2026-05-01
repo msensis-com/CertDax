@@ -1,11 +1,49 @@
 # CertDax Agent Configuration
-# Copy this file to config.yaml and fill in the values
+# Copy this file to /etc/certdax/config.yaml (Linux) or
+# %ProgramData%\CertDax\config.yaml (Windows) and fill in the values
+# from the enrolment bundle the CertDax UI showed you when you created
+# this agent.
 
-# URL of the CertDax API server
-api_url: "https://certdax.example.com"
+# URL of the CertDax backend (mTLS endpoint)
+backend_url: "https://certdax.example.com"
 
-# Agent token (obtained when creating a deployment target in the UI)
-agent_token: "your-agent-token-here"
+# Numeric agent id assigned by the backend.
+agent_id: 0
 
-# How often to check for new deployments (in seconds)
+# X.509 common name we will request when issuing our mTLS cert.
+# The backend's per-agent Vault policy only allows this exact CN.
+common_name: "0.agents.certdax.internal"
+
+# OpenBao / Vault address. The agent talks directly to Vault to log in
+# and to issue its own mTLS client certificate.
+vault_addr: "https://vault.example.com:8200"
+
+# AppRole role_id (public, baked into the bundle).
+role_id: ""
+
+# Single-use response-wrap token for the AppRole secret_id. The agent
+# unwraps this on first start, exchanges it for a Vault token, and then
+# scrubs this field from the config file. After that, the cached
+# vault_token in <state_dir> is what the agent uses to renew.
+wrap_token: ""
+
+# State directory: holds cert.pem, cert.key, ca.pem, vault_token.
+# Default: /var/lib/certdax (Linux) or %ProgramData%\CertDax\state (Windows).
+# state_dir: "/var/lib/certdax"
+
+# How often to poll for new deployments (seconds).
 poll_interval: 30
+
+# Vault PKI configuration. Defaults match the backend bootstrap and
+# normally do not need to be changed.
+# pki_mount: "pki_internal"
+# pki_role: "agent"
+# cert_ttl: "24h"
+
+# Internal CA chain (PEM). Set by the installer from the enrolment
+# bundle on first boot; the agent moves it to <state_dir>/ca.pem and
+# this field can then be removed from the config.
+# ca_chain_pem: |
+#   -----BEGIN CERTIFICATE-----
+#   ...
+#   -----END CERTIFICATE-----
