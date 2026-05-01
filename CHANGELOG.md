@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.3.2 — 2026-05-01
+
+### 🔧 Other changes
+- Audit OIDC logins and fix Clear Filters stale state on Audit log page (0250232)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.3.1...v1.3.2)
+
+---
+
+
 ## v1.3.1 — 2026-04-30
 
 ### 🔧 Other changes
