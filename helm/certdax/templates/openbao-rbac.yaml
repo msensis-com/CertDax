@@ -1,0 +1,76 @@
+{{- if .Values.openbao.enabled }}
+---
+# OpenBao server pods run as this SA. The ClusterRoleBinding below
+# grants ``system:auth-delegator`` so OpenBao can validate ServiceAccount
+# JWTs presented by Vault clients (Kubernetes auth method) via the
+# TokenReview API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}-auth-delegator
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "certdax.openbaoFullname" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Bootstrap Job SA. Distinct from the OpenBao server SA so we can scope
+# Secret-write rights tightly to the keys Secret only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "certdax.openbaoBootstrapSAName" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao-bootstrap
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "certdax.openbaoBootstrapSAName" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao-bootstrap
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
+      - {{ include "certdax.openbaoKeysSecretName" . }}
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    # Listed without resourceNames because ``create`` cannot be scoped
+    # to a single name in RBAC. We keep this rule narrow by limiting
+    # the verb to ``create`` only.
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "certdax.openbaoBootstrapSAName" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "certdax.openbaoBootstrapSAName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "certdax.openbaoBootstrapSAName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

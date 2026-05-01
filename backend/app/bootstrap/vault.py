@@ -55,6 +55,23 @@ PKI_MOUNT = os.environ.get("VAULT_PKI_MOUNT", "pki_internal")
 # backend can read them on startup.
 BOOTSTRAP_OUTPUT_DIR = Path(os.environ.get("BOOTSTRAP_OUTPUT_DIR", "/vault-bootstrap"))
 
+# When set, the bootstrap configures Vault's Kubernetes auth method
+# instead of writing AppRole credentials to a shared volume. The
+# backend then logs in using its own ServiceAccount JWT (RFC 0001
+# §9.1, "Helm path"). All BOOTSTRAP_K8S_* env vars are required when
+# this is enabled.
+BOOTSTRAP_MODE = os.environ.get("BOOTSTRAP_MODE", "approle").lower()
+BOOTSTRAP_K8S_HOST = os.environ.get("BOOTSTRAP_K8S_HOST", "https://kubernetes.default.svc")
+BOOTSTRAP_K8S_CA_CERT = os.environ.get(
+    "BOOTSTRAP_K8S_CA_CERT", "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+)
+BOOTSTRAP_K8S_JWT_PATH = os.environ.get(
+    "BOOTSTRAP_K8S_JWT_PATH", "/var/run/secrets/kubernetes.io/serviceaccount/token"
+)
+BOOTSTRAP_K8S_BACKEND_SA = os.environ.get("BOOTSTRAP_K8S_BACKEND_SA", "")
+BOOTSTRAP_K8S_BACKEND_NS = os.environ.get("BOOTSTRAP_K8S_BACKEND_NS", "")
+BOOTSTRAP_K8S_BACKEND_ROLE = os.environ.get("BOOTSTRAP_K8S_BACKEND_ROLE", "certdax-backend")
+
 # Identifying details for the internal CA. These values appear in every
 # certificate issued for internal mTLS, so keep them generic.
 INTERNAL_CA_COMMON_NAME = "CertDax Internal Root CA"
@@ -105,8 +122,11 @@ def main() -> int:
     _setup_transit(client)
     _enable_approle(client)
     _put_policy(client, "certdax-backend", BACKEND_POLICY)
-    role_id, secret_id = _setup_backend_approle(client)
-    _write_backend_credentials(role_id, secret_id)
+    if BOOTSTRAP_MODE == "kubernetes":
+        _setup_kubernetes_auth(client)
+    else:
+        role_id, secret_id = _setup_backend_approle(client)
+        _write_backend_credentials(role_id, secret_id)
     _mark_done(client)
     logger.info("Bootstrap complete")
     return 0
@@ -175,6 +195,9 @@ def _enable_engines(client: hvac.Client) -> None:
     if "approle/" not in auth:
         logger.info("Enabling AppRole auth method")
         client.sys.enable_auth_method(method_type="approle")
+    if BOOTSTRAP_MODE == "kubernetes" and "kubernetes/" not in auth:
+        logger.info("Enabling Kubernetes auth method")
+        client.sys.enable_auth_method(method_type="kubernetes")
 
 
 def _enable_audit(client: hvac.Client) -> None:
@@ -334,6 +357,52 @@ def _setup_backend_approle(client: hvac.Client) -> tuple[str, str]:
     secret_id_resp = client.auth.approle.generate_secret_id(role_name=role_name)
     secret_id = secret_id_resp["data"]["secret_id"]
     return role_id, secret_id
+
+
+def _setup_kubernetes_auth(client: hvac.Client) -> None:
+    """Configure Vault's Kubernetes auth method for the Helm path.
+
+    The bootstrap Job runs inside the cluster with its own
+    ServiceAccount JWT, which Vault uses as the ``token_reviewer_jwt``
+    to validate inbound login requests. We then create a single role
+    (``certdax-backend``) bound to the backend ServiceAccount in the
+    release namespace.
+    """
+    if not (BOOTSTRAP_K8S_BACKEND_SA and BOOTSTRAP_K8S_BACKEND_NS):
+        raise RuntimeError(
+            "BOOTSTRAP_MODE=kubernetes requires BOOTSTRAP_K8S_BACKEND_SA "
+            "and BOOTSTRAP_K8S_BACKEND_NS to be set"
+        )
+    try:
+        ca_cert = Path(BOOTSTRAP_K8S_CA_CERT).read_text()
+    except OSError as exc:
+        raise RuntimeError(f"Cannot read kubernetes CA cert: {exc}") from exc
+    try:
+        reviewer_jwt = Path(BOOTSTRAP_K8S_JWT_PATH).read_text().strip()
+    except OSError as exc:
+        raise RuntimeError(f"Cannot read kubernetes SA JWT: {exc}") from exc
+
+    logger.info("Configuring Kubernetes auth (host=%s)", BOOTSTRAP_K8S_HOST)
+    client.auth.kubernetes.configure(
+        kubernetes_host=BOOTSTRAP_K8S_HOST,
+        kubernetes_ca_cert=ca_cert,
+        token_reviewer_jwt=reviewer_jwt,
+    )
+
+    logger.info(
+        "Creating Kubernetes role '%s' bound to %s/%s",
+        BOOTSTRAP_K8S_BACKEND_ROLE,
+        BOOTSTRAP_K8S_BACKEND_NS,
+        BOOTSTRAP_K8S_BACKEND_SA,
+    )
+    client.auth.kubernetes.create_role(
+        name=BOOTSTRAP_K8S_BACKEND_ROLE,
+        bound_service_account_names=[BOOTSTRAP_K8S_BACKEND_SA],
+        bound_service_account_namespaces=[BOOTSTRAP_K8S_BACKEND_NS],
+        token_policies=["certdax-backend"],
+        token_ttl="1h",
+        token_max_ttl="24h",
+    )
 
 
 def _write_backend_credentials(role_id: str, secret_id: str) -> None:

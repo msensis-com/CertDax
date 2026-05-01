@@ -1,0 +1,134 @@
+{{- if .Values.openbao.enabled }}
+---
+# One-shot Job that initialises and unseals the OpenBao cluster on
+# fresh install. On subsequent helm upgrades the Job re-runs but
+# becomes a no-op (init returns "already initialized", and the unseal
+# loop just confirms the cluster is unsealed).
+#
+# Unseal/recovery keys + the initial root token are stored in a
+# Kubernetes Secret in the release namespace. Treat that Secret as
+# break-glass material: copy it offline + delete from the cluster
+# once you've rotated the root token.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}-init
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao-init
+  annotations:
+    # Pre-install + pre-upgrade so we always converge to "unsealed"
+    # before the bootstrap Job (which runs as a regular post-install
+    # hook) tries to talk to Vault.
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "0"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        {{- include "certdax.openbaoSelectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: openbao-init
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ include "certdax.openbaoBootstrapSAName" . }}
+      containers:
+        - name: init
+          image: "{{ .Values.openbao.init.image.repository }}:{{ .Values.openbao.init.image.tag }}"
+          env:
+            - name: BAO_ADDR
+              value: {{ include "certdax.vaultAddr" . | quote }}
+            - name: KEYS_SECRET
+              value: {{ include "certdax.openbaoKeysSecretName" . | quote }}
+            - name: NAMESPACE
+              value: {{ .Release.Namespace | quote }}
+            - name: KEY_SHARES
+              value: {{ .Values.openbao.init.keyShares | quote }}
+            - name: KEY_THRESHOLD
+              value: {{ .Values.openbao.init.keyThreshold | quote }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+
+              # Tiny kubectl needed to read/write the Secret. We keep
+              # the dependency local to this Job so the Vault server
+              # image stays clean.
+              if ! command -v kubectl >/dev/null 2>&1; then
+                apk add --no-cache curl jq >/dev/null 2>&1 || true
+                KUBECTL_VERSION=$(curl -sL https://dl.k8s.io/release/stable.txt)
+                curl -sL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /tmp/kubectl
+                chmod +x /tmp/kubectl
+                export PATH="/tmp:${PATH}"
+              fi
+
+              echo "[init] waiting for OpenBao at ${BAO_ADDR}..."
+              for i in $(seq 1 60); do
+                # Any HTTP response (even 501 "not initialized") means
+                # the listener is up — that's all we need to proceed.
+                if curl -fsS -o /dev/null -w '%{http_code}' "${BAO_ADDR}/v1/sys/health" | grep -qE '^(200|429|472|473|501|503)$'; then
+                  break
+                fi
+                sleep 2
+              done
+
+              # 1. Initialise the cluster if necessary.
+              status=$(curl -sS "${BAO_ADDR}/v1/sys/init")
+              initialised=$(echo "${status}" | jq -r '.initialized // false')
+              if [ "${initialised}" != "true" ]; then
+                echo "[init] initialising cluster (shares=${KEY_SHARES} threshold=${KEY_THRESHOLD})"
+                init_resp=$(curl -fsS -X POST -d "{\"secret_shares\":${KEY_SHARES},\"secret_threshold\":${KEY_THRESHOLD}}" "${BAO_ADDR}/v1/sys/init")
+                # Persist into a Kubernetes Secret. ``--save-config`` is
+                # avoided so we don't leak the keys into an annotation.
+                root_token=$(echo "${init_resp}" | jq -r '.root_token')
+                # Build a literal-flag list dynamically so we can write
+                # arbitrary numbers of unseal keys.
+                set -- --from-literal=root-token="${root_token}"
+                idx=0
+                for key in $(echo "${init_resp}" | jq -r '.keys_base64[]'); do
+                  set -- "$@" --from-literal="unseal-key-${idx}=${key}"
+                  idx=$((idx + 1))
+                done
+                # ``--dry-run=client -o yaml | kubectl apply`` so this
+                # works whether the Secret pre-exists or not.
+                kubectl create secret generic "${KEYS_SECRET}" -n "${NAMESPACE}" "$@" \
+                  --dry-run=client -o yaml | kubectl apply -f -
+                echo "[init] unseal keys + root token written to secret/${KEYS_SECRET}"
+              else
+                echo "[init] cluster already initialised"
+              fi
+
+              # 2. Unseal every replica until Vault reports unsealed.
+              # We may have started with sealed pods after a node
+              # restart; replay the keys until the active node is
+              # ready.
+              for i in $(seq 1 60); do
+                sealed=$(curl -sS "${BAO_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
+                if [ "${sealed}" = "false" ]; then
+                  echo "[init] cluster is unsealed"
+                  break
+                fi
+                echo "[init] unsealing..."
+                idx=0
+                while true; do
+                  key=$(kubectl get secret "${KEYS_SECRET}" -n "${NAMESPACE}" -o jsonpath="{.data.unseal-key-${idx}}" 2>/dev/null | base64 -d || true)
+                  if [ -z "${key}" ]; then
+                    break
+                  fi
+                  curl -fsS -X POST -d "{\"key\":\"${key}\"}" "${BAO_ADDR}/v1/sys/unseal" >/dev/null || true
+                  idx=$((idx + 1))
+                done
+                sleep 2
+              done
+
+              # 3. Final readiness check — fail the Job if still sealed
+              # so the bootstrap Job won't even start.
+              sealed=$(curl -sS "${BAO_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
+              if [ "${sealed}" != "false" ]; then
+                echo "[init] FATAL: cluster did not unseal in time"
+                exit 1
+              fi
+{{- end }}

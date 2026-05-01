@@ -100,6 +100,67 @@ certdax:
   externalDatabaseUrl: ""
 
 # ============================================================
+# OpenBao (built-in)
+# ============================================================
+# CertDax keeps every long-lived secret (customer private keys,
+# agent AppRole credentials, mTLS PKI) in OpenBao. The chart can
+# either provision a single-node OpenBao alongside CertDax or
+# point at an external instance you already operate.
+#
+# Production sizing tip: for HA, set replicaCount=3 and switch
+# storage.type to "raft" — see helm/certdax/README.md for the
+# full Raft layout (this default chart ships single-node).
+openbao:
+  enabled: true
+  image:
+    repository: openbao/openbao
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 8200
+  storage:
+    # "file" (single node, PVC) or "raft" (HA — chart support coming
+    # in a follow-up release; for now use replicaCount: 1 + file).
+    type: file
+    size: 4Gi
+    storageClass: ""
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  # The init Job runs ``vault operator init`` on first install and
+  # stores the unseal/recovery keys in a Kubernetes Secret. Set
+  # auto-unseal options here if you want to use a cloud KMS instead.
+  init:
+    image:
+      repository: openbao/openbao
+      tag: "2.0.0"
+    keyShares: 1
+    keyThreshold: 1
+    # Name of the Secret that will hold init keys + root token. Created
+    # in the release namespace.
+    secretName: ""  # defaults to "<release>-openbao-keys"
+  # Vault address used by the backend and bootstrap Job.
+  externalAddr: ""  # set when openbao.enabled=false to point elsewhere
+
+# ============================================================
+# CertDax → Vault wiring
+# ============================================================
+vault:
+  # Auth method the backend uses to log in to Vault. ``kubernetes``
+  # is the default for Helm deployments.
+  authMethod: kubernetes
+  k8sRole: certdax-backend
+  kvMount: secret
+  transitMount: transit
+  pkiMount: pki_internal
+
+# ============================================================
 # Ingress
 # ============================================================
 ingress:

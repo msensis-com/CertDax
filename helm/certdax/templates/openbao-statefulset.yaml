@@ -1,0 +1,114 @@
+{{- if .Values.openbao.enabled }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+spec:
+  serviceName: {{ include "certdax.openbaoFullname" . }}-internal
+  replicas: {{ .Values.openbao.replicaCount }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "certdax.openbaoSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "certdax.openbaoSelectorLabels" . | nindent 8 }}
+      annotations:
+        # Roll the StatefulSet when the config map changes so the new
+        # listener / storage block is picked up.
+        checksum/config: {{ include (print $.Template.BasePath "/openbao-configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "certdax.openbaoFullname" . }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: openbao
+          image: "{{ .Values.openbao.image.repository }}:{{ .Values.openbao.image.tag }}"
+          imagePullPolicy: {{ .Values.openbao.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              # Render the templated config so node_id / api_addr pick
+              # up the pod's actual identity. Necessary for raft mode;
+              # harmless for file storage.
+              sed \
+                -e "s/REPLACE_NODE_ID/${HOSTNAME}/" \
+                -e "s/POD_IP/${POD_IP}/g" \
+                /etc/openbao/openbao.hcl > /tmp/openbao.hcl
+              exec bao server -config=/tmp/openbao.hcl
+          env:
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: SKIP_SETCAP
+              value: "true"
+            - name: BAO_API_ADDR
+              value: "http://$(POD_IP):8200"
+            - name: BAO_CLUSTER_ADDR
+              value: "http://$(POD_IP):8201"
+          ports:
+            - name: api
+              containerPort: 8200
+              protocol: TCP
+            - name: cluster
+              containerPort: 8201
+              protocol: TCP
+          # ``standbyok=true`` keeps the readiness probe green on Raft
+          # standby nodes so the Service still routes to them; the
+          # active node will forward writes internally. ``sealedcode``
+          # makes a sealed node fail readiness so traffic skips it
+          # until the init Job finishes the unseal loop.
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true&sealedcode=503&uninitcode=503
+              port: api
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /v1/sys/health?standbyok=true&sealedcode=200&uninitcode=200
+              port: api
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /openbao/data
+            - name: config
+              mountPath: /etc/openbao
+              readOnly: true
+            - name: audit
+              mountPath: /openbao/audit
+          resources:
+            {{- toYaml .Values.openbao.resources | nindent 12 }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "certdax.openbaoFullname" . }}-config
+        - name: audit
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.openbao.storage.storageClass }}
+        storageClassName: {{ .Values.openbao.storage.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.openbao.storage.size }}
+{{- end }}
