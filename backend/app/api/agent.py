@@ -15,7 +15,7 @@ from app.schemas.deployment import (
     AgentHeartbeat,
     CertificateDeploymentResponse,
 )
-from app.utils.crypto import decrypt
+from app.services import secret_store
 import base64
 
 router = APIRouter()
@@ -250,7 +250,7 @@ def agent_get_certificate(
 
         private_key_pem = ""
         if ss_cert.private_key_pem_encrypted:
-            private_key_pem = decrypt(ss_cert.private_key_pem_encrypted)
+            private_key_pem = secret_store.decrypt_private_key(ss_cert.private_key_pem_encrypted)
 
         result = {
             "common_name": ss_cert.common_name,
@@ -300,7 +300,7 @@ def agent_get_certificate(
 
     private_key_pem = ""
     if cert.private_key_pem_encrypted:
-        private_key_pem = decrypt(cert.private_key_pem_encrypted)
+        private_key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
 
     deploy_format = deployment.deploy_format or "crt"
 

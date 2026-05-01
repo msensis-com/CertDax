@@ -21,7 +21,6 @@ from app.schemas.certificate import (
 )
 from app.services.certificate_service import trigger_certificate_request, trigger_certificate_revoke
 from app.services import secret_store
-from app.utils.crypto import decrypt
 from app.config import settings
 
 router = APIRouter()
@@ -46,7 +45,6 @@ async def dry_run_certificate(
     from app.services.dns_providers import get_dns_provider
     from app.services.acme_service import AcmeClient
     from app.utils.crypto import (
-        encrypt,
         generate_ec_key,
         load_private_key,
         serialize_private_key,
@@ -214,8 +212,8 @@ async def dry_run_certificate(
 
                 yield make_event("Registering ACME account", f"Registering account with contact: mailto:{contact_email}...")
 
-                eab_kid = decrypt(ca_snapshot["eab_kid"]) if ca_snapshot["eab_kid"] else None
-                eab_hmac_key = decrypt(ca_snapshot["eab_hmac_key"]) if ca_snapshot["eab_hmac_key"] else None
+                eab_kid = secret_store.unwrap_with_transit(ca_snapshot["eab_kid"]) if ca_snapshot["eab_kid"] else None
+                eab_hmac_key = secret_store.unwrap_with_transit(ca_snapshot["eab_hmac_key"]) if ca_snapshot["eab_hmac_key"] else None
                 if eab_kid:
                     yield make_event("External Account Binding", f"EAB credentials included (KID: {eab_kid[:8]}...)")
 
@@ -1023,7 +1021,7 @@ def download_zip(
             fullchain = cert.certificate_pem.strip() + "\n" + cert.chain_pem.strip() + "\n"
             zf.writestr(f"{safe_name}/fullchain.pem", fullchain)
         if cert.private_key_pem_encrypted:
-            key_pem = decrypt(cert.private_key_pem_encrypted)
+            key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
             if password:
                 from cryptography.hazmat.primitives import serialization
                 from cryptography.hazmat.primitives.serialization import load_pem_private_key, BestAvailableEncryption
@@ -1075,7 +1073,7 @@ def download_pem(
     elif file_type == "privatekey":
         if not cert.private_key_pem_encrypted:
             raise HTTPException(status_code=404, detail="Private key not available")
-        key_pem = decrypt(cert.private_key_pem_encrypted)
+        key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
         if password:
             from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.serialization import load_pem_private_key, BestAvailableEncryption
@@ -1091,7 +1089,7 @@ def download_pem(
     elif file_type == "combined":
         if not cert.private_key_pem_encrypted:
             raise HTTPException(status_code=404, detail="Private key not available")
-        key_pem = decrypt(cert.private_key_pem_encrypted)
+        key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
         chain = cert.chain_pem or ""
         parts = [key_pem.strip(), cert.certificate_pem.strip()]
         if chain.strip():
@@ -1124,7 +1122,7 @@ def download_pfx(
     from cryptography.hazmat.primitives.serialization import pkcs12, load_pem_private_key, NoEncryption, BestAvailableEncryption
     from cryptography import x509 as cx509
 
-    key_pem = decrypt(cert.private_key_pem_encrypted)
+    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
     priv_key = load_pem_private_key(key_pem.encode(), password=None)
     cert_obj = cx509.load_pem_x509_certificate(cert.certificate_pem.encode())
 

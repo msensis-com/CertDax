@@ -259,6 +259,38 @@ class VaultClient:
             logger.exception("Vault KV delete failed for %s", path)
             raise
 
+    # ------------------------------------------------------------------
+    # Transit (encryption-as-a-service)
+    #
+    # The key never leaves Vault; we send plaintext and receive opaque
+    # ``vault:v<n>:...`` ciphertext blobs which can be stored as-is in
+    # Postgres. ``rewrap`` lets us roll keys without re-encrypting
+    # plaintext on the application side.
+    # ------------------------------------------------------------------
+
+    def transit_encrypt(self, key_name: str, plaintext: str) -> str:
+        """Encrypt ``plaintext`` with the named Transit key.
+
+        Returns the Vault ciphertext string ``vault:v<n>:<...>``.
+        """
+        import base64
+
+        b64 = base64.b64encode(plaintext.encode("utf-8")).decode("ascii")
+        resp = self.hvac.secrets.transit.encrypt_data(
+            name=key_name, plaintext=b64, mount_point=settings.VAULT_TRANSIT_MOUNT
+        )
+        return resp["data"]["ciphertext"]
+
+    def transit_decrypt(self, key_name: str, ciphertext: str) -> str:
+        """Decrypt a Vault Transit ciphertext blob back to a UTF-8 string."""
+        import base64
+
+        resp = self.hvac.secrets.transit.decrypt_data(
+            name=key_name, ciphertext=ciphertext, mount_point=settings.VAULT_TRANSIT_MOUNT
+        )
+        b64 = resp["data"]["plaintext"]
+        return base64.b64decode(b64).decode("utf-8")
+
 
 # Module-level singleton. The application instantiates and connects
 # this once during startup; everything else imports ``vault`` and uses

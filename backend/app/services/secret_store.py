@@ -189,3 +189,35 @@ def store_totp_secret(user_id: int | str, secret: str) -> str:
 
 def delete_totp_secret(user_id: int | str) -> None:
     _delete(totp_secret_path(user_id))
+
+
+# ---------------------------------------------------------------------
+# Transit-encrypted blobs
+#
+# Customer certificate private keys (and self-signed CA private keys)
+# are encrypted with the ``customer-certs`` Transit key. The DB column
+# stores the Vault ciphertext blob directly; nothing leaks to disk
+# unencrypted and the key material never leaves Vault.
+# ---------------------------------------------------------------------
+
+_CUSTOMER_CERTS_KEY: Final[str] = "customer-certs"
+
+
+def encrypt_private_key(pem: str) -> str:
+    """Wrap a PEM-encoded private key with Vault Transit."""
+    return vault.transit_encrypt(_CUSTOMER_CERTS_KEY, pem)
+
+
+def decrypt_private_key(ciphertext: str) -> str:
+    """Unwrap a Vault Transit ciphertext back to PEM."""
+    return vault.transit_decrypt(_CUSTOMER_CERTS_KEY, ciphertext)
+
+
+# Generic wrappers for short opaque secrets (e.g. ACME EAB credentials).
+# Same Transit key, different name for clarity at the call site.
+def wrap_with_transit(plaintext: str) -> str:
+    return vault.transit_encrypt(_CUSTOMER_CERTS_KEY, plaintext)
+
+
+def unwrap_with_transit(ciphertext: str) -> str:
+    return vault.transit_decrypt(_CUSTOMER_CERTS_KEY, ciphertext)

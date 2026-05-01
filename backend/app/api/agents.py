@@ -844,7 +844,7 @@ def get_install_script(
 def _get_ca_cert_and_key(ca_id: int, db: Session):
     """Return (cert_pem, key_pem) for a self-signed CA, decrypting the private key."""
     from app.models.selfsigned import SelfSignedCertificate
-    from app.utils.crypto import decrypt
+    from app.services import secret_store
 
     ca = db.query(SelfSignedCertificate).filter(
         SelfSignedCertificate.id == ca_id,
@@ -854,7 +854,7 @@ def _get_ca_cert_and_key(ca_id: int, db: Session):
         raise HTTPException(status_code=404, detail="CA not found or not a CA certificate")
     if not ca.certificate_pem or not ca.private_key_pem_encrypted:
         raise HTTPException(status_code=400, detail="CA certificate or private key not available")
-    return ca.certificate_pem, decrypt(ca.private_key_pem_encrypted)
+    return ca.certificate_pem, secret_store.decrypt_private_key(ca.private_key_pem_encrypted)
 
 
 def _generate_codesign_cert(ca_cert_pem: str, ca_key_pem: str, agent_name: str) -> tuple[str, str]:

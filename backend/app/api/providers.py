@@ -17,7 +17,6 @@ from app.schemas.provider import (
     DnsProviderResponse,
     DnsProviderUpdate,
 )
-from app.utils.crypto import encrypt
 from app.services import secret_store
 
 router = APIRouter()
@@ -86,8 +85,8 @@ def create_ca(
         directory_url=req.directory_url,
         is_staging=req.is_staging,
         contact_email=req.contact_email,
-        eab_kid=encrypt(req.eab_kid) if req.eab_kid else None,
-        eab_hmac_key=encrypt(req.eab_hmac_key) if req.eab_hmac_key else None,
+        eab_kid=secret_store.wrap_with_transit(req.eab_kid) if req.eab_kid else None,
+        eab_hmac_key=secret_store.wrap_with_transit(req.eab_hmac_key) if req.eab_hmac_key else None,
         group_id=user.group_id,
     )
     db.add(ca)
@@ -141,9 +140,9 @@ def update_ca(
         ca.is_staging = req.is_staging
         ca.contact_email = req.contact_email
         if req.eab_kid:
-            ca.eab_kid = encrypt(req.eab_kid)
+            ca.eab_kid = secret_store.wrap_with_transit(req.eab_kid)
         if req.eab_hmac_key:
-            ca.eab_hmac_key = encrypt(req.eab_hmac_key)
+            ca.eab_hmac_key = secret_store.wrap_with_transit(req.eab_hmac_key)
         db.commit()
         db.refresh(ca)
         resp = CertificateAuthorityResponse.model_validate(ca)

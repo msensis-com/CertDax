@@ -16,7 +16,7 @@ from app.database import get_db
 from app.models.certificate import Certificate
 from app.models.selfsigned import SelfSignedCertificate
 from app.models.user import User
-from app.utils.crypto import decrypt
+from app.services import secret_store
 
 router = APIRouter()
 
@@ -44,7 +44,7 @@ def get_selfsigned_certificate(
     if not cert.certificate_pem or not cert.private_key_pem_encrypted:
         raise HTTPException(status_code=400, detail="Certificate has no key material")
 
-    key_pem = decrypt(cert.private_key_pem_encrypted)
+    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
 
     # Build CA chain if CA-signed
     chain_pem = None
@@ -94,7 +94,7 @@ def get_acme_certificate(
     if not cert.certificate_pem or not cert.private_key_pem_encrypted:
         raise HTTPException(status_code=400, detail="Certificate has no key material")
 
-    key_pem = decrypt(cert.private_key_pem_encrypted)
+    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
 
     return {
         "id": cert.id,
@@ -216,7 +216,6 @@ def request_certificate_from_operator(
     else:
         # --- Self-signed / CA-signed certificate request ---
         from app.api.selfsigned import _generate_self_signed, _generate_ca_signed
-        from app.utils.crypto import encrypt
         from app.schemas.selfsigned import SelfSignedRequest
         from datetime import datetime, timezone, timedelta
 
@@ -258,7 +257,7 @@ def request_certificate_from_operator(
             ).first()
             if not ca_record:
                 raise HTTPException(status_code=404, detail="CA certificate not found")
-            ca_key_pem = decrypt(ca_record.private_key_pem_encrypted)
+            ca_key_pem = secret_store.decrypt_private_key(ca_record.private_key_pem_encrypted)
             cert_pem, key_pem = _generate_ca_signed(req, ca_record.certificate_pem, ca_key_pem)
         else:
             cert_pem, key_pem = _generate_self_signed(req)
@@ -278,7 +277,7 @@ def request_certificate_from_operator(
             signed_by_ca_id=body.ca_id,
             auto_renew=body.auto_renew,
             certificate_pem=cert_pem,
-            private_key_pem_encrypted=encrypt(key_pem),
+            private_key_pem_encrypted=secret_store.encrypt_private_key(key_pem),
             issued_at=now,
             expires_at=expires,
             group_id=user.group_id,

@@ -16,8 +16,6 @@ from app.services.acme_service import AcmeClient
 from app.services.dns_providers import get_dns_provider
 from app.services import secret_store
 from app.utils.crypto import (
-    decrypt,
-    encrypt,
     generate_ec_key,
     load_private_key,
     parse_certificate_dates,
@@ -118,8 +116,8 @@ async def process_certificate_request(cert_id: int):
                     )
                 account_url = await acme.register_account(
                     contact_email,
-                    eab_kid=decrypt(ca.eab_kid) if ca.eab_kid else None,
-                    eab_hmac_key=decrypt(ca.eab_hmac_key) if ca.eab_hmac_key else None,
+                    eab_kid=secret_store.unwrap_with_transit(ca.eab_kid) if ca.eab_kid else None,
+                    eab_hmac_key=secret_store.unwrap_with_transit(ca.eab_hmac_key) if ca.eab_hmac_key else None,
                 )
                 if ca.group_id is None:
                     if not override:
@@ -177,7 +175,7 @@ async def process_certificate_request(cert_id: int):
             _was_renewal = cert.issued_at is not None
 
             cert.certificate_pem = cert_pem
-            cert.private_key_pem_encrypted = encrypt(key_pem)
+            cert.private_key_pem_encrypted = secret_store.encrypt_private_key(key_pem)
             cert.chain_pem = chain_pem
             cert.issued_at = issued_at
             cert.expires_at = expires_at
