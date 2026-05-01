@@ -472,9 +472,31 @@ def _migrate_db():
 def init_db():
     import app.models  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
-    _migrate_db()
-    _ensure_default_group()
+    # Serialize startup across multiple uvicorn workers using a Postgres
+    # advisory lock. SQLite is single-process so no lock is needed.
+    _LOCK_KEY = 7263049182056372001
+    if _is_sqlite:
+        Base.metadata.create_all(bind=engine)
+        _migrate_db()
+        _ensure_default_group()
+        return
+
+    # Hold a session-level advisory lock on a dedicated connection for
+    # the entire init phase. Other workers will block on pg_advisory_lock
+    # until we release.
+    lock_conn = engine.connect()
+    try:
+        lock_conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _LOCK_KEY})
+        lock_conn.commit()
+        try:
+            Base.metadata.create_all(bind=engine)
+            _migrate_db()
+            _ensure_default_group()
+        finally:
+            lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _LOCK_KEY})
+            lock_conn.commit()
+    finally:
+        lock_conn.close()
 
 
 def _ensure_default_group():
