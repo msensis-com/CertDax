@@ -38,7 +38,7 @@ OFFLINE_THRESHOLD_SECONDS = 120
 
 # Public endpoint — the dashboard displays a one-liner that downloads
 # the install script, but in dev/self-hosted shapes the dashboard is
-# served from https://<host>:8443 with a self-signed cert that the
+# served from https://<host>:10443 with a self-signed cert that the
 # agent host doesn't yet trust. The frontend uses this endpoint to
 # discover the URL it should embed in the snippet.
 @router.get("/install-bootstrap-url")

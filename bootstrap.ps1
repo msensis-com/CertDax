@@ -75,15 +75,15 @@ if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
         if ([string]::IsNullOrWhiteSpace($frontendHostname)) { $frontendHostname = 'localhost' }
         $behindReverseProxy = 'true'
         $frontendAltNames   = "$frontendHostname,frontend,localhost"
-        $agentBackendUrl    = "https://$($frontendHostname):8443"
+        $agentBackendUrl    = "https://$($frontendHostname):10443"
         $installBootstrapUrl = "https://$frontendHostname"
         Write-Host ''
         Write-Host 'Configured:'
         Write-Host "  Dashboard URL: https://$frontendHostname/  (your reverse proxy -> 127.0.0.1:8081)"
-        Write-Host "  Agent mTLS:    https://$($frontendHostname):8443/  (open this port on your firewall)"
+        Write-Host "  Agent mTLS:    https://$($frontendHostname):10443/  (open this port on your firewall)"
         Write-Host ''
     } else {
-        Write-Host 'Skipping reverse-proxy setup; using direct host access on :8081 / :8443.'
+        Write-Host 'Skipping reverse-proxy setup; using direct host access on :8081 / :10443.'
     }
 }
 

@@ -80,16 +80,16 @@ if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
       read -r FRONTEND_HOSTNAME
       FRONTEND_HOSTNAME="${FRONTEND_HOSTNAME:-localhost}"
       FRONTEND_ALT_NAMES="${FRONTEND_HOSTNAME},frontend,localhost"
-      AGENT_BACKEND_URL="https://${FRONTEND_HOSTNAME}:8443"
+      AGENT_BACKEND_URL="https://${FRONTEND_HOSTNAME}:10443"
       INSTALL_BOOTSTRAP_URL="https://${FRONTEND_HOSTNAME}"
       echo
       echo "Configured:"
       echo "  Dashboard URL: https://${FRONTEND_HOSTNAME}/  (your reverse proxy → 127.0.0.1:8081)"
-      echo "  Agent mTLS:    https://${FRONTEND_HOSTNAME}:8443/  (open this port on your firewall)"
+      echo "  Agent mTLS:    https://${FRONTEND_HOSTNAME}:10443/  (open this port on your firewall)"
       echo
       ;;
     *)
-      echo "Skipping reverse-proxy setup; using direct host access on :8081 / :8443."
+      echo "Skipping reverse-proxy setup; using direct host access on :8081 / :10443."
       ;;
   esac
 fi

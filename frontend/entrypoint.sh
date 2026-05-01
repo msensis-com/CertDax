@@ -17,13 +17,17 @@ CRED_DIR="${CRED_DIR:-/vault-bootstrap/frontend}"
 TLS_DIR="${TLS_DIR:-/etc/nginx/tls}"
 BOOTSTRAP_OVER_HTTP="${BOOTSTRAP_OVER_HTTP:-false}"
 # When set, the plain-HTTP listener serves the full dashboard (SPA +
-# /api/ + /openbao/) instead of redirecting to https://$host:8443. Use
-# this when a TLS-terminating reverse proxy (nginx, Apache, HAProxy)
+# /api/ + /openbao/) instead of redirecting to https://$host:$PUBLIC_HTTPS_PORT.
+# Use this when a TLS-terminating reverse proxy (nginx, Apache, HAProxy)
 # is in front of CertDax with a public-CA cert (Let's Encrypt). Agent
-# / operator mTLS endpoints stay on the 8443 listener — they cannot
+# / operator mTLS endpoints stay on the mTLS listener — they cannot
 # be terminated by a public-CA proxy because they require the internal
 # CertDax CA for client cert verification.
 BEHIND_REVERSE_PROXY="${BEHIND_REVERSE_PROXY:-false}"
+# Externally-reachable port for the mTLS listener. The container itself
+# always binds 8443 inside; this is the host-side port used in the
+# HTTP→HTTPS redirect target so users land on the right URL.
+PUBLIC_HTTPS_PORT="${PUBLIC_HTTPS_PORT:-10443}"
 
 mkdir -p "$TLS_DIR"
 
@@ -168,12 +172,12 @@ location / {
 EOF
         ;;
     *)
-        cat > "$HTTP_MODE" <<'EOF'
-# Default: redirect everything to https://$host:8443. Locations more
-# specific than `/` (e.g. the install bootstrap surface in
+        cat > "$HTTP_MODE" <<EOF
+# Default: redirect everything to https://\$host:${PUBLIC_HTTPS_PORT}. Locations
+# more specific than \`/\` (e.g. the install bootstrap surface in
 # http-extra.conf) take precedence and bypass this redirect.
 location / {
-    return 301 https://$host:8443$request_uri;
+    return 301 https://\$host:${PUBLIC_HTTPS_PORT}\$request_uri;
 }
 EOF
         ;;
