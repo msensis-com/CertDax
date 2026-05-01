@@ -60,15 +60,47 @@ $secretKey   = New-UrlSafeToken -Bytes 64
 $dbPassword  = New-UrlSafeToken -Bytes 32
 $vaultToken  = New-UrlSafeToken -Bytes 32
 
+# Reverse-proxy interview (skip in non-interactive sessions).
+$behindReverseProxy = 'false'
+$frontendHostname   = 'localhost'
+$frontendAltNames   = 'frontend,frontend.certdax.internal,localhost'
+$agentBackendUrl    = ''
+$installBootstrapUrl = ''
+
+if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
+    Write-Host ''
+    $reply = Read-Host 'Will CertDax sit behind a reverse proxy with an ACME certificate? [y/N]'
+    if ($reply -match '^(y|yes)$') {
+        $frontendHostname = Read-Host 'Public hostname (e.g. certdax.example.com)'
+        if ([string]::IsNullOrWhiteSpace($frontendHostname)) { $frontendHostname = 'localhost' }
+        $behindReverseProxy = 'true'
+        $frontendAltNames   = "$frontendHostname,frontend,localhost"
+        $agentBackendUrl    = "https://$($frontendHostname):10443"
+        $installBootstrapUrl = "https://$frontendHostname"
+        Write-Host ''
+        Write-Host 'Configured:'
+        Write-Host "  Dashboard URL: https://$frontendHostname/  (your reverse proxy -> 127.0.0.1:8081)"
+        Write-Host "  Agent mTLS:    https://$($frontendHostname):10443/  (open this port on your firewall)"
+        Write-Host ''
+    } else {
+        Write-Host 'Skipping reverse-proxy setup; using direct host access on :8081 / :10443.'
+    }
+}
+
 if (Test-Path -LiteralPath $Target) {
     Copy-Item -LiteralPath $Target -Destination "$Target.bak" -Force
     Write-Host "Existing $Target backed up to $Target.bak"
 }
 
 $replacements = @{
-    '^SECRET_KEY='           = "SECRET_KEY=$secretKey"
-    '^DB_PASSWORD='          = "DB_PASSWORD=$dbPassword"
-    '^VAULT_DEV_ROOT_TOKEN=' = "VAULT_DEV_ROOT_TOKEN=$vaultToken"
+    '^SECRET_KEY='            = "SECRET_KEY=$secretKey"
+    '^DB_PASSWORD='           = "DB_PASSWORD=$dbPassword"
+    '^VAULT_DEV_ROOT_TOKEN='  = "VAULT_DEV_ROOT_TOKEN=$vaultToken"
+    '^BEHIND_REVERSE_PROXY='  = "BEHIND_REVERSE_PROXY=$behindReverseProxy"
+    '^FRONTEND_HOSTNAME='     = "FRONTEND_HOSTNAME=$frontendHostname"
+    '^FRONTEND_ALT_NAMES='    = "FRONTEND_ALT_NAMES=$frontendAltNames"
+    '^AGENT_BACKEND_URL='     = "AGENT_BACKEND_URL=$agentBackendUrl"
+    '^INSTALL_BOOTSTRAP_URL=' = "INSTALL_BOOTSTRAP_URL=$installBootstrapUrl"
 }
 
 # Read the example file line-by-line so comments + ordering are preserved.

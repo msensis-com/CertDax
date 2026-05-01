@@ -302,12 +302,24 @@ def _setup_pki(client: hvac.Client) -> None:
     )
     # Frontend: server-only cert. Allow common local hostnames and IP
     # SANs so a single cert works for browsers hitting localhost,
-    # 127.0.0.1, the docker service name and a custom hostname set via
-    # FRONTEND_HOSTNAME.
+    # 127.0.0.1, the docker service name and any custom hostnames set
+    # via FRONTEND_HOSTNAME / FRONTEND_ALT_NAMES (the public FQDN of
+    # the dashboard, the WireGuard IP, etc — whatever the operator
+    # wants the issued server cert to cover).
+    allowed = {"frontend.certdax.internal", "localhost", "frontend"}
+    fe_hostname = os.environ.get("FRONTEND_HOSTNAME", "").strip()
+    if fe_hostname:
+        allowed.add(fe_hostname)
+    fe_alt = os.environ.get("FRONTEND_ALT_NAMES", "").strip()
+    if fe_alt:
+        for name in fe_alt.split(","):
+            name = name.strip()
+            if name:
+                allowed.add(name)
     client.secrets.pki.create_or_update_role(
         name="frontend",
         extra_params={
-            "allowed_domains": "frontend.certdax.internal,localhost,frontend",
+            "allowed_domains": ",".join(sorted(allowed)),
             "allow_subdomains": True,
             "allow_bare_domains": True,
             "allow_localhost": True,
@@ -472,10 +484,15 @@ def _write_backend_credentials(role_id: str, secret_id: str) -> None:
     secret_id_file = BOOTSTRAP_OUTPUT_DIR / "secret_id"
     role_id_file.write_text(role_id)
     secret_id_file.write_text(secret_id)
-    # Restrict to owner-read where the filesystem allows it. Best-effort.
+    # The bootstrap container runs as root so it can write to the
+    # named volume; the backend that reads these files runs as a
+    # non-root user (appuser). Use 0o444 — owner+group+other read,
+    # no write — so the backend can read them regardless of UID.
+    # The volume itself is internal to the compose stack and never
+    # bind-mounted to the host, so world-read here is fine.
     try:
-        role_id_file.chmod(0o400)
-        secret_id_file.chmod(0o400)
+        role_id_file.chmod(0o444)
+        secret_id_file.chmod(0o444)
     except OSError:
         pass
     logger.info("Backend AppRole credentials written to %s", BOOTSTRAP_OUTPUT_DIR)
@@ -520,7 +537,7 @@ def _write_frontend_credentials(client: hvac.Client, role_id: str, secret_id: st
         logger.warning("Could not pre-write frontend CA chain: %s", exc)
     try:
         for f in ("role_id", "secret_id"):
-            (fe_dir / f).chmod(0o400)
+            (fe_dir / f).chmod(0o444)
     except OSError:
         pass
     logger.info("Frontend AppRole credentials written to %s", fe_dir)

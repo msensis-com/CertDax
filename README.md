@@ -258,7 +258,7 @@ If the wrap-token expires before the agent unwraps it, hit **Re-enroll** in the 
 
 ### One inbound endpoint
 
-For remote agents and K8s operators in disconnected clusters, OpenBao is exposed at `https://<your-host>/openbao/` — reverse-proxied by the same nginx instance that serves the API. There is exactly **one** TLS port to whitelist on a firewall (`8443` by default). The backend itself talks to OpenBao directly over the internal Docker network and never via this proxy.
+For remote agents and K8s operators in disconnected clusters, OpenBao is exposed at `https://<your-host>/openbao/` — reverse-proxied by the same nginx instance that serves the API. There is exactly **one** mTLS port to whitelist on a firewall (`10443` by default). The backend itself talks to OpenBao directly over the internal Docker network and never via this proxy.
 
 ### Storage backend
 
@@ -491,7 +491,7 @@ helm install certdax-operator certdax/certdax-operator \
   --set-file certdax.caBundle=ca.pem
 ```
 
-> Air-gapped or disconnected clusters only need outbound HTTPS to the single CertDax `8443` endpoint — `/api` and `/openbao/` share the same TLS terminator.
+> Air-gapped or disconnected clusters only need outbound HTTPS to the single CertDax `10443` endpoint — `/api` and `/openbao/` share the same TLS terminator.
 
 ### Deploy an Existing Certificate
 
@@ -966,7 +966,7 @@ KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name certdax-test
 | **Agent / operator identity** | mTLS client certs issued by the internal PKI (`pki_internal/issue/{agent,operator}`). No long-lived bearer tokens. |
 | **Agent enrolment** | Vault AppRole + response-wrapped, single-use `secret_id` (TTL 10 min). Raw secret_id never leaves Vault. |
 | **Public TLS** | Frontend cert auto-issued by OpenBao on container start; rotated automatically. |
-| **One inbound port** | `8443` only — API, dashboard, and `/openbao/` reverse-proxy share the same TLS terminator. |
+| **One inbound port** | `10443` only — API, dashboard, and `/openbao/` reverse-proxy share the same TLS terminator. |
 | **Password hashing** | bcrypt |
 | **API keys** | SHA-256 hashed, 25 keys per user limit |
 | **Authentication** | JWT tokens (configurable expiry) + API key fallback + OIDC SSO |

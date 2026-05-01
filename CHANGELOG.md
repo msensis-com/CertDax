@@ -117,6 +117,44 @@
 
 
 
+## v2.1.4 — 2026-05-02
+
+### 🐛 Fixes
+- **Bootstrap credential permissions.** The OpenBao bootstrap container
+  wrote `role_id` / `secret_id` files as `0o400 root:root`, which the
+  non-root backend then could not read — startup failed with
+  `"VAULT_ROLE_ID is empty and no role_id file found"`. Files are now
+  written `0o444` so the backend can read them via its read-only mount.
+- **PKI "frontend" role allowed_domains.** Setting `FRONTEND_HOSTNAME`
+  to a custom value (e.g. a public FQDN) caused the frontend container's
+  cert-issue request to fail with HTTP 400 ("common name not allowed by
+  this role"). The bootstrap now reads `FRONTEND_HOSTNAME` and
+  `FRONTEND_ALT_NAMES` and merges them into the role's allowed_domains.
+
+### ✨ Improvements
+- **Default external mTLS port is now 10443** (was 8443). Port 8443 is
+  commonly used by other Docker stacks (mailcow's nginx-mailcow binds
+  `127.0.0.1:8443` for SOGo / SnappyMail). The container internal
+  listener stays on 8443; only the host-side port mapping and external
+  URLs change. Override with `FRONTEND_HTTPS_PORT` in `.env`.
+- **Reverse-proxy mode (`BEHIND_REVERSE_PROXY=true`)** for ACME-friendly
+  TLS termination. The frontend container serves the dashboard over
+  plain HTTP on `:8081` so a public-CA reverse proxy (nginx, Apache,
+  HAProxy, Traefik) can terminate TLS with Let's Encrypt. Agent /
+  Kubernetes-operator mTLS endpoints stay on the mTLS listener with the
+  internal CertDax CA — they cannot be terminated by a public-CA proxy.
+- **Interactive bootstrap.sh / bootstrap.ps1** asks once whether the
+  install will sit behind a reverse proxy and pre-fills `.env`
+  accordingly (`FRONTEND_HOSTNAME`, `BEHIND_REVERSE_PROXY`,
+  `AGENT_BACKEND_URL`, `INSTALL_BOOTSTRAP_URL`).
+- **`PUBLIC_HTTPS_PORT` env var** parametrises the HTTP→HTTPS redirect
+  target so reverse-proxy users land on the correct external port.
+- Documentation: new "Remote reverse proxy (WireGuard / VPN)" and
+  "Recipe: stream a TCP port through nginx" sections covering the
+  `stream {}` module, dual-stack IPv4/IPv6 listening, SNI routing, and
+  PROXY protocol.
+
+
 ## v2.1.3 — 2026-05-01
 
 ### ⚠️ Action Required (upgrade from 5.x)
