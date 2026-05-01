@@ -58,9 +58,7 @@ services:
   # writes AppRole credentials for the backend to a shared volume.
   # Idempotent — exits 0 on second run without changes.
   openbao-bootstrap:
-    # Beta tag built from feature/openbao on every push (see .gitlab-ci.yml).
-    # Switch back to :latest once v6.0.0 is released.
-    image: ghcr.certdax.com/certdax/certdax/backend:openbao-beta
+    image: ghcr.certdax.com/certdax/certdax/backend:latest
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -82,7 +80,7 @@ services:
         max-file: "3"
 
   backend:
-    image: ghcr.certdax.com/certdax/certdax/backend:openbao-beta
+    image: ghcr.certdax.com/certdax/certdax/backend:latest
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -129,7 +127,7 @@ services:
         max-file: "3"
 
   frontend:
-    image: ghcr.certdax.com/certdax/certdax/frontend:openbao-beta
+    image: ghcr.certdax.com/certdax/certdax/frontend:latest
     build: ./frontend
     restart: unless-stopped
     ports:

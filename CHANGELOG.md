@@ -1,6 +1,6 @@
 # Changelog
 
-## v6.0.0 — Unreleased (feature/openbao)
+## v6.0.0 — 2026-05-01
 
 ### ⚠️ Action Required (upgrade from 5.x)
 

@@ -473,14 +473,25 @@ The CertDax Kubernetes Operator runs in your cluster and synchronises certificat
 
 ### Installation
 
+Open the **K8s Operators** page in the dashboard, click **Add operator**, and copy the generated `helm install` snippet. The snippet bundles the one-shot Vault `wrap_token`, `role_id`, internal CA chain and `vault_addr` — the operator unwraps it on startup, performs an AppRole login, and issues itself an mTLS client certificate from the internal PKI. From that point on the operator authenticates to the backend exclusively over mTLS; there is no long-lived API key. The wrap-token is single-use and expires in 10 minutes — hit *Re-enroll* in the UI for a fresh bundle if it expires.
+
+The snippet looks like this (values populated by the dashboard):
+
 ```bash
 helm repo add certdax https://charts.certdax.com
 helm repo update
 helm install certdax-operator certdax/certdax-operator \
   --namespace certdax-system --create-namespace \
   --set certdax.apiUrl=https://certdax.example.com/api \
-  --set certdax.apiKey=YOUR_API_KEY
+  --set vault.enabled=true \
+  --set vault.addr=https://certdax.example.com/openbao \
+  --set vault.roleId=<role-id> \
+  --set vault.wrapToken=<one-shot-wrap-token> \
+  --set vault.commonName=<operator-cn> \
+  --set-file certdax.caBundle=ca.pem
 ```
+
+> Air-gapped or disconnected clusters only need outbound HTTPS to the single CertDax `8443` endpoint — `/api` and `/openbao/` share the same TLS terminator.
 
 ### Deploy an Existing Certificate
 
