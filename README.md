@@ -14,6 +14,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 - [Development Setup](#development-setup)
 - [First Use](#first-use)
 - [Environment Variables](#environment-variables)
+- [Secret Management (OpenBao)](#secret-management-openbao)
 - [Linux Deploy Agent](#linux-deploy-agent)
   - [Quick Install](#quick-install)
   - [Manual Installation](#manual-installation)
@@ -74,7 +75,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 - **Email Notifications** — Customizable HTML email templates for certificate events (expiry, renewal, creation, deletion); admins are automatically notified when a new CertDax version is available; group members are reminded when their Kubernetes Operator is a major version behind
 - **API** — Full REST API with API key authentication for scripts, CI/CD, and automation
 - **Password Reset** — Secure token-based password recovery via email
-- **Security** — Private keys and credentials encrypted at rest, JWT authentication, hashed agent tokens, CORS configuration, Swagger disabled in production
+- **Security** — All customer private keys, ACME credentials, EAB secrets, OIDC/SMTP/DNS credentials, and install tokens are stored in OpenBao (HashiCorp Vault-compatible). Agents and the Kubernetes operator authenticate via Vault AppRole + response-wrapped one-shot enrolment, then identify themselves to the backend with mTLS client certificates issued from an internal PKI. JWT user authentication, hashed agent tokens, CORS configuration, Swagger disabled in production. See [Secret Management (OpenBao)](#secret-management-openbao).
 
 ## Tech Stack
 
@@ -92,22 +93,21 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 ### Docker Compose
 
 ```bash
-# 1. Clone and configure
-cp .env.example .env
+# One command — generates .env with random secrets and starts the stack.
+make up                  # Linux / macOS
+# or:
+setup.cmd                # Windows (no `make` required)
 
-# 2. Generate required secrets
-python3 -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(64))"
-python3 -c "import base64, os; print('ENCRYPTION_KEY=' + base64.urlsafe_b64encode(os.urandom(32)).decode())"
-python3 -c "import secrets; print('DB_PASSWORD=' + secrets.token_urlsafe(32))"
+# Open your browser and create the first admin account.
+```
 
-# 3. Edit .env with the generated values and your domain
-nano .env
+If you prefer running the steps yourself:
 
-# 4. Pull the images and start the application
+```bash
+./bootstrap.sh           # creates .env from .env.example with random
+                         # SECRET_KEY, DB_PASSWORD, VAULT_DEV_ROOT_TOKEN
 docker compose pull
 docker compose up -d
-
-# 5. Open your browser and create the first admin account
 ```
 
 #### Upgrading
@@ -121,25 +121,20 @@ docker compose pull && docker compose up -d
 Deploy CertDax to any Kubernetes cluster with a single Helm command. The chart includes the backend, frontend, and a PostgreSQL database. An Ingress resource is created automatically so your existing reverse proxy (Nginx, HAProxy, Apache, Traefik, etc.) can reach CertDax immediately.
 
 ```bash
-# 1. Generate secrets
-SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(64))")
-ENCRYPTION_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
-DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
-
-# 2. Add the Helm repo
+# 1. Add the Helm repo
 helm repo add certdax https://charts.certdax.com
 helm repo update
 
-# 3. Install CertDax
+# 2. Install CertDax — the chart auto-generates SECRET_KEY and the
+#    Postgres password on first install and preserves them across
+#    upgrades (see helm/certdax/templates/secret.yaml). You only
+#    have to pass your hostname.
 helm install certdax certdax/certdax \
   --namespace certdax --create-namespace \
-  --set certdax.secretKey="$SECRET_KEY" \
-  --set certdax.encryptionKey="$ENCRYPTION_KEY" \
-  --set postgresql.auth.password="$DB_PASSWORD" \
   --set ingress.host=certdax.example.com \
   --set ingress.className=nginx
 
-# 4. Open your browser and create the first admin account
+# 3. Open your browser and create the first admin account
 ```
 
 For TLS, add `--set ingress.tls.enabled=true --set ingress.tls.secretName=certdax-tls` (e.g. via cert-manager or the CertDax operator).
@@ -149,12 +144,15 @@ Use an external database instead of the built-in PostgreSQL:
 ```bash
 helm install certdax certdax/certdax \
   --namespace certdax --create-namespace \
-  --set certdax.secretKey="$SECRET_KEY" \
-  --set certdax.encryptionKey="$ENCRYPTION_KEY" \
   --set postgresql.enabled=false \
   --set certdax.externalDatabaseUrl="postgresql://user:pass@db-host:5432/certdax" \
   --set ingress.host=certdax.example.com
 ```
+
+To override the auto-generated `SECRET_KEY` (e.g. when running multiple
+backend replicas across clusters that need to share JWTs), pass
+`--set certdax.secretKey=...` or point at a pre-existing Secret with
+`--set certdax.existingSecret=my-secret`.
 
 ## Development Setup
 
@@ -213,6 +211,69 @@ Open http://localhost:5173 in your browser.
 | `FRONTEND_URL` | Yes | — | Public frontend URL (used in password reset emails) |
 | `AGENT_BINARIES_DIR` | No | `agent-dist` | Directory containing agent binaries |
 | `DEBUG` | No | `false` | Enable Swagger/OpenAPI docs at `/docs` and `/redoc` |
+| `VAULT_ADDR` | No | `http://openbao:8200` | URL the **backend** uses to reach OpenBao on the internal Docker / Kubernetes network |
+| `VAULT_AGENT_ADDR` | No | *(derived)* | Externally-reachable Vault URL handed to remote agents and K8s operators. If left empty, CertDax derives `${public_url}/openbao` from the URL the dashboard is opened on, so agents reach Vault through the same TLS port and hostname as the API |
+| `VAULT_TRANSIT_MOUNT` | No | `transit` | OpenBao Transit mount path (used for `customer-certs` and `install-tokens` keys) |
+
+## Secret Management (OpenBao)
+
+CertDax stores **no plaintext secrets in its database**. Every customer private key, ACME account key, EAB credential, DNS / SMTP / OIDC credential, and short-lived install token is held in [OpenBao](https://openbao.org) (an open-source, Vault-compatible secret store). OpenBao ships as a regular service in `docker-compose.yml` and as a sub-chart in the Helm release — there is no separate install step.
+
+### What lives where
+
+| Engine | Mount | Purpose |
+|--------|-------|---------|
+| **PKI** | `pki_internal/` | Internal Root CA + roles (`agent`, `operator`, `frontend`) used to issue mTLS client certificates and the public TLS cert nginx serves. |
+| **Transit** | `transit/customer-certs` | AES-256-GCM key that wraps every certificate's private key. The DB column `private_key_pem_encrypted` only ever holds `vault:v1:<ciphertext>`. |
+| **Transit** | `transit/install-tokens` | Ed25519 signing key for short-lived install bearer tokens — the backend never holds the private key, it asks OpenBao to sign each token. |
+| **KV v2** | `secret/` | Encrypted-at-rest storage for OIDC, SMTP, DNS-provider, and ACME EAB credentials. |
+| **AppRole** | `auth/approle/` | Per-agent and per-operator roles with response-wrapped, single-use `secret_id`s. |
+
+### How agents authenticate
+
+```
+        ┌─────────────┐  1. Wrap-token + role_id (one-shot, 10 min)
+UI ─────►   Backend   ├──────────────────────────────────────────────┐
+        └──────┬──────┘                                              │
+               │ 4. mTLS heartbeats                                   ▼
+               │                                          ┌──────────────────┐
+               │                                          │  Agent / K8s op   │
+               │                                          │  on customer host │
+               │                                          └──────────┬────────┘
+               │                                                     │
+               │                                  2. unwrap + login  │
+               │                                  3. issue mTLS cert │
+               │                                                     ▼
+               │                                          ┌──────────────────┐
+               └──────────────────────── transit / pki ──►│     OpenBao      │
+                                                          └──────────────────┘
+```
+
+1. The dashboard creates a new agent / K8s operator. The backend mints a per-target Vault policy + AppRole and asks Vault to **response-wrap** a one-shot `secret_id` (TTL 10 min, single use). The raw `secret_id` never touches the backend.
+2. The agent / operator unwraps the wrap-token, performs `auth/approle/login`, and uses the resulting Vault token to request its own mTLS client certificate from `pki_internal/issue/agent` (or `…/operator`).
+3. From that point on, the agent / operator authenticates to the backend **only** with its mTLS certificate. No long-lived bearer tokens. The CN encodes the agent / operator id (`<id>.agents.certdax.internal` or `<id>.operators.certdax.internal`), which the backend matches against the database row.
+4. Heartbeats and certificate-fetch calls go over the same mTLS tunnel through nginx, which validates the client cert against the internal CA before forwarding to the backend.
+
+If the wrap-token expires before the agent unwraps it, hit **Re-enroll** in the dashboard for a fresh one-shot bundle. The old AppRole is dropped and the previous mTLS certificate is revoked.
+
+### One inbound endpoint
+
+For remote agents and K8s operators in disconnected clusters, OpenBao is exposed at `https://<your-host>/openbao/` — reverse-proxied by the same nginx instance that serves the API. There is exactly **one** TLS port to whitelist on a firewall (`8443` by default). The backend itself talks to OpenBao directly over the internal Docker network and never via this proxy.
+
+### Storage backend
+
+| Mode | Backend | Persistence |
+|------|---------|-------------|
+| `docker compose` (default) | OpenBao **dev mode** (in-memory) | State is lost on `docker compose down -v`. Designed for evaluation and CI. |
+| Helm / production | OpenBao **Raft HA** with 3 replicas | Encrypted-at-rest, auto-unsealed via Kubernetes Auth. See `helm/certdax/values.yaml`. |
+
+> ⚠️ Running the dev-mode container in production is unsupported. Use the Helm chart (or your own production OpenBao cluster pointed to via `VAULT_ADDR`) for any non-evaluation deployment.
+
+### Operator notes
+
+- `bao status` and `bao audit list` work inside the OpenBao container (`docker compose exec openbao …`).
+- The backend's full Vault ACL is generated by `backend/app/bootstrap/vault.py` on every start; no manual policy management.
+- A periodic transit `rewrap` job upgrades older ciphertexts to the latest key version after a rotation — no downtime, no DB migration.
 
 ## Linux Deploy Agent
 
@@ -412,14 +473,25 @@ The CertDax Kubernetes Operator runs in your cluster and synchronises certificat
 
 ### Installation
 
+Open the **K8s Operators** page in the dashboard, click **Add operator**, and copy the generated `helm install` snippet. The snippet bundles the one-shot Vault `wrap_token`, `role_id`, internal CA chain and `vault_addr` — the operator unwraps it on startup, performs an AppRole login, and issues itself an mTLS client certificate from the internal PKI. From that point on the operator authenticates to the backend exclusively over mTLS; there is no long-lived API key. The wrap-token is single-use and expires in 10 minutes — hit *Re-enroll* in the UI for a fresh bundle if it expires.
+
+The snippet looks like this (values populated by the dashboard):
+
 ```bash
 helm repo add certdax https://charts.certdax.com
 helm repo update
 helm install certdax-operator certdax/certdax-operator \
   --namespace certdax-system --create-namespace \
   --set certdax.apiUrl=https://certdax.example.com/api \
-  --set certdax.apiKey=YOUR_API_KEY
+  --set vault.enabled=true \
+  --set vault.addr=https://certdax.example.com/openbao \
+  --set vault.roleId=<role-id> \
+  --set vault.wrapToken=<one-shot-wrap-token> \
+  --set vault.commonName=<operator-cn> \
+  --set-file certdax.caBundle=ca.pem
 ```
+
+> Air-gapped or disconnected clusters only need outbound HTTPS to the single CertDax `8443` endpoint — `/api` and `/openbao/` share the same TLS terminator.
 
 ### Deploy an Existing Certificate
 
@@ -888,12 +960,16 @@ KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name certdax-test
 
 | Mechanism | Details |
 |-----------|---------|
-| **Private key encryption** | Fernet (AES-128-CBC + HMAC) at rest |
-| **Credential encryption** | DNS provider and OIDC secrets encrypted at rest |
+| **Customer private keys** | Wrapped with OpenBao Transit (`customer-certs`, AES-256-GCM). DB only stores `vault:v1:<ciphertext>`. |
+| **Provider / OIDC / SMTP credentials** | Stored in OpenBao KV v2 — never in `.env` or the database. |
+| **Install tokens** | Short-lived JWTs signed by an Ed25519 key kept inside OpenBao Transit (`install-tokens`); the backend cannot mint tokens without Vault. |
+| **Agent / operator identity** | mTLS client certs issued by the internal PKI (`pki_internal/issue/{agent,operator}`). No long-lived bearer tokens. |
+| **Agent enrolment** | Vault AppRole + response-wrapped, single-use `secret_id` (TTL 10 min). Raw secret_id never leaves Vault. |
+| **Public TLS** | Frontend cert auto-issued by OpenBao on container start; rotated automatically. |
+| **One inbound port** | `8443` only — API, dashboard, and `/openbao/` reverse-proxy share the same TLS terminator. |
 | **Password hashing** | bcrypt |
-| **Agent tokens** | SHA-256 hashed |
 | **API keys** | SHA-256 hashed, 25 keys per user limit |
-| **Authentication** | JWT tokens (configurable expiry) + API key fallback |
+| **Authentication** | JWT tokens (configurable expiry) + API key fallback + OIDC SSO |
 | **CORS** | Configurable per environment |
 | **OpenAPI/Swagger** | Disabled in production |
 | **Container** | Non-root user for backend |

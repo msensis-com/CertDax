@@ -1,7 +1,12 @@
 """Kubernetes operator-facing API endpoints.
 
 The operator sends heartbeats here so the dashboard can show live status.
-Authentication: Bearer token (same pattern as deploy agents).
+Authentication, in order of preference:
+  1. mTLS client certificate issued by ``pki_internal/issue/operator``
+     (RFC 0001 §6.3). The CN is ``<operator_id>.operators.certdax.internal``
+     and is forwarded by nginx in ``X-SSL-Client-S-DN``.
+  2. Legacy ``Authorization: Bearer k8s_…`` token, kept as a transition
+     fallback so existing helm installs do not break on upgrade.
 """
 
 from datetime import datetime, timezone
@@ -10,6 +15,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.deps import operator_id_from_mtls
 from app.database import get_db
 from app.models.k8s_operator import K8sOperator
 from app.models.k8s_deployment import K8sDeployment
@@ -18,7 +24,10 @@ from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 router = APIRouter()
-security = HTTPBearer()
+# Bearer is now optional — mTLS is the primary path. ``auto_error=False``
+# lets a request without an Authorization header fall through to the
+# mTLS check below.
+security = HTTPBearer(auto_error=False)
 
 
 class K8sHeartbeat(BaseModel):
@@ -45,9 +54,29 @@ class K8sHeartbeat(BaseModel):
 
 
 def get_k8s_operator(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ) -> K8sOperator:
+    # Prefer mTLS identity (RFC 0001 §6.3): the frontend nginx verifies
+    # the client cert against the internal CA and forwards the CN in
+    # ``X-SSL-Client-S-DN``. We re-derive the operator id from the CN
+    # rather than trusting any client-supplied header verbatim.
+    op_id = operator_id_from_mtls(request)
+    if op_id is not None:
+        operator = (
+            db.query(K8sOperator)
+            .filter(K8sOperator.id == op_id)
+            .first()
+        )
+        if operator is not None:
+            return operator
+        raise HTTPException(status_code=401, detail="Unknown operator certificate")
+
+    # Legacy bearer-token fallback. Removed once all installs have
+    # rolled to a Vault-issued cert.
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Operator authentication required")
     token_hash = hash_token(credentials.credentials)
     operator = (
         db.query(K8sOperator)

@@ -20,7 +20,7 @@ from app.schemas.certificate import (
     CertificateStatsResponse,
 )
 from app.services.certificate_service import trigger_certificate_request, trigger_certificate_revoke
-from app.utils.crypto import decrypt
+from app.services import secret_store
 from app.config import settings
 
 router = APIRouter()
@@ -45,7 +45,6 @@ async def dry_run_certificate(
     from app.services.dns_providers import get_dns_provider
     from app.services.acme_service import AcmeClient
     from app.utils.crypto import (
-        encrypt,
         generate_ec_key,
         load_private_key,
         serialize_private_key,
@@ -60,17 +59,23 @@ async def dry_run_certificate(
     if req.challenge_type == "dns-01" and req.dns_provider_id:
         dns_prov = db.query(DnsProviderModel).filter(DnsProviderModel.id == req.dns_provider_id).first()
         if dns_prov and dns_prov.credentials_encrypted:
-            dns_creds = json.loads(decrypt(dns_prov.credentials_encrypted))
+            raw = secret_store.read_provider_credentials(dns_prov.id)
+            if raw:
+                dns_creds = json.loads(raw)
 
     # Snapshot CA fields we need
     ca_snapshot = None
     if ca:
+        # Resolve the CA-level ACME account key from Vault (if any).
+        ca_account_key_pem = (
+            secret_store.read_acme_ca_account_key(ca.id) if ca.account_key_pem else None
+        )
         ca_snapshot = {
             "id": ca.id,
             "name": ca.name,
             "directory_url": ca.directory_url,
             "is_staging": ca.is_staging,
-            "account_key_pem": ca.account_key_pem,
+            "account_key_pem": ca_account_key_pem,
             "account_url": ca.account_url,
             "contact_email": ca.contact_email,
             "eab_kid": ca.eab_kid,
@@ -87,7 +92,9 @@ async def dry_run_certificate(
             if override:
                 ca_snapshot["contact_email"] = override.contact_email
                 if override.account_key_pem:
-                    ca_snapshot["account_key_pem"] = override.account_key_pem
+                    ca_snapshot["account_key_pem"] = (
+                        secret_store.read_acme_group_account_key(override.id)
+                    )
                 if override.account_url:
                     ca_snapshot["account_url"] = override.account_url
             else:
@@ -171,7 +178,8 @@ async def dry_run_certificate(
         # 4. Account key
         try:
             if ca_snapshot["account_key_pem"]:
-                account_key = load_private_key(decrypt(ca_snapshot["account_key_pem"]))
+                # Already plaintext PEM (resolved from Vault during snapshot).
+                account_key = load_private_key(ca_snapshot["account_key_pem"])
                 yield make_event("Loading account key", "Existing EC account key loaded.")
             else:
                 account_key = generate_ec_key()
@@ -204,8 +212,8 @@ async def dry_run_certificate(
 
                 yield make_event("Registering ACME account", f"Registering account with contact: mailto:{contact_email}...")
 
-                eab_kid = decrypt(ca_snapshot["eab_kid"]) if ca_snapshot["eab_kid"] else None
-                eab_hmac_key = decrypt(ca_snapshot["eab_hmac_key"]) if ca_snapshot["eab_hmac_key"] else None
+                eab_kid = secret_store.unwrap_with_transit(ca_snapshot["eab_kid"]) if ca_snapshot["eab_kid"] else None
+                eab_hmac_key = secret_store.unwrap_with_transit(ca_snapshot["eab_hmac_key"]) if ca_snapshot["eab_hmac_key"] else None
                 if eab_kid:
                     yield make_event("External Account Binding", f"EAB credentials included (KID: {eab_kid[:8]}...)")
 
@@ -232,8 +240,11 @@ async def dry_run_certificate(
                                 group_id=ca_snapshot["group_id"],
                             )
                             persist_db.add(override)
+                            persist_db.flush()  # need id for Vault path
                         if not override.account_key_pem:
-                            override.account_key_pem = encrypt(serialize_private_key(account_key))
+                            override.account_key_pem = secret_store.store_acme_group_account_key(
+                                override.id, serialize_private_key(account_key)
+                            )
                         override.account_url = account_url
                         persist_db.commit()
                     else:
@@ -242,7 +253,9 @@ async def dry_run_certificate(
                         ).first()
                         if persist_ca:
                             if not persist_ca.account_key_pem:
-                                persist_ca.account_key_pem = encrypt(serialize_private_key(account_key))
+                                persist_ca.account_key_pem = secret_store.store_acme_ca_account_key(
+                                    persist_ca.id, serialize_private_key(account_key)
+                                )
                             persist_ca.account_url = account_url
                             persist_db.commit()
                     yield make_event("Saving account", "New ACME account saved to database (reusable).")
@@ -1008,7 +1021,7 @@ def download_zip(
             fullchain = cert.certificate_pem.strip() + "\n" + cert.chain_pem.strip() + "\n"
             zf.writestr(f"{safe_name}/fullchain.pem", fullchain)
         if cert.private_key_pem_encrypted:
-            key_pem = decrypt(cert.private_key_pem_encrypted)
+            key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
             if password:
                 from cryptography.hazmat.primitives import serialization
                 from cryptography.hazmat.primitives.serialization import load_pem_private_key, BestAvailableEncryption
@@ -1060,7 +1073,7 @@ def download_pem(
     elif file_type == "privatekey":
         if not cert.private_key_pem_encrypted:
             raise HTTPException(status_code=404, detail="Private key not available")
-        key_pem = decrypt(cert.private_key_pem_encrypted)
+        key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
         if password:
             from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.serialization import load_pem_private_key, BestAvailableEncryption
@@ -1076,7 +1089,7 @@ def download_pem(
     elif file_type == "combined":
         if not cert.private_key_pem_encrypted:
             raise HTTPException(status_code=404, detail="Private key not available")
-        key_pem = decrypt(cert.private_key_pem_encrypted)
+        key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
         chain = cert.chain_pem or ""
         parts = [key_pem.strip(), cert.certificate_pem.strip()]
         if chain.strip():
@@ -1109,7 +1122,7 @@ def download_pfx(
     from cryptography.hazmat.primitives.serialization import pkcs12, load_pem_private_key, NoEncryption, BestAvailableEncryption
     from cryptography import x509 as cx509
 
-    key_pem = decrypt(cert.private_key_pem_encrypted)
+    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
     priv_key = load_pem_private_key(key_pem.encode(), password=None)
     cert_obj = cx509.load_pem_x509_certificate(cert.certificate_pem.encode())
 

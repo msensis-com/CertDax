@@ -9,6 +9,7 @@ from app.database import SessionLocal
 from app.models.certificate import Certificate
 from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
+from app.services.vault import vault, VaultUnavailable
 from app.utils.distributed_lock import try_acquire_lock, release_lock
 
 logger = logging.getLogger(__name__)
@@ -200,7 +201,7 @@ def _auto_renew_selfsigned(db, cert):
     import json
     from app.schemas.certificate import OidEntry
     from app.schemas.selfsigned import SelfSignedRequest
-    from app.utils.crypto import encrypt
+    from app.services import secret_store
 
     try:
         san_list = json.loads(cert.san_domains) if cert.san_domains else None
@@ -226,13 +227,12 @@ def _auto_renew_selfsigned(db, cert):
 
         # If originally signed by a CA, re-sign with the same CA
         if cert.signed_by_ca_id:
-            from app.utils.crypto import decrypt
             ca_record = db.query(SelfSignedCertificate).filter(
                 SelfSignedCertificate.id == cert.signed_by_ca_id,
                 SelfSignedCertificate.is_ca == True,  # noqa: E712
             ).first()
             if ca_record and ca_record.certificate_pem and ca_record.private_key_pem_encrypted:
-                ca_key_pem = decrypt(ca_record.private_key_pem_encrypted)
+                ca_key_pem = secret_store.decrypt_private_key(ca_record.private_key_pem_encrypted)
                 cert_pem, key_pem = _generate_ca_signed(req, ca_record.certificate_pem, ca_key_pem)
             else:
                 logger.warning("CA %d no longer available for cert %d, skipping", cert.signed_by_ca_id, cert.id)
@@ -242,7 +242,7 @@ def _auto_renew_selfsigned(db, cert):
 
         now = datetime.now(timezone.utc)
         cert.certificate_pem = cert_pem
-        cert.private_key_pem_encrypted = encrypt(key_pem)
+        cert.private_key_pem_encrypted = secret_store.encrypt_private_key(key_pem)
         cert.issued_at = now
         cert.expires_at = now + timedelta(days=cert.validity_days)
         cert.updated_at = now
@@ -475,6 +475,16 @@ def generate_monthly_report_job():
         release_lock("scheduler:monthly_report")
 
 
+def _renew_vault_token() -> None:
+    """Keep the backend's Vault token fresh. Runs every minute."""
+    try:
+        vault.maybe_renew()
+    except VaultUnavailable:
+        logger.warning("Vault unavailable during renewal tick")
+    except Exception:
+        logger.exception("Unexpected error during Vault token renewal")
+
+
 def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
@@ -521,6 +531,12 @@ def start_scheduler():
         hour=2,
         minute=0,
         id="generate_monthly_report",
+    )
+    _scheduler.add_job(
+        _renew_vault_token,
+        "interval",
+        minutes=1,
+        id="renew_vault_token",
     )
     _scheduler.start()
     logger.info("Scheduler started")

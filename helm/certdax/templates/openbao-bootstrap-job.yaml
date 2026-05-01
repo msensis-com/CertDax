@@ -1,0 +1,57 @@
+{{- if .Values.openbao.enabled }}
+---
+# Runs ``python -m app.bootstrap.vault`` against the now-unsealed
+# cluster. Idempotent — subsequent helm upgrades re-apply the same
+# configuration and exit early if a state-marker is already present.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}-bootstrap
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao-bootstrap
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "10"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        {{- include "certdax.openbaoSelectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: openbao-bootstrap
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ include "certdax.openbaoBootstrapSAName" . }}
+      containers:
+        - name: bootstrap
+          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command: ["python", "-m", "app.bootstrap.vault"]
+          env:
+            - name: VAULT_ADDR
+              value: {{ include "certdax.vaultAddr" . | quote }}
+            - name: VAULT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.openbaoKeysSecretName" . }}
+                  key: root-token
+            - name: VAULT_KV_MOUNT
+              value: {{ .Values.vault.kvMount | quote }}
+            - name: VAULT_TRANSIT_MOUNT
+              value: {{ .Values.vault.transitMount | quote }}
+            - name: VAULT_PKI_MOUNT
+              value: {{ .Values.vault.pkiMount | quote }}
+            # Tell the bootstrap module to wire up the Kubernetes auth
+            # method instead of writing AppRole credentials to a file.
+            - name: BOOTSTRAP_MODE
+              value: "kubernetes"
+            - name: BOOTSTRAP_K8S_BACKEND_NS
+              value: {{ .Release.Namespace | quote }}
+            - name: BOOTSTRAP_K8S_BACKEND_SA
+              value: {{ include "certdax.serviceAccountName" . | quote }}
+            - name: BOOTSTRAP_K8S_BACKEND_ROLE
+              value: {{ .Values.vault.k8sRole | quote }}
+{{- end }}

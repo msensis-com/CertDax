@@ -10,7 +10,7 @@ from app.config import settings
 from app.database import init_db
 from app.api.router import api_router
 from app.services.scheduler import start_scheduler, stop_scheduler
-from app.utils.crypto import ensure_encryption_key
+from app.services.vault import vault, VaultUnavailable
 from app.services.seed import seed_default_cas
 
 
@@ -19,10 +19,15 @@ async def lifespan(app: FastAPI):
     # Validate required settings
     if not settings.SECRET_KEY:
         raise RuntimeError("SECRET_KEY is not set. Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(64))\"")
-    if not settings.CORS_ORIGINS:
-        raise RuntimeError("CORS_ORIGINS is not set. Set it to your frontend URL (e.g. https://certdax.example.com)")
     os.makedirs("data", exist_ok=True)
-    ensure_encryption_key()
+    # Vault is mandatory — refuse to start without it. There is no
+    # local-crypto fallback; see RFC 0001.
+    try:
+        vault.connect()
+    except VaultUnavailable as exc:
+        raise RuntimeError(
+            f"Vault is unreachable and required for startup: {exc}"
+        ) from exc
     init_db()
     seed_default_cas()
     start_scheduler()
@@ -40,20 +45,33 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.DEBUG else None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS.split(","),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS: if CORS_ORIGINS is set in the environment, restrict to that list.
+# Otherwise allow any origin. Auth uses bearer tokens (Authorization header),
+# not cookies, so allow_credentials=False is safe and lets us use "*".
+if settings.CORS_ORIGINS:
+    _cors_origins = [o.strip() for o in settings.CORS_ORIGINS.split(",") if o.strip()]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 app.include_router(api_router, prefix="/api")
 
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+    return {"status": "ok", "vault": vault.health()}
 
 
 @app.get("/version")

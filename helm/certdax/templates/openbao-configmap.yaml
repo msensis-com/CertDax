@@ -1,0 +1,32 @@
+{{- if .Values.openbao.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}-config
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+data:
+  openbao.hcl: |
+    ui = true
+    disable_mlock = true
+
+    listener "tcp" {
+      address     = "0.0.0.0:8200"
+      tls_disable = true
+    }
+
+    {{- if eq .Values.openbao.storage.type "raft" }}
+    storage "raft" {
+      path    = "/openbao/data"
+      node_id = "REPLACE_NODE_ID"
+    }
+    cluster_addr  = "http://POD_IP:8201"
+    api_addr      = "http://POD_IP:8200"
+    {{- else }}
+    storage "file" {
+      path = "/openbao/data"
+    }
+    api_addr = "http://0.0.0.0:8200"
+    {{- end }}
+{{- end }}

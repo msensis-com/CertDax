@@ -20,8 +20,7 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.api.deps import get_current_user, get_user_for_totp_pending
-from app.services import audit_service
-from app.utils.crypto import decrypt, encrypt
+from app.services import audit_service, secret_store
 
 router = APIRouter()
 
@@ -167,8 +166,10 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
     user.password_reset_token = reset_token
     db.commit()
 
-    # Derive frontend URL from the browser's Origin/Referer, fall back to config
-    frontend_url = settings.FRONTEND_URL
+    # Derive frontend URL: browser Origin/Referer first, then the public URL
+    # configured in the Setup Wizard (app_settings.api_base_url), finally
+    # the FRONTEND_URL env var as a last resort.
+    frontend_url = ""
     origin = request.headers.get("origin")
     referer = request.headers.get("referer")
     if origin:
@@ -177,6 +178,13 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
         from urllib.parse import urlparse
         parsed = urlparse(referer)
         frontend_url = f"{parsed.scheme}://{parsed.netloc}"
+    if not frontend_url:
+        from app.models.app_settings import AppSettings
+        app_cfg = db.query(AppSettings).first()
+        if app_cfg and app_cfg.api_base_url:
+            frontend_url = app_cfg.api_base_url.rstrip("/")
+    if not frontend_url:
+        frontend_url = settings.FRONTEND_URL
 
     reset_url = f"{frontend_url}/reset-password?token={reset_token}"
 
@@ -398,7 +406,7 @@ def totp_setup(
     Calling this endpoint repeatedly overwrites any previous unconfirmed secret.
     """
     secret = pyotp.random_base32()
-    user.totp_secret_encrypted = encrypt(secret)
+    user.totp_secret_encrypted = secret_store.store_totp_secret(user.id, secret)
     user.totp_enabled = False
     db.commit()
 
@@ -421,8 +429,8 @@ def totp_enable(
     if not user.totp_secret_encrypted:
         raise HTTPException(status_code=400, detail="No TOTP setup in progress")
 
-    secret = decrypt(user.totp_secret_encrypted)
-    if not _verify_totp_code(secret, req.code):
+    secret = secret_store.read_totp_secret(user.id)
+    if not secret or not _verify_totp_code(secret, req.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
     user.totp_enabled = True
@@ -440,8 +448,8 @@ def totp_verify(
     if not user.totp_enabled or not user.totp_secret_encrypted:
         raise HTTPException(status_code=400, detail="TOTP is not configured for this account")
 
-    secret = decrypt(user.totp_secret_encrypted)
-    if not _verify_totp_code(secret, req.code):
+    secret = secret_store.read_totp_secret(user.id)
+    if not secret or not _verify_totp_code(secret, req.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
     return TokenResponse(access_token=create_token(user.id))
@@ -475,7 +483,7 @@ def totp_enroll(
             detail="TOTP is already enabled. Ask an administrator to reset it first.",
         )
     secret = pyotp.random_base32()
-    user.totp_secret_encrypted = encrypt(secret)
+    user.totp_secret_encrypted = secret_store.store_totp_secret(user.id, secret)
     user.totp_enabled = False
     db.commit()
 
@@ -500,8 +508,8 @@ def totp_enroll_confirm(
     if not user.totp_secret_encrypted:
         raise HTTPException(status_code=400, detail="No TOTP setup in progress")
 
-    secret = decrypt(user.totp_secret_encrypted)
-    if not _verify_totp_code(secret, req.code):
+    secret = secret_store.read_totp_secret(user.id)
+    if not secret or not _verify_totp_code(secret, req.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
     user.totp_enabled = True
@@ -523,10 +531,11 @@ def totp_disable(
     if not user.totp_enabled or not user.totp_secret_encrypted:
         raise HTTPException(status_code=400, detail="TOTP is not enabled")
 
-    secret = decrypt(user.totp_secret_encrypted)
-    if not _verify_totp_code(secret, req.code):
+    secret = secret_store.read_totp_secret(user.id)
+    if not secret or not _verify_totp_code(secret, req.code):
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
     user.totp_enabled = False
     user.totp_secret_encrypted = None
+    secret_store.delete_totp_secret(user.id)
     db.commit()

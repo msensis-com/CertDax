@@ -40,6 +40,7 @@ import (
 	certdaxv1alpha1 "github.com/certdax/kubernetes-operator/api/v1alpha1"
 	"github.com/certdax/kubernetes-operator/internal/certdax"
 	"github.com/certdax/kubernetes-operator/internal/controller"
+	"github.com/certdax/kubernetes-operator/internal/enrol"
 	"github.com/certdax/kubernetes-operator/internal/logbuffer"
 )
 
@@ -165,6 +166,17 @@ func main() {
 	// Set up the CertDax API client
 	certdaxClient := certdax.NewClient(apiURL, apiKey)
 
+	// Start heartbeat goroutine
+	operatorToken := os.Getenv("CERTDAX_OPERATOR_TOKEN")
+	heartbeatClient, mtlsResult, mtlsErr := buildHeartbeatClient(apiURL, operatorToken, setupLog)
+	// If Vault enrolment provided a CA pool that signs the backend
+	// frontend certificate, also use it to verify the regular
+	// cert-fetching client. Otherwise that client falls back to the
+	// system trust store.
+	if mtlsResult != nil && mtlsResult.RootCAs != nil {
+		certdaxClient = certdax.NewClientWithCA(apiURL, apiKey, mtlsResult.RootCAs)
+	}
+
 	// Set up the controller
 	reconciler := &controller.CertDaxCertificateReconciler{
 		Client:      mgr.GetClient(),
@@ -193,21 +205,86 @@ func main() {
 		"version", version,
 	)
 
-	// Start heartbeat goroutine
-	operatorToken := os.Getenv("CERTDAX_OPERATOR_TOKEN")
-	if operatorToken != "" {
-		heartbeatClient := certdax.NewClient(apiURL, operatorToken)
+	// Heartbeat goroutine — re-uses the enrolment result captured above
+	if heartbeatClient != nil {
 		k8sClient := mgr.GetClient()
 		go runHeartbeat(heartbeatClient, k8sClient, namespace, 30*time.Second, logBuf)
 		setupLog.Info("Heartbeat reporting enabled")
+	} else if mtlsErr != nil {
+		setupLog.Error(mtlsErr, "Heartbeat disabled — Vault enrolment failed and no fallback token set")
 	} else {
-		setupLog.Info("CERTDAX_OPERATOR_TOKEN not set, heartbeat reporting disabled")
+		setupLog.Info("Heartbeat disabled — set CERTDAX_OPERATOR_TOKEN or VAULT_* envs to enable")
 	}
 
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "Problem running manager")
 		os.Exit(1)
 	}
+}
+
+// buildHeartbeatClient picks the strongest available authentication
+// path. Order:
+//
+//  1. Vault AppRole + mTLS (RFC 0001 §6.3) when VAULT_ADDR + role_id +
+//     wrap_token / cached cert are present. This is the v2.0+ default.
+//  2. Legacy CERTDAX_OPERATOR_TOKEN bearer fallback. Kept so existing
+//     installs that haven't been re-enrolled keep talking until the
+//     operator is upgraded chart-side.
+//  3. Nothing — heartbeat is disabled and the operator runs reconcile-only.
+func buildHeartbeatClient(apiURL, operatorToken string, log logr.Logger) (*certdax.Client, *enrol.Result, error) {
+	vaultAddr := strings.TrimSpace(os.Getenv("VAULT_ADDR"))
+	if vaultAddr != "" {
+		cfg := &enrol.Config{
+			StateDir:   envDefault("CERTDAX_STATE_DIR", "/var/lib/certdax-operator"),
+			VaultAddr:  vaultAddr,
+			RoleID:     os.Getenv("VAULT_ROLE_ID"),
+			WrapToken:  os.Getenv("VAULT_WRAP_TOKEN"),
+			CAChainPEM: readMaybeFile(os.Getenv("CERTDAX_CA_BUNDLE")),
+			PKIMount:   envDefault("VAULT_PKI_MOUNT", "pki_internal"),
+			PKIRole:    envDefault("VAULT_PKI_ROLE", "operator"),
+			CommonName: os.Getenv("OPERATOR_CN"),
+			CertTTL:    envDefault("OPERATOR_CERT_TTL", "24h"),
+		}
+		if cfg.CommonName == "" {
+			return nil, nil, fmt.Errorf("OPERATOR_CN is required when VAULT_ADDR is set")
+		}
+		res, err := enrol.EnsureCertificate(cfg)
+		if err != nil {
+			return nil, nil, fmt.Errorf("vault enrolment: %w", err)
+		}
+		log.Info("Vault enrolment succeeded; using mTLS for heartbeat",
+			"commonName", cfg.CommonName,
+			"serial", res.Serial,
+			"notAfter", res.NotAfter.Format(time.RFC3339),
+		)
+		return certdax.NewMTLSClient(apiURL, res.Certificate, res.RootCAs), res, nil
+	}
+	if operatorToken != "" {
+		log.Info("Using legacy bearer-token heartbeat (no VAULT_ADDR set)")
+		return certdax.NewClient(apiURL, operatorToken), nil, nil
+	}
+	return nil, nil, nil
+}
+
+func envDefault(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+// readMaybeFile returns the content of the path when it points at an
+// existing file. Otherwise it treats the value itself as inline PEM
+// data (operator may also embed the CA bundle directly via Helm).
+func readMaybeFile(value string) string {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return ""
+	}
+	if data, err := os.ReadFile(v); err == nil {
+		return string(data)
+	}
+	return v
 }
 
 func runHeartbeat(heartbeatClient *certdax.Client, k8sClient client.Client, watchNamespace string, interval time.Duration, logBuf *logbuffer.RingBuffer) {

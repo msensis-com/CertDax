@@ -10,7 +10,6 @@ class Settings(BaseSettings):
 
     # Security — SECRET_KEY must be set via .env or environment variable
     SECRET_KEY: str = ""
-    ENCRYPTION_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRY_MINUTES: int = 1440
 
@@ -31,12 +30,55 @@ class Settings(BaseSettings):
     # If empty, auto-detected from request headers
     API_BASE_URL: str = ""
 
+    # The URL agents use to reach the backend over mTLS. Set this
+    # explicitly — agents may take a different network path than UI
+    # users (different DNS, internal load balancer, etc.). Embedded in
+    # every enrolment bundle so the operator does not have to guess.
+    AGENT_BACKEND_URL: str = ""
+
+    # Where the dashboard tells operators to fetch the install script.
+    # In production this is the same as AGENT_BACKEND_URL (HTTPS). For
+    # dev / self-hosted shapes where the frontend serves a self-signed
+    # cert, set this to the plain-HTTP listener (e.g. ``http://host:8080``)
+    # so the very first ``iwr | iex`` doesn't need a trust bypass.
+    INSTALL_BOOTSTRAP_URL: str = ""
+
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8000
 
     # Frontend URL (used for password reset links)
     FRONTEND_URL: str = ""
+
+    # OpenBao / Vault
+    # The address of the OpenBao server. CertDax cannot start without
+    # being able to reach it; there is no local-crypto fallback.
+    VAULT_ADDR: str = "http://openbao:8200"
+    # The address agents should use to reach Vault. Defaults to
+    # VAULT_ADDR when unset, but in docker-compose / split-network
+    # deployments this should be the externally-reachable URL.
+    VAULT_AGENT_ADDR: str = ""
+    # KV v2 mount used for app secrets and bootstrap state.
+    VAULT_KV_MOUNT: str = "secret"
+    # Transit mount used to encrypt customer private keys.
+    VAULT_TRANSIT_MOUNT: str = "transit"
+    # Internal PKI mount used to issue mTLS certs to agents/operators/backend.
+    VAULT_PKI_MOUNT: str = "pki_internal"
+    # Auth method used by the backend to log in to Vault.
+    # "approle" for docker-compose / VM installs, "kubernetes" inside K8s,
+    # "token" for development/testing with a static token.
+    VAULT_AUTH_METHOD: str = "token"
+    VAULT_TOKEN: str = ""
+    VAULT_ROLE_ID: str = ""
+    # Path to a file containing the AppRole secret_id (preferred over env
+    # variable so the value never appears in `docker inspect` output).
+    VAULT_SECRET_ID_FILE: str = ""
+    VAULT_K8S_ROLE: str = "certdax-backend"
+    VAULT_K8S_JWT_PATH: str = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    # Directory written by ``python -m app.bootstrap.vault`` containing
+    # ``role_id`` and ``secret_id`` files. Mounted shared between the
+    # bootstrap init container and the backend container.
+    VAULT_BOOTSTRAP_DIR: str = "/vault-bootstrap"
 
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"

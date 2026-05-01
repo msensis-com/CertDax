@@ -126,3 +126,48 @@ Public URL — derived from ingress settings
 {{- printf "http://%s-frontend" (include "certdax.fullname" .) }}
 {{- end }}
 {{- end }}
+
+{{/*
+OpenBao selector labels
+*/}}
+{{- define "certdax.openbaoSelectorLabels" -}}
+{{ include "certdax.selectorLabels" . }}
+app.kubernetes.io/component: openbao
+{{- end }}
+
+{{/*
+OpenBao base name (StatefulSet, ServiceAccount, headless Service)
+*/}}
+{{- define "certdax.openbaoFullname" -}}
+{{- printf "%s-openbao" (include "certdax.fullname" .) }}
+{{- end }}
+
+{{/*
+Address used by clients (backend + bootstrap Job) to reach OpenBao.
+When ``openbao.enabled=false`` this is ``openbao.externalAddr``;
+otherwise the in-cluster ClusterIP service.
+*/}}
+{{- define "certdax.vaultAddr" -}}
+{{- if .Values.openbao.enabled }}
+{{- printf "http://%s:%d" (include "certdax.openbaoFullname" .) (int .Values.openbao.service.port) }}
+{{- else }}
+{{- required "openbao.externalAddr is required when openbao.enabled=false" .Values.openbao.externalAddr }}
+{{- end }}
+{{- end }}
+
+{{/*
+Name of the Secret that holds OpenBao init keys + root token.
+*/}}
+{{- define "certdax.openbaoKeysSecretName" -}}
+{{- default (printf "%s-openbao-keys" (include "certdax.fullname" .)) .Values.openbao.init.secretName }}
+{{- end }}
+
+{{/*
+ServiceAccount used by the Vault bootstrap Job. Distinct from the
+backend SA so we can grant it Secret-write rights on the keys
+secret without widening the backend SA's permissions.
+*/}}
+{{- define "certdax.openbaoBootstrapSAName" -}}
+{{- printf "%s-openbao-bootstrap" (include "certdax.fullname" .) }}
+{{- end }}
+

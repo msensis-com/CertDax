@@ -37,6 +37,32 @@ spec:
                 sleep 2
               done
               echo "PostgreSQL is ready"
+        {{- if .Values.openbao.enabled }}
+        - name: wait-for-vault
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for OpenBao at {{ include "certdax.openbaoFullname" . }}:{{ .Values.openbao.service.port }} ..."
+              until nc -z {{ include "certdax.openbaoFullname" . }} {{ .Values.openbao.service.port }}; do
+                sleep 2
+              done
+              echo "OpenBao is reachable"
+        {{- end }}
+      {{- else if .Values.openbao.enabled }}
+      initContainers:
+        - name: wait-for-vault
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for OpenBao at {{ include "certdax.openbaoFullname" . }}:{{ .Values.openbao.service.port }} ..."
+              until nc -z {{ include "certdax.openbaoFullname" . }} {{ .Values.openbao.service.port }}; do
+                sleep 2
+              done
+              echo "OpenBao is reachable"
       {{- end }}
       containers:
         - name: backend
@@ -54,14 +80,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "certdax.secretName" . }}
                   key: secret-key
-            {{- if or .Values.certdax.encryptionKey .Values.certdax.existingSecret }}
-            - name: ENCRYPTION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "certdax.secretName" . }}
-                  key: encryption-key
-                  optional: true
-            {{- end }}
             {{- if .Values.postgresql.enabled }}
             - name: DB_PASSWORD
               valueFrom:
@@ -86,6 +104,19 @@ spec:
               value: {{ .Values.certdax.renewalCheckHours | quote }}
             - name: RENEWAL_THRESHOLD_DAYS
               value: {{ .Values.certdax.renewalThresholdDays | quote }}
+            # ----- Vault / OpenBao -----
+            - name: VAULT_ADDR
+              value: {{ include "certdax.vaultAddr" . | quote }}
+            - name: VAULT_AUTH_METHOD
+              value: {{ .Values.vault.authMethod | quote }}
+            - name: VAULT_K8S_ROLE
+              value: {{ .Values.vault.k8sRole | quote }}
+            - name: VAULT_KV_MOUNT
+              value: {{ .Values.vault.kvMount | quote }}
+            - name: VAULT_TRANSIT_MOUNT
+              value: {{ .Values.vault.transitMount | quote }}
+            - name: VAULT_PKI_MOUNT
+              value: {{ .Values.vault.pkiMount | quote }}
           livenessProbe:
             httpGet:
               path: /health

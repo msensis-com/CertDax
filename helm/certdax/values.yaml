@@ -84,12 +84,8 @@ certdax:
   # -- JWT signing key (required). Must be identical across all replicas.
   # Generate with: python3 -c "import secrets; print(secrets.token_urlsafe(64))"
   secretKey: ""
-  # -- Encryption key for private keys at rest (recommended).
-  # Generate with: python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
-  # If empty the backend generates one — but it MUST be identical across replicas.
-  encryptionKey: ""
-  # -- Use an existing K8s secret for secretKey and encryptionKey instead
-  # The secret must contain keys "secret-key" and "encryption-key"
+  # -- Use an existing K8s secret for secretKey instead
+  # The secret must contain key "secret-key"
   existingSecret: ""
   # -- Contact email for ACME certificate requests
   acmeContactEmail: "admin@example.com"
@@ -102,6 +98,70 @@ certdax:
   # -- External database URL (only used when postgresql.enabled=false)
   # Example: postgresql://user:pass@host:5432/certdax
   externalDatabaseUrl: ""
+
+# ============================================================
+# OpenBao (built-in)
+# ============================================================
+# CertDax keeps every long-lived secret (customer private keys,
+# agent AppRole credentials, mTLS PKI) in OpenBao. The chart can
+# either provision a single-node OpenBao alongside CertDax or
+# point at an external instance you already operate.
+#
+# Production sizing tip: for HA, set replicaCount=3 and switch
+# storage.type to "raft". The init Job will bootstrap pod-0 as
+# the leader and join the remaining pods to the raft cluster
+# automatically. All replicas share one set of unseal keys
+# (Shamir); for cloud-KMS auto-unseal, configure the seal
+# stanza in openbao-configmap.yaml.
+openbao:
+  enabled: true
+  image:
+    repository: openbao/openbao
+    tag: "2.0.0"
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 8200
+  storage:
+    # "file" (single node, PVC) or "raft" (multi-replica HA, requires
+    # replicaCount >= 3 for quorum).
+    type: file
+    size: 4Gi
+    storageClass: ""
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  # The init Job runs ``vault operator init`` on first install and
+  # stores the unseal/recovery keys in a Kubernetes Secret. Set
+  # auto-unseal options here if you want to use a cloud KMS instead.
+  init:
+    image:
+      repository: openbao/openbao
+      tag: "2.0.0"
+    keyShares: 1
+    keyThreshold: 1
+    # Name of the Secret that will hold init keys + root token. Created
+    # in the release namespace.
+    secretName: ""  # defaults to "<release>-openbao-keys"
+  # Vault address used by the backend and bootstrap Job.
+  externalAddr: ""  # set when openbao.enabled=false to point elsewhere
+
+# ============================================================
+# CertDax → Vault wiring
+# ============================================================
+vault:
+  # Auth method the backend uses to log in to Vault. ``kubernetes``
+  # is the default for Helm deployments.
+  authMethod: kubernetes
+  k8sRole: certdax-backend
+  kvMount: secret
+  transitMount: transit
+  pkiMount: pki_internal
 
 # ============================================================
 # Ingress

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -115,10 +116,52 @@ func setupLogging() func() {
 }
 
 // Config holds the agent configuration.
+//
+// Phase 4 (OpenBao integration) replaces the old static-token model
+// with an mTLS identity issued by Vault. The config now contains:
+//
+//	backend_url:  where the backend lives (https://...). Used for all
+//	              deployment API calls; mTLS-authenticated.
+//	agent_id:     numeric id assigned by the backend at enrolment.
+//	              Embedded in common_name; used by the backend to
+//	              authorise the cert.
+//	common_name:  the X.509 CN we will request, e.g.
+//	              "42.agents.certdax.internal". Provided by the backend
+//	              in the enrolment bundle so the agent does not have
+//	              to reconstruct it.
+//	vault_addr:   where Vault lives (the agent talks directly to it).
+//	role_id:      AppRole role id (public, baked into the bundle).
+//	wrap_token:   single-use response-wrap token. Consumed at first
+//	              boot to obtain the secret_id, then scrubbed from the
+//	              config file.
+//	state_dir:    where cert.pem / cert.key / ca.pem / vault_token live.
+//	pki_mount /
+//	pki_role:     where to issue from. Defaults match the backend
+//	              bootstrap (pki_internal / agent).
+//	cert_ttl:     requested TTL when issuing certs. Defaults to 24h.
+//	poll_interval: deployment poll interval, seconds.
+//
+// ca_chain_pem may be present on first boot only; the installer pastes
+// it from the enrolment bundle. We persist it to <state_dir>/ca.pem
+// during the first ensureCertificate run.
 type Config struct {
-	APIURL       string `yaml:"api_url"`
-	AgentToken   string `yaml:"agent_token"`
+	BackendURL   string `yaml:"backend_url"`
+	AgentID      int    `yaml:"agent_id"`
+	CommonName   string `yaml:"common_name"`
+	VaultAddr    string `yaml:"vault_addr"`
+	RoleID       string `yaml:"role_id"`
+	WrapToken    string `yaml:"wrap_token,omitempty"`
+	SecretID     string `yaml:"secret_id,omitempty"` // tests only
+	CAChainPEM   string `yaml:"ca_chain_pem,omitempty"`
+	StateDir     string `yaml:"state_dir"`
+	PKIMount     string `yaml:"pki_mount"`
+	PKIRole      string `yaml:"pki_role"`
+	CertTTL      string `yaml:"cert_ttl"`
 	PollInterval int    `yaml:"poll_interval"`
+
+	// configPath is filled in by loadConfig so the first-run code can
+	// rewrite the file to scrub the wrap_token.
+	configPath string `yaml:"-"`
 }
 
 // Deployment represents a pending deployment from the API.
@@ -151,16 +194,24 @@ type CertificateData struct {
 type Agent struct {
 	config           Config
 	client           *http.Client
+	tlsClient        *mtlsClient
 	networkDown      bool
 	networkDownSince time.Time
 }
 
-// NewAgent creates a new Agent instance.
-func NewAgent(cfg Config) *Agent {
-	return &Agent{
-		config: cfg,
-		client: &http.Client{Timeout: 30 * time.Second},
+// NewAgent creates a new Agent instance backed by an mTLS HTTP client.
+// ensureCertificate must have been called before this so the cert and
+// CA chain are present on disk.
+func NewAgent(cfg Config) (*Agent, error) {
+	hc, err := buildHTTPClient(cfg.StateDir)
+	if err != nil {
+		return nil, fmt.Errorf("build mTLS http client: %w", err)
 	}
+	return &Agent{
+		config:    cfg,
+		client:    hc,
+		tlsClient: &mtlsClient{hc: hc},
+	}, nil
 }
 
 // setNetworkDown marks the network as unavailable. On the first failure it logs
@@ -184,7 +235,7 @@ func (a *Agent) setNetworkUp() {
 }
 
 func (a *Agent) apiRequest(method, path string, body interface{}) (*http.Response, error) {
-	url := strings.TrimRight(a.config.APIURL, "/") + path
+	url := strings.TrimRight(a.config.BackendURL, "/") + path
 
 	var bodyReader io.Reader
 	if body != nil {
@@ -200,10 +251,13 @@ func (a *Agent) apiRequest(method, path string, body interface{}) (*http.Respons
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 
-	req.Header.Set("Authorization", "Bearer "+a.config.AgentToken)
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	// mTLS: identity is presented at the TLS layer; no Authorization
+	// header. The backend resolves the agent from the client cert's CN.
 
-	return a.client.Do(req)
+	return a.tlsClient.get().Do(req)
 }
 
 // HeartbeatResult captures the server-side state returned by a heartbeat.
@@ -774,7 +828,8 @@ const updateCheckInterval = 1 * time.Hour
 // checkAndUpdate queries the server for the latest agent version and triggers
 // a self-update if the server version is newer than the running version.
 func (a *Agent) checkAndUpdate() {
-	resp, err := a.apiRequest("GET", "/api/agent/update/check?version="+version, nil)
+	qs := fmt.Sprintf("version=%s&os=%s&arch=%s", url.QueryEscape(version), runtime.GOOS, runtime.GOARCH)
+	resp, err := a.apiRequest("GET", "/api/agent/update/check?"+qs, nil)
 	if err != nil {
 		log.Printf("[WARN] Update check failed: %v", err)
 		return
@@ -808,7 +863,8 @@ func (a *Agent) checkAndUpdate() {
 // performUpdate downloads the new agent binary from the server and replaces
 // the running binary, then restarts the process.
 func (a *Agent) performUpdate() error {
-	resp, err := a.apiRequest("GET", "/api/agent/update/download", nil)
+	qs := fmt.Sprintf("os=%s&arch=%s", runtime.GOOS, runtime.GOARCH)
+	resp, err := a.apiRequest("GET", "/api/agent/update/download?"+qs, nil)
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
@@ -868,9 +924,13 @@ func (a *Agent) Run() {
 // This is used both by Run() (signal-driven) and by the Windows SCM handler.
 func (a *Agent) runLoop(stop <-chan struct{}) {
 	log.Printf("[INFO] CertDax Agent %s starting", version)
-	log.Printf("[INFO] API: %s", a.config.APIURL)
+	log.Printf("[INFO] Backend: %s (mTLS, CN=%s)", a.config.BackendURL, a.config.CommonName)
 	log.Printf("[INFO] Poll interval: %ds", a.config.PollInterval)
 	log.Printf("[INFO] OS: %s/%s", runtime.GOOS, runtime.GOARCH)
+
+	// Background renewal of the mTLS cert. Keeps running for the
+	// lifetime of the agent and exits when stop is closed.
+	go a.renewLoop(stop)
 
 	ticker := time.NewTicker(time.Duration(a.config.PollInterval) * time.Second)
 	defer ticker.Stop()
@@ -1042,22 +1102,67 @@ func loadConfig(path string) (*Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	cfg.configPath = path
+	applyConfigDefaults(&cfg)
 	return &cfg, nil
+}
+
+func applyConfigDefaults(cfg *Config) {
+	if cfg.PKIMount == "" {
+		cfg.PKIMount = "pki_internal"
+	}
+	if cfg.PKIRole == "" {
+		cfg.PKIRole = "agent"
+	}
+	if cfg.CertTTL == "" {
+		cfg.CertTTL = "24h"
+	}
+	if cfg.PollInterval == 0 {
+		cfg.PollInterval = 30
+	}
+	if cfg.StateDir == "" {
+		if runtime.GOOS == "windows" {
+			programData := os.Getenv("ProgramData")
+			if programData == "" {
+				programData = `C:\ProgramData`
+			}
+			cfg.StateDir = filepath.Join(programData, "CertDax", "state")
+		} else {
+			cfg.StateDir = "/var/lib/certdax"
+		}
+	}
+}
+
+func validateConfig(cfg *Config) error {
+	missing := []string{}
+	if cfg.BackendURL == "" {
+		missing = append(missing, "backend_url")
+	}
+	if cfg.AgentID == 0 {
+		missing = append(missing, "agent_id")
+	}
+	if cfg.CommonName == "" {
+		missing = append(missing, "common_name")
+	}
+	if cfg.VaultAddr == "" {
+		missing = append(missing, "vault_addr")
+	}
+	if cfg.RoleID == "" {
+		missing = append(missing, "role_id")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("config is missing required fields: %s", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 func main() {
 	var (
-		configPath   string
-		apiURL       string
-		token        string
-		pollInterval int
-		showVersion  bool
+		configPath  string
+		showVersion bool
 	)
 
 	flag.StringVar(&configPath, "config", "", "Path to config YAML file")
-	flag.StringVar(&apiURL, "api-url", "", "CertDax API URL")
-	flag.StringVar(&token, "token", "", "Agent authentication token")
-	flag.IntVar(&pollInterval, "poll-interval", 30, "Poll interval in seconds")
 	flag.BoolVar(&showVersion, "version", false, "Show version and exit")
 	flag.Parse()
 
@@ -1069,7 +1174,6 @@ func main() {
 		os.Exit(0)
 	}
 
-	// If no config path given, use OS-appropriate default
 	if configPath == "" {
 		if runtime.GOOS == "windows" {
 			programData := os.Getenv("ProgramData")
@@ -1082,49 +1186,22 @@ func main() {
 		}
 	}
 
-	// Priority: flags > env vars > config file
-	if apiURL == "" {
-		apiURL = os.Getenv("CERTDAX_API_URL")
+	cfg, err := loadConfig(configPath)
+	if err != nil {
+		log.Fatalf("[FATAL] %v", err)
 	}
-	if token == "" {
-		token = os.Getenv("CERTDAX_AGENT_TOKEN")
-	}
-
-	if configPath != "" {
-		cfg, err := loadConfig(configPath)
-		if err != nil && (apiURL == "" || token == "") {
-			log.Fatalf("[FATAL] %v", err)
-		} else if err == nil {
-			if apiURL == "" {
-				apiURL = cfg.APIURL
-			}
-			if token == "" {
-				token = cfg.AgentToken
-			}
-			if pollInterval == 30 && cfg.PollInterval > 0 {
-				pollInterval = cfg.PollInterval
-			}
-		}
+	if err := validateConfig(cfg); err != nil {
+		log.Fatalf("[FATAL] %v", err)
 	}
 
-	if apiURL == "" || token == "" {
-		fmt.Fprintln(os.Stderr, "Error: API URL and token are required.")
-		fmt.Fprintln(os.Stderr, "")
-		fmt.Fprintln(os.Stderr, "Usage:")
-		fmt.Fprintln(os.Stderr, "  certdax-agent --api-url URL --token TOKEN")
-		fmt.Fprintln(os.Stderr, "  certdax-agent --config /etc/certdax/config.yaml")
-		fmt.Fprintln(os.Stderr, "")
-		fmt.Fprintln(os.Stderr, "Environment variables:")
-		fmt.Fprintln(os.Stderr, "  CERTDAX_API_URL    API server URL")
-		fmt.Fprintln(os.Stderr, "  CERTDAX_AGENT_TOKEN  Agent token")
-		os.Exit(1)
+	if err := ensureCertificate(cfg); err != nil {
+		log.Fatalf("[FATAL] mTLS enrolment failed: %v", err)
 	}
 
-	agent := NewAgent(Config{
-		APIURL:       apiURL,
-		AgentToken:   token,
-		PollInterval: pollInterval,
-	})
+	agent, err := NewAgent(*cfg)
+	if err != nil {
+		log.Fatalf("[FATAL] %v", err)
+	}
 
 	// On Windows, detect if launched by the SCM and dispatch accordingly.
 	// On Linux/macOS this always returns false and agent.Run() handles SIGTERM.

@@ -1,5 +1,71 @@
 # Changelog
 
+
+## v2.1.3 — 2026-05-01
+
+### ⚠️ Action Required (upgrade from 5.x)
+
+1. **Provision OpenBao before backend rollout.** With `openbao.enabled=true`
+   (default) the chart bootstraps a single-node OpenBao + post-install Jobs
+   automatically. With an external Vault, set `openbao.enabled=false`,
+   `openbao.externalAddr`, and run `python -m app.bootstrap.vault` once
+   against your cluster.
+2. **Re-enrol every existing agent.** Bearer-token auth is gone — on
+   first contact after upgrade, agents will be rejected by nginx (no
+   client cert) and disappear from the dashboard until re-enrolled. Open
+   each agent in the UI → *Re-enrol* → run the new install bundle on the
+   host. The old `/agents/{id}/regenerate-token` endpoint has been
+   removed; use `/agents/{id}/re-enroll` + `/agents/{id}/install-token`.
+3. **Front the agent ingress with mTLS-terminating nginx.** See
+   `docs/nginx-agent-mtls.example.conf` — public 443 (UI/API) stays as-is,
+   a separate 8443 listener terminates mTLS and forwards
+   `X-SSL-Client-Verify` + `X-SSL-Client-S-DN`. The frontend nginx
+   stanza now strips those headers from the public path.
+4. **Database migration runs automatically** on first backend start:
+   adds `vault_role_name` + `cert_serial` to `deployment_targets`, drops
+   `agent_token_hash`. Take a DB backup first if you're paranoid.
+5. **Old encryption keys (Fernet) are no longer used.** You can remove
+   `CERTDAX_ENCRYPTION_KEY` from your env after the migration succeeds —
+   all secret material is now in Vault.
+
+### 💥 Breaking
+- **OpenBao integration**: every long-lived secret (customer cert keys, app
+  secrets, agent enrolment, mTLS PKI, install-token signing) now lives in
+  OpenBao/Vault. Single-binary CertDax with Fernet-encrypted DB columns is
+  gone. New deployments require Vault to be reachable; the bundled Helm chart
+  ships an in-cluster OpenBao by default.
+- Agent identity is now mTLS only — the legacy `Authorization: Bearer …`
+  agent-token path has been removed. Old agents must be re-enrolled.
+- `deployment_targets.agent_token_hash` column dropped (auto-migrated).
+
+### ✨ Features
+- Phase 2: app secrets (OIDC, SMTP, providers, ACME, TOTP) moved to KV v2
+- Phase 3: customer cert private keys + EAB credentials wrapped via Transit
+- Phase 4a/4b: per-agent AppRole + wrapped secret_id enrolment
+- Phase 4c: Go agent rewrite — unwraps secret_id, AppRole login,
+  PKI-issued mTLS cert with 50%-lifetime renewLoop, hot-reloading TLS client
+- Phase 4d: nginx mTLS proxy contract (`X-SSL-Client-*`), header stripping
+- Phase 4e: install tokens are now Ed25519 JWTs signed by Vault Transit
+- Phase 5: Helm chart with bundled OpenBao StatefulSet, post-install init Job
+  (operator init + unseal loop, persists keys to a K8s Secret), Kubernetes
+  auth method, bootstrap Job runs `app.bootstrap.vault`
+- Phase 5c: Helm chart now supports `storage.type=raft` with multi-replica
+  HA — init Job bootstraps pod-0 as raft leader and joins followers
+  automatically
+- Phase 6: K8s operator now enrols against OpenBao at startup (AppRole +
+  wrap_token), receives an mTLS client cert from `pki_internal/issue/operator`,
+  and posts heartbeats over mTLS. The dashboard emits a Vault-aware Helm
+  install snippet; bundle is one-shot.
+- OpenBao reverse-proxy at `/openbao/` on the public TLS port — single
+  inbound endpoint for remote agents and operators in disconnected clusters.
+  Backend derives `vault_addr` from the dashboard's URL, so no hardcoded
+  hostnames in the install bundle.
+- Schema: added `vault_role_name` + `cert_serial` to `deployment_targets`
+  and `k8s_operators`
+
+---
+
+
 ## v1.3.2 — 2026-05-01
 
 ### 🔧 Other changes
@@ -429,6 +495,7 @@
 
 ---
 [Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.1.15...v5.1.16)
+
 
 ---
 

@@ -17,7 +17,7 @@ from app.schemas.provider import (
     DnsProviderResponse,
     DnsProviderUpdate,
 )
-from app.utils.crypto import encrypt
+from app.services import secret_store
 
 router = APIRouter()
 
@@ -85,8 +85,8 @@ def create_ca(
         directory_url=req.directory_url,
         is_staging=req.is_staging,
         contact_email=req.contact_email,
-        eab_kid=encrypt(req.eab_kid) if req.eab_kid else None,
-        eab_hmac_key=encrypt(req.eab_hmac_key) if req.eab_hmac_key else None,
+        eab_kid=secret_store.wrap_with_transit(req.eab_kid) if req.eab_kid else None,
+        eab_hmac_key=secret_store.wrap_with_transit(req.eab_hmac_key) if req.eab_hmac_key else None,
         group_id=user.group_id,
     )
     db.add(ca)
@@ -140,9 +140,9 @@ def update_ca(
         ca.is_staging = req.is_staging
         ca.contact_email = req.contact_email
         if req.eab_kid:
-            ca.eab_kid = encrypt(req.eab_kid)
+            ca.eab_kid = secret_store.wrap_with_transit(req.eab_kid)
         if req.eab_hmac_key:
-            ca.eab_hmac_key = encrypt(req.eab_hmac_key)
+            ca.eab_hmac_key = secret_store.wrap_with_transit(req.eab_hmac_key)
         db.commit()
         db.refresh(ca)
         resp = CertificateAuthorityResponse.model_validate(ca)
@@ -206,15 +206,18 @@ def create_dns_provider(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    encrypted_creds = encrypt(json.dumps(req.credentials)) if req.credentials else None
-
     provider = DnsProvider(
         name=req.name,
         provider_type=req.provider_type,
-        credentials_encrypted=encrypted_creds,
+        credentials_encrypted=None,
         group_id=user.group_id,
     )
     db.add(provider)
+    db.flush()  # assign id before writing to Vault
+    if req.credentials:
+        provider.credentials_encrypted = secret_store.store_provider_credentials(
+            provider.id, json.dumps(req.credentials)
+        )
     db.commit()
     db.refresh(provider)
     return DnsProviderResponse.model_validate(provider)
@@ -234,7 +237,9 @@ def update_dns_provider(
     if req.name is not None:
         provider.name = req.name
     if req.credentials is not None:
-        provider.credentials_encrypted = encrypt(json.dumps(req.credentials))
+        provider.credentials_encrypted = secret_store.store_provider_credentials(
+            provider.id, json.dumps(req.credentials)
+        )
     if req.is_active is not None:
         provider.is_active = req.is_active
 
@@ -253,6 +258,7 @@ def delete_dns_provider(
     if not provider:
         raise HTTPException(status_code=404, detail="DNS provider not found")
 
+    secret_store.delete_provider_credentials(provider.id)
     db.delete(provider)
     db.commit()
     return {"detail": "DNS provider deleted"}

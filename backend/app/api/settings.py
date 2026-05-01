@@ -10,8 +10,7 @@ from app.models.oidc_settings import OidcSettings
 from app.models.smtp_settings import SmtpSettings
 from app.models.user import User
 from app.schemas.smtp import SmtpSettingsRequest, SmtpSettingsResponse, SmtpTestRequest
-from app.services import audit_service
-from app.utils.crypto import decrypt, encrypt
+from app.services import audit_service, secret_store
 
 router = APIRouter()
 
@@ -63,7 +62,9 @@ def save_smtp_settings(
     s.enabled = req.enabled
 
     if req.password is not None:
-        s.password_encrypted = encrypt(req.password)
+        # SMTP password lives in Vault KV; the DB column stores the
+        # path as a presence marker only.
+        s.password_encrypted = secret_store.store_smtp_password(req.password)
 
     # Auto-enable when all required fields are filled for the first time
     if is_new and not req.enabled and req.host and req.from_email and (req.password is not None):
@@ -96,7 +97,7 @@ def test_smtp(
     from app.services.email_service import send_email
 
     try:
-        password = decrypt(s.password_encrypted) if s.password_encrypted else None
+        password = secret_store.read_smtp_password() if s.password_encrypted else None
         send_email(
             host=s.host,
             port=s.port,
@@ -199,7 +200,7 @@ def save_oidc_settings(
     s.group_claim = req.group_claim
 
     if req.client_secret is not None:
-        s.client_secret_encrypted = encrypt(req.client_secret)
+        s.client_secret_encrypted = secret_store.store_oidc_client_secret(req.client_secret)
 
     db.commit()
     db.refresh(s)

@@ -3,6 +3,8 @@ package certdax
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -41,6 +43,49 @@ func NewClient(baseURL, apiKey string) *Client {
 	}
 }
 
+// NewClientWithCA is like NewClient but trusts “rootCAs“ (in
+// addition to the system store) when verifying the backend's TLS
+// certificate. This is required when the CertDax frontend is served
+// with a cert from an internal CA — the same CA that the operator's
+// Vault enrolment uses (RFC 0001 §6.3).
+func NewClientWithCA(baseURL, apiKey string, rootCAs *x509.CertPool) *Client {
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			RootCAs:    rootCAs,
+			MinVersion: tls.VersionTLS12,
+		},
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+	return &Client{
+		BaseURL:    baseURL,
+		APIKey:     apiKey,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second, Transport: tr},
+	}
+}
+
+// NewMTLSClient builds a CertDax API client that authenticates with a
+// Vault-issued client certificate (RFC 0001 §6.3). The api token field
+// is left blank; identity is asserted by the cert's CN (forwarded by
+// the frontend nginx in X-SSL-Client-S-DN).
+//
+// The returned client trusts only “rootCAs“ for the backend's server
+// cert — that pool MUST contain the CertDax internal CA, which is the
+// same chain that signed our own client cert.
+func NewMTLSClient(baseURL string, cert tls.Certificate, rootCAs *x509.CertPool) *Client {
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			RootCAs:      rootCAs,
+			MinVersion:   tls.VersionTLS12,
+		},
+		ResponseHeaderTimeout: 30 * time.Second,
+	}
+	return &Client{
+		BaseURL:    baseURL,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second, Transport: tr},
+	}
+}
+
 // ErrNotYetIssued is returned when the certificate exists but has not been issued yet.
 var ErrNotYetIssued = fmt.Errorf("certificate is not yet issued")
 
@@ -56,7 +101,9 @@ func (c *Client) FetchCertificate(certType string, certID int) (*CertificateResp
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := c.HTTPClient.Do(req)
@@ -142,8 +189,8 @@ type DesiredCertificate struct {
 // HeartbeatResponse is the JSON response from the heartbeat endpoint.
 type HeartbeatResponse struct {
 	Status              string               `json:"status"`
-	DesiredCertificates []DesiredCertificate  `json:"desired_certificates,omitempty"`
-	DeleteCertificates  []DeleteCertificate   `json:"delete_certificates,omitempty"`
+	DesiredCertificates []DesiredCertificate `json:"desired_certificates,omitempty"`
+	DeleteCertificates  []DeleteCertificate  `json:"delete_certificates,omitempty"`
 	PendingUninstall    bool                 `json:"pending_uninstall,omitempty"`
 }
 
@@ -167,7 +214,9 @@ func (c *Client) SendHeartbeat(payload *HeartbeatPayload) (*HeartbeatResponse, e
 	if err != nil {
 		return nil, fmt.Errorf("creating heartbeat request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.HTTPClient.Do(req)
@@ -203,7 +252,9 @@ func (c *Client) AckUninstalled() error {
 	if err != nil {
 		return fmt.Errorf("creating uninstall ack request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.HTTPClient.Do(req)
@@ -220,18 +271,18 @@ func (c *Client) AckUninstalled() error {
 
 // CertificateRequestPayload is sent to POST /k8s/certificates/request.
 type CertificateRequestPayload struct {
-	CommonName     string `json:"common_name"`
-	SANDomains     string `json:"san_domains,omitempty"`
-	Type           string `json:"type"`
-	ProviderID     int    `json:"provider_id,omitempty"`
-	DnsProviderID  int    `json:"dns_provider_id,omitempty"`
-	CaID           int    `json:"ca_id,omitempty"`
-	IsCA           bool   `json:"is_ca"`
-	AutoRenew      bool   `json:"auto_renew"`
-	ValidityDays   int    `json:"validity_days,omitempty"`
-	Country        string `json:"country,omitempty"`
-	State          string `json:"state,omitempty"`
-	Locality       string `json:"locality,omitempty"`
+	CommonName         string `json:"common_name"`
+	SANDomains         string `json:"san_domains,omitempty"`
+	Type               string `json:"type"`
+	ProviderID         int    `json:"provider_id,omitempty"`
+	DnsProviderID      int    `json:"dns_provider_id,omitempty"`
+	CaID               int    `json:"ca_id,omitempty"`
+	IsCA               bool   `json:"is_ca"`
+	AutoRenew          bool   `json:"auto_renew"`
+	ValidityDays       int    `json:"validity_days,omitempty"`
+	Country            string `json:"country,omitempty"`
+	State              string `json:"state,omitempty"`
+	Locality           string `json:"locality,omitempty"`
 	Organization       string `json:"organization,omitempty"`
 	OrganizationalUnit string `json:"organizational_unit,omitempty"`
 }
@@ -257,7 +308,9 @@ func (c *Client) RequestCertificate(payload *CertificateRequestPayload) (*Certif
 	if err != nil {
 		return nil, fmt.Errorf("creating certificate request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.HTTPClient.Do(req)

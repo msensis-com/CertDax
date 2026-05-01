@@ -51,6 +51,8 @@ variables:
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
 
+# ---------------------------------------------------------------------------
+
 # Fast-forward (or merge) the tagged commit into the default branch before
 # the release is built. This keeps `main` in sync with `develop` whenever a
 # tag is pushed, so the tagged commit is reachable from the default branch.

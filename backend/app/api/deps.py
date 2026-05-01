@@ -2,6 +2,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
+from starlette.requests import Request
 
 from app.config import settings
 from app.database import get_db
@@ -120,19 +121,90 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+# ---------------------------------------------------------------------------
+# Agent authentication.
+#
+# Agents authenticate exclusively via a Vault-issued mTLS client cert.
+# The reverse proxy (or, when terminating TLS directly, uvicorn) verifies
+# the cert against the internal CA chain and forwards the verified
+# subject to the backend. We accept it via either:
+#
+#   - request.scope["client_cert_cn"] — populated by a TLS-aware ASGI
+#     middleware when uvicorn terminates TLS itself.
+#   - X-SSL-Client-Verify=SUCCESS + X-SSL-Client-S-DN headers — the
+#     de-facto nginx convention. The proxy MUST overwrite these headers
+#     on every request so a client cannot spoof them.
+#
+# CN format: ``<agent_id>.agents.certdax.internal``.
+# ---------------------------------------------------------------------------
+
+
+_INTERNAL_AGENT_DOMAIN = ".agents.certdax.internal"
+
+
+def _parse_agent_id_from_cn(cn: str) -> int | None:
+    if not cn or not cn.endswith(_INTERNAL_AGENT_DOMAIN):
+        return None
+    prefix = cn[: -len(_INTERNAL_AGENT_DOMAIN)]
+    return int(prefix) if prefix.isdigit() else None
+
+
+def _agent_cn_from_request(request: Request) -> str | None:
+    cn = request.scope.get("client_cert_cn")
+    if isinstance(cn, str) and cn:
+        return cn
+
+    verify = request.headers.get("x-ssl-client-verify", "").upper()
+    if verify and verify != "SUCCESS":
+        return None
+    dn = request.headers.get("x-ssl-client-s-dn", "")
+    if not dn:
+        return None
+    for part in dn.split(","):
+        part = part.strip()
+        if part.upper().startswith("CN="):
+            return part[3:].strip()
+    return None
+
+
 def get_agent_target(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    request: Request,
     db: Session = Depends(get_db),
 ) -> DeploymentTarget:
-    token_hash = hash_token(credentials.credentials)
-    target = (
-        db.query(DeploymentTarget)
-        .filter(DeploymentTarget.agent_token_hash == token_hash)
-        .first()
-    )
+    """Resolve the calling agent from its verified mTLS client cert."""
+    cn = _agent_cn_from_request(request)
+    if not cn:
+        raise HTTPException(status_code=401, detail="mTLS client certificate required")
+    agent_id = _parse_agent_id_from_cn(cn)
+    if agent_id is None:
+        raise HTTPException(status_code=401, detail="Invalid agent certificate subject")
+    target = db.query(DeploymentTarget).filter(DeploymentTarget.id == agent_id).first()
     if target is None:
-        raise HTTPException(status_code=401, detail="Invalid agent token")
+        raise HTTPException(status_code=401, detail="Unknown agent")
     return target
+
+
+# ---------------------------------------------------------------------------
+# K8s operator authentication.
+# CN format: ``<operator_id>.operators.certdax.internal``.
+# ---------------------------------------------------------------------------
+
+_INTERNAL_OPERATOR_DOMAIN = ".operators.certdax.internal"
+
+
+def _parse_operator_id_from_cn(cn: str) -> int | None:
+    if not cn or not cn.endswith(_INTERNAL_OPERATOR_DOMAIN):
+        return None
+    prefix = cn[: -len(_INTERNAL_OPERATOR_DOMAIN)]
+    return int(prefix) if prefix.isdigit() else None
+
+
+def operator_id_from_mtls(request: Request) -> int | None:
+    """Return the operator id from a verified mTLS client cert, or None."""
+    cn = _agent_cn_from_request(request)  # parser is identical
+    if not cn:
+        return None
+    return _parse_operator_id_from_cn(cn)
 
 
 def visible_group_ids(db: Session, user: User, resource_type: str) -> list[int]:

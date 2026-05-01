@@ -19,6 +19,10 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "certdax-operator.serviceAccountName" . }}
+      {{- with .Values.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -76,10 +80,46 @@ spec:
                   containerName: operator
                   resource: limits.memory
                   divisor: "1"
+            {{- if .Values.vault.enabled }}
+            # ---- RFC 0001 §6.3: Vault AppRole + mTLS heartbeat ----
+            - name: VAULT_ADDR
+              value: {{ required "vault.addr is required when vault.enabled" .Values.vault.addr | quote }}
+            - name: VAULT_ROLE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ if .Values.vault.existingSecret }}{{ .Values.vault.existingSecret }}{{ else }}{{ include "certdax-operator.fullname" . }}-vault{{ end }}
+                  key: role-id
+            - name: VAULT_WRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ if .Values.vault.existingSecret }}{{ .Values.vault.existingSecret }}{{ else }}{{ include "certdax-operator.fullname" . }}-vault{{ end }}
+                  key: wrap-token
+                  optional: true
+            - name: VAULT_PKI_MOUNT
+              value: {{ .Values.vault.pkiMount | quote }}
+            - name: VAULT_PKI_ROLE
+              value: {{ .Values.vault.pkiRole | quote }}
+            - name: OPERATOR_CN
+              value: {{ required "vault.commonName is required when vault.enabled" .Values.vault.commonName | quote }}
+            - name: OPERATOR_CERT_TTL
+              value: {{ .Values.vault.certTTL | quote }}
+            - name: CERTDAX_CA_BUNDLE
+              value: "/etc/certdax/ca/ca.crt"
+            - name: CERTDAX_STATE_DIR
+              value: "/var/lib/certdax-operator"
+            {{- end }}
           ports:
             - name: health
               containerPort: 8081
               protocol: TCP
+          {{- if .Values.vault.enabled }}
+          volumeMounts:
+            - name: state
+              mountPath: /var/lib/certdax-operator
+            - name: ca-bundle
+              mountPath: /etc/certdax/ca
+              readOnly: true
+          {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -94,6 +134,17 @@ spec:
             periodSeconds: 10
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.vault.enabled }}
+      volumes:
+        - name: state
+          emptyDir: {}
+        - name: ca-bundle
+          secret:
+            secretName: {{ if .Values.certdax.existingCABundleSecret }}{{ .Values.certdax.existingCABundleSecret }}{{ else }}{{ include "certdax-operator.fullname" . }}-ca{{ end }}
+            items:
+              - key: ca-bundle
+                path: ca.crt
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

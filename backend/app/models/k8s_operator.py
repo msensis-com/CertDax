@@ -12,6 +12,11 @@ class K8sOperator(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     name: Mapped[str] = mapped_column(String(100))
     operator_token_hash: Mapped[str | None] = mapped_column(String(64))
+    # Vault AppRole bound to this operator (RFC 0001 §6.3, AppRole
+    # variant). Set at enrolment, cleared on delete.
+    vault_role_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Most recently observed mTLS cert serial (for revoke).
+    cert_serial: Mapped[str | None] = mapped_column(String(80), nullable=True)
     namespace: Mapped[str | None] = mapped_column(String(255))
     deployment_name: Mapped[str | None] = mapped_column(String(255))
     cluster_name: Mapped[str | None] = mapped_column(String(255))

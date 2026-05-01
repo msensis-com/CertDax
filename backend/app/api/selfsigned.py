@@ -24,7 +24,7 @@ from app.schemas.selfsigned import (
     SelfSignedRequest,
     SelfSignedResponse,
 )
-from app.utils.crypto import decrypt, encrypt
+from app.services import secret_store
 
 router = APIRouter()
 
@@ -434,7 +434,7 @@ def create_self_signed(
     if ca_record:
         assert ca_record.private_key_pem_encrypted is not None  # guarded by check above
         assert ca_record.certificate_pem is not None  # guarded by check above
-        ca_key_pem = decrypt(ca_record.private_key_pem_encrypted)  # type: ignore[arg-type]
+        ca_key_pem = secret_store.decrypt_private_key(ca_record.private_key_pem_encrypted)  # type: ignore[arg-type]
         cert_pem, key_pem = _generate_ca_signed(req, ca_record.certificate_pem, ca_key_pem)  # type: ignore[arg-type]
     else:
         cert_pem, key_pem = _generate_self_signed(req)
@@ -459,7 +459,7 @@ def create_self_signed(
         renewal_threshold_days=req.renewal_threshold_days,
         custom_oids=json.dumps([o.model_dump() for o in req.custom_oids]) if req.custom_oids else None,
         certificate_pem=cert_pem,
-        private_key_pem_encrypted=encrypt(key_pem),
+        private_key_pem_encrypted=secret_store.encrypt_private_key(key_pem),
         issued_at=now,
         expires_at=now + timedelta(days=req.validity_days),
         group_id=user.group_id,
@@ -683,14 +683,14 @@ def renew_self_signed(
         ).first()
         if not ca_record or not ca_record.certificate_pem or not ca_record.private_key_pem_encrypted:
             raise HTTPException(status_code=400, detail="CA certificate no longer available for re-signing")
-        ca_key_pem = decrypt(ca_record.private_key_pem_encrypted)
+        ca_key_pem = secret_store.decrypt_private_key(ca_record.private_key_pem_encrypted)
         cert_pem, key_pem = _generate_ca_signed(req, ca_record.certificate_pem, ca_key_pem)
     else:
         cert_pem, key_pem = _generate_self_signed(req)
 
     now = datetime.now(timezone.utc)
     cert.certificate_pem = cert_pem
-    cert.private_key_pem_encrypted = encrypt(key_pem)
+    cert.private_key_pem_encrypted = secret_store.encrypt_private_key(key_pem)
     cert.validity_days = effective_days
     cert.issued_at = now
     cert.expires_at = now + timedelta(days=effective_days)
@@ -787,7 +787,7 @@ def download_self_signed_zip(
         raise HTTPException(status_code=404, detail="Certificate not found")
 
     assert cert.private_key_pem_encrypted is not None
-    key_pem = decrypt(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
+    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
     if password:
         from cryptography.hazmat.primitives.serialization import BestAvailableEncryption
         key_obj = serialization.load_pem_private_key(key_pem.encode(), password=None)
@@ -837,7 +837,7 @@ def download_self_signed_pem(
         filename = f"{safe_name}.crt"
     elif file_type == "privatekey":
         assert cert.private_key_pem_encrypted is not None
-        content = decrypt(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
+        content = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
         if password:
             from cryptography.hazmat.primitives.serialization import BestAvailableEncryption
             key_obj = serialization.load_pem_private_key(content.encode(), password=None)
@@ -849,7 +849,7 @@ def download_self_signed_pem(
         filename = f"{safe_name}.key"
     elif file_type == "combined":
         assert cert.private_key_pem_encrypted is not None
-        key_pem = decrypt(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
+        key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
         content = key_pem + "\n" + cert.certificate_pem
         filename = f"{safe_name}-combined.pem"
     elif file_type == "chain":
@@ -893,7 +893,7 @@ def download_self_signed_pfx(
     if not cert or not cert.certificate_pem:
         raise HTTPException(status_code=404, detail="Certificate not found")
 
-    key_pem = decrypt(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
+    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
     key_obj = serialization.load_pem_private_key(key_pem.encode(), password=None)
     cert_obj = x509.load_pem_x509_certificate(cert.certificate_pem.encode())
 

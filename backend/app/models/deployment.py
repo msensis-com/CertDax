@@ -19,7 +19,15 @@ class DeploymentTarget(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     hostname: Mapped[str] = mapped_column(String(255))
-    agent_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Vault AppRole bound to this agent. Owns a per-agent policy and
+    # has the right to issue exactly one common_name from
+    # ``pki_internal/issue/agent``. Set at enrolment time. Dropped on
+    # delete via revoke_agent().
+    vault_role_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Serial of the most recently observed mTLS client cert. Updated
+    # on every successful mTLS handshake so we can revoke a specific
+    # cert (RFC 0001 §6.2 step 7-8).
+    cert_serial: Mapped[str | None] = mapped_column(String(80), nullable=True)
     deploy_path: Mapped[str] = mapped_column(String(500), default="/etc/ssl/certs")
     reload_command: Mapped[str | None] = mapped_column(String(500), nullable=True)
     pre_deploy_script: Mapped[str | None] = mapped_column(Text, nullable=True)

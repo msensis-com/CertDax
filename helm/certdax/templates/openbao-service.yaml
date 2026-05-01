@@ -1,0 +1,42 @@
+{{- if .Values.openbao.enabled }}
+---
+# Headless service for StatefulSet pod DNS (used for raft peers).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}-internal
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+spec:
+  type: ClusterIP
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "certdax.openbaoSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: api
+      port: 8200
+      targetPort: 8200
+    - name: cluster
+      port: 8201
+      targetPort: 8201
+---
+# Client-facing service. The backend, bootstrap Job and any other
+# in-cluster consumers connect here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+spec:
+  type: {{ .Values.openbao.service.type }}
+  selector:
+    {{- include "certdax.openbaoSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: api
+      port: {{ .Values.openbao.service.port }}
+      targetPort: 8200
+{{- end }}

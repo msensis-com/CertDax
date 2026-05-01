@@ -8,7 +8,7 @@ from app.database import get_db
 from app.models.group import Group
 from app.models.smtp_settings import SmtpSettings
 from app.models.user import User
-from app.utils.crypto import encrypt
+from app.services import secret_store
 
 router = APIRouter()
 
@@ -92,7 +92,7 @@ def complete_setup(req: SetupRequest, db: Session = Depends(get_db)):
         smtp.from_name = req.smtp.from_name
         smtp.enabled = True
         if req.smtp.password:
-            smtp.password_encrypted = encrypt(req.smtp.password)
+            smtp.password_encrypted = secret_store.store_smtp_password(req.smtp.password)
 
     # Apply default CAs setting
     from app.models.app_settings import AppSettings

@@ -17,8 +17,7 @@ from app.database import get_db
 from app.models.group import Group
 from app.models.oidc_settings import OidcSettings
 from app.models.user import User
-from app.services import audit_service
-from app.utils.crypto import decrypt
+from app.services import audit_service, secret_store
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -148,7 +147,7 @@ def oidc_callback(
     # Exchange authorization code for tokens
     base_url = _get_base_url(request)
     redirect_uri = f"{base_url}/api/oidc/callback"
-    client_secret = decrypt(cfg.client_secret_encrypted) if cfg.client_secret_encrypted else ""
+    client_secret = secret_store.read_oidc_client_secret() or ""
 
     token_resp = httpx.post(
         token_endpoint,
