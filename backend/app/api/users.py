@@ -7,7 +7,7 @@ from app.models.user import User
 from app.models.group import Group
 from app.models.group_share import GroupShare
 from app.api.deps import require_admin
-from app.services import audit_service
+from app.services import audit_service, secret_store
 from app.schemas.auth import (
     CreateGroupRequest,
     CreateUserRequest,
@@ -197,6 +197,8 @@ def delete_user(
         raise HTTPException(status_code=400, detail="You cannot delete yourself")
 
     deleted_username = user.username
+    if user.totp_secret_encrypted:
+        secret_store.delete_totp_secret(user.id)
     db.delete(user)
     db.commit()
     audit_service.log_action(
@@ -228,6 +230,7 @@ def reset_user_totp(
 
     user.totp_enabled = False
     user.totp_secret_encrypted = None
+    secret_store.delete_totp_secret(user.id)
     db.commit()
 
 

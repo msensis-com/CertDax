@@ -244,6 +244,21 @@ class VaultClient:
             path=path, secret=data, mount_point=settings.VAULT_KV_MOUNT
         )
 
+    def kv_delete(self, path: str) -> None:
+        """Permanently remove a KV v2 secret (data + metadata).
+
+        Missing paths are tolerated; other errors are logged and re-raised.
+        """
+        try:
+            self.hvac.secrets.kv.v2.delete_metadata_and_all_versions(
+                path=path, mount_point=settings.VAULT_KV_MOUNT
+            )
+        except InvalidPath:
+            return
+        except VaultError:
+            logger.exception("Vault KV delete failed for %s", path)
+            raise
+
 
 # Module-level singleton. The application instantiates and connects
 # this once during startup; everything else imports ``vault`` and uses

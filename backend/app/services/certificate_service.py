@@ -14,6 +14,7 @@ from app.models.provider import DnsProvider
 from app.models.user import User
 from app.services.acme_service import AcmeClient
 from app.services.dns_providers import get_dns_provider
+from app.services import secret_store
 from app.utils.crypto import (
     decrypt,
     encrypt,
@@ -64,12 +65,26 @@ async def process_certificate_request(cert_id: int):
                 CaGroupAccount.group_id == cert.group_id,
             ).first()
 
-        acct_key_pem = (override.account_key_pem if override else None) if ca.group_id is None else ca.account_key_pem
-        acct_url = (override.account_url if override else None) if ca.group_id is None else ca.account_url
-        acct_email = (override.contact_email if override else None) if ca.group_id is None else ca.contact_email
+        # Resolve plaintext account key from Vault.
+        if ca.group_id is None:
+            acct_key_pem = (
+                secret_store.read_acme_group_account_key(override.id)
+                if override and override.account_key_pem
+                else None
+            )
+            acct_url = override.account_url if override else None
+            acct_email = override.contact_email if override else None
+        else:
+            acct_key_pem = (
+                secret_store.read_acme_ca_account_key(ca.id)
+                if ca.account_key_pem
+                else None
+            )
+            acct_url = ca.account_url
+            acct_email = ca.contact_email
 
         if acct_key_pem:
-            account_key = load_private_key(decrypt(acct_key_pem))
+            account_key = load_private_key(acct_key_pem)
         else:
             account_key = generate_ec_key()
             # Save the new key
@@ -77,9 +92,14 @@ async def process_certificate_request(cert_id: int):
                 if not override:
                     override = CaGroupAccount(ca_id=ca.id, group_id=cert.group_id)
                     db.add(override)
-                override.account_key_pem = encrypt(serialize_private_key(account_key))
+                    db.flush()  # need id for Vault path
+                override.account_key_pem = secret_store.store_acme_group_account_key(
+                    override.id, serialize_private_key(account_key)
+                )
             else:
-                ca.account_key_pem = encrypt(serialize_private_key(account_key))
+                ca.account_key_pem = secret_store.store_acme_ca_account_key(
+                    ca.id, serialize_private_key(account_key)
+                )
             db.commit()
 
         acme = AcmeClient(ca.directory_url)
@@ -118,10 +138,12 @@ async def process_certificate_request(cert_id: int):
                     .first()
                 )
                 if dns_prov and dns_prov.credentials_encrypted:
-                    creds = json.loads(decrypt(dns_prov.credentials_encrypted))
-                    dns_provider_instance = get_dns_provider(
-                        dns_prov.provider_type, creds
-                    )
+                    raw = secret_store.read_provider_credentials(dns_prov.id)
+                    if raw:
+                        creds = json.loads(raw)
+                        dns_provider_instance = get_dns_provider(
+                            dns_prov.provider_type, creds
+                        )
 
             domains = [cert.common_name]
             if cert.san_domains:
@@ -334,7 +356,10 @@ async def process_certificate_revoke(cert_id: int):
         if not ca.account_key_pem:
             raise RuntimeError("No ACME account key – cannot revoke")
 
-        account_key = load_private_key(decrypt(ca.account_key_pem))
+        acct_pem = secret_store.read_acme_ca_account_key(ca.id)
+        if not acct_pem:
+            raise RuntimeError("No ACME account key in Vault – cannot revoke")
+        account_key = load_private_key(acct_pem)
 
         acme = AcmeClient(ca.directory_url)
         acme.account_key = account_key

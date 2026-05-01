@@ -12,7 +12,7 @@ from app.models.email_template import EmailTemplate
 from app.models.group_share import GroupShare
 from app.models.smtp_settings import SmtpSettings
 from app.models.user import User
-from app.utils.crypto import decrypt
+from app.services import secret_store
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ def _get_smtp_config(db: Session) -> dict | None:
         "host": s.host,
         "port": s.port,
         "username": s.username,
-        "password": decrypt(s.password_encrypted) if s.password_encrypted else None,
+        "password": secret_store.read_smtp_password() if s.password_encrypted else None,
         "use_tls": s.use_tls,
         "from_email": s.from_email,
         "from_name": s.from_name or "CertDax",
