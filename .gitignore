@@ -47,6 +47,8 @@ Thumbs.db
 # ─── Go agent build output ───────────────────────────────────────────
 agent/dist/
 agent/certdax-agent
+agent/agent.exe
+agent/certdax-agent.exe
 
 # ─── Docker ───────────────────────────────────────────────────────────
 docker-compose.override.yml
