@@ -63,6 +63,11 @@ def agent_uninstalled(
     After this call, the server deletes the DB record. The agent should exit
     its process immediately after calling this endpoint (its token is now invalid).
     """
+    # Tear down Vault state (AppRole + policy + cert revoke) before
+    # deleting the DB row.
+    from app.services import agent_enrolment
+    agent_enrolment.revoke_agent(target)
+
     # Explicitly clear children that may have NOT NULL FKs back to the target.
     db.query(CertificateDeployment).filter(CertificateDeployment.target_id == target.id).delete(synchronize_session=False)
     db.query(AgentCertificate).filter(AgentCertificate.target_id == target.id).delete(synchronize_session=False)

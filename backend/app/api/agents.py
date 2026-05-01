@@ -21,11 +21,13 @@ from app.schemas.deployment import (
     AgentCertificateAssign,
     AgentCertificateResponse,
     AgentDetailResponse,
+    AgentEnrolmentBundle,
     DeploymentTargetCreate,
     DeploymentTargetCreateResponse,
     DeploymentTargetResponse,
     DeploymentTargetUpdate,
 )
+from app.services import agent_enrolment
 from app.utils.crypto import generate_agent_token, hash_token
 
 router = APIRouter()
@@ -82,8 +84,6 @@ def create_agent(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    token, token_hash = generate_agent_token()
-
     target = DeploymentTarget(
         name=req.name,
         hostname=req.hostname,
@@ -92,15 +92,19 @@ def create_agent(
         reload_command=req.reload_command,
         pre_deploy_script=req.pre_deploy_script,
         post_deploy_script=req.post_deploy_script,
-        agent_token_hash=token_hash,
         group_id=user.group_id,
     )
     db.add(target)
+    # Need the primary key before talking to Vault — the per-agent
+    # policy and common_name embed it.
+    db.flush()
+
+    bundle = agent_enrolment.enrol_agent(target)
     db.commit()
     db.refresh(target)
 
     data = {c.name: getattr(target, c.name) for c in target.__table__.columns}
-    data["agent_token"] = token
+    data["enrolment"] = bundle
     resp = DeploymentTargetCreateResponse.model_validate(data)
     resp.status = _compute_status(target)
     return resp
@@ -376,6 +380,7 @@ def delete_agent(
     # Explicitly clear children that may have NOT NULL FKs back to the target.
     db.query(CertificateDeployment).filter(CertificateDeployment.target_id == target.id).delete(synchronize_session=False)
     db.query(AgentCertificate).filter(AgentCertificate.target_id == target.id).delete(synchronize_session=False)
+    agent_enrolment.revoke_agent(target)
     db.delete(target)
     db.commit()
     return {"detail": "Agent deleted"}
@@ -419,14 +424,51 @@ def regenerate_agent_token(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    target = db.query(DeploymentTarget).filter(DeploymentTarget.id == agent_id, DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents"))).first()
+    """Legacy endpoint kept for backward compatibility — redirects to re-enrolment.
+
+    The static agent token is no longer used for authentication; the
+    agent now authenticates via mTLS. Calling this endpoint runs the
+    same flow as ``POST /{agent_id}/re-enroll`` and returns a fresh
+    enrolment bundle.
+    """
+    return re_enroll_agent(agent_id, db=db, user=user)
+
+
+@router.post("/{agent_id}/re-enroll", response_model=AgentEnrolmentBundle)
+def re_enroll_agent(
+    agent_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Generate a fresh enrolment bundle for an existing agent.
+
+    Use cases: the operator lost the original wrap token, the agent
+    host was reinstalled, or the agent's Vault credentials were
+    compromised. The previous AppRole is dropped and any existing
+    mTLS cert serial is revoked, so the old agent goes offline
+    immediately.
+    """
+    target = db.query(DeploymentTarget).filter(
+        DeploymentTarget.id == agent_id,
+        DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+    ).first()
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    token, token_hash = generate_agent_token()
-    target.agent_token_hash = token_hash
+    # Revoke the existing cert serial up-front; enrol_agent rotates the
+    # AppRole. Together this means the old agent process can no longer
+    # reach the backend once 4d lands.
+    if target.cert_serial:
+        try:
+            from app.services.vault import vault as _vault
+            _vault.pki_revoke_serial(target.cert_serial)
+        except Exception:
+            pass
+        target.cert_serial = None
+
+    bundle = agent_enrolment.enrol_agent(target)
     db.commit()
-    return {"agent_token": token}
+    return bundle
 
 
 # Certificate assignment

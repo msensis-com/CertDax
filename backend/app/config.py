@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     # If empty, auto-detected from request headers
     API_BASE_URL: str = ""
 
+    # The URL agents use to reach the backend over mTLS. Set this
+    # explicitly — agents may take a different network path than UI
+    # users (different DNS, internal load balancer, etc.). Embedded in
+    # every enrolment bundle so the operator does not have to guess.
+    AGENT_BACKEND_URL: str = ""
+
     # Server
     HOST: str = "0.0.0.0"
     PORT: int = 8000

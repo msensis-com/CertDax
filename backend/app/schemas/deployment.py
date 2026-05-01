@@ -50,8 +50,31 @@ class DeploymentTargetResponse(BaseModel):
         return v
 
 
+class AgentEnrolmentBundle(BaseModel):
+    """One-time bundle handed to the operator to bring an agent online.
+
+    Contains a Vault AppRole role_id plus a *response-wrapped*
+    secret_id (the raw secret_id never leaves Vault — only whoever
+    unwraps the wrap_token first sees it). The agent uses these to
+    log in to Vault and request its own mTLS client cert.
+
+    The bundle is shown to the operator exactly once — after the
+    create/re-enrol response is delivered the values are gone. If lost,
+    operators must re-enrol the agent.
+    """
+
+    vault_addr: str
+    role_id: str
+    wrap_token: str
+    wrap_ttl_seconds: int
+    ca_chain_pem: str
+    backend_url: str
+    agent_id: int
+    common_name: str
+
+
 class DeploymentTargetCreateResponse(DeploymentTargetResponse):
-    agent_token: str
+    enrolment: AgentEnrolmentBundle
 
 
 class AgentCertificateResponse(BaseModel):
