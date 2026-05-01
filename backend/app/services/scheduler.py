@@ -9,6 +9,7 @@ from app.database import SessionLocal
 from app.models.certificate import Certificate
 from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
+from app.services.vault import vault, VaultUnavailable
 from app.utils.distributed_lock import try_acquire_lock, release_lock
 
 logger = logging.getLogger(__name__)
@@ -475,6 +476,16 @@ def generate_monthly_report_job():
         release_lock("scheduler:monthly_report")
 
 
+def _renew_vault_token() -> None:
+    """Keep the backend's Vault token fresh. Runs every minute."""
+    try:
+        vault.maybe_renew()
+    except VaultUnavailable:
+        logger.warning("Vault unavailable during renewal tick")
+    except Exception:
+        logger.exception("Unexpected error during Vault token renewal")
+
+
 def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
@@ -521,6 +532,12 @@ def start_scheduler():
         hour=2,
         minute=0,
         id="generate_monthly_report",
+    )
+    _scheduler.add_job(
+        _renew_vault_token,
+        "interval",
+        minutes=1,
+        id="renew_vault_token",
     )
     _scheduler.start()
     logger.info("Scheduler started")

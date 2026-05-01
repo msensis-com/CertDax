@@ -38,6 +38,32 @@ class Settings(BaseSettings):
     # Frontend URL (used for password reset links)
     FRONTEND_URL: str = ""
 
+    # OpenBao / Vault
+    # The address of the OpenBao server. CertDax cannot start without
+    # being able to reach it; there is no local-crypto fallback.
+    VAULT_ADDR: str = "http://openbao:8200"
+    # KV v2 mount used for app secrets and bootstrap state.
+    VAULT_KV_MOUNT: str = "secret"
+    # Transit mount used to encrypt customer private keys.
+    VAULT_TRANSIT_MOUNT: str = "transit"
+    # Internal PKI mount used to issue mTLS certs to agents/operators/backend.
+    VAULT_PKI_MOUNT: str = "pki_internal"
+    # Auth method used by the backend to log in to Vault.
+    # "approle" for docker-compose / VM installs, "kubernetes" inside K8s,
+    # "token" for development/testing with a static token.
+    VAULT_AUTH_METHOD: str = "token"
+    VAULT_TOKEN: str = ""
+    VAULT_ROLE_ID: str = ""
+    # Path to a file containing the AppRole secret_id (preferred over env
+    # variable so the value never appears in `docker inspect` output).
+    VAULT_SECRET_ID_FILE: str = ""
+    VAULT_K8S_ROLE: str = "certdax-backend"
+    VAULT_K8S_JWT_PATH: str = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+    # Directory written by ``python -m app.bootstrap.vault`` containing
+    # ``role_id`` and ``secret_id`` files. Mounted shared between the
+    # bootstrap init container and the backend container.
+    VAULT_BOOTSTRAP_DIR: str = "/vault-bootstrap"
+
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
 

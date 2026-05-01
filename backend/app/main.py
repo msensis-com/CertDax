@@ -10,6 +10,7 @@ from app.config import settings
 from app.database import init_db
 from app.api.router import api_router
 from app.services.scheduler import start_scheduler, stop_scheduler
+from app.services.vault import vault, VaultUnavailable
 from app.utils.crypto import ensure_encryption_key
 from app.services.seed import seed_default_cas
 
@@ -23,6 +24,14 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("CORS_ORIGINS is not set. Set it to your frontend URL (e.g. https://certdax.example.com)")
     os.makedirs("data", exist_ok=True)
     ensure_encryption_key()
+    # Vault is mandatory — refuse to start without it. There is no
+    # local-crypto fallback; see RFC 0001.
+    try:
+        vault.connect()
+    except VaultUnavailable as exc:
+        raise RuntimeError(
+            f"Vault is unreachable and required for startup: {exc}"
+        ) from exc
     init_db()
     seed_default_cas()
     start_scheduler()
@@ -53,7 +62,7 @@ app.include_router(api_router, prefix="/api")
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok"}
+    return {"status": "ok", "vault": vault.health()}
 
 
 @app.get("/version")
