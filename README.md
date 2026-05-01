@@ -92,21 +92,21 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 ### Docker Compose
 
 ```bash
-# 1. Generate .env with random secrets (creates .env from .env.example
-#    and fills in SECRET_KEY, DB_PASSWORD, VAULT_DEV_ROOT_TOKEN).
-#    Idempotent — re-running is a no-op unless you pass --force.
-./bootstrap.sh           # Linux / macOS
+# One command — generates .env with random secrets and starts the stack.
+make up                  # Linux / macOS
 # or:
-.\bootstrap.ps1          # Windows PowerShell
+setup.cmd                # Windows (no `make` required)
 
-# 2. Optional: edit .env to set your domain (CORS_ORIGINS, FRONTEND_URL)
-nano .env
+# Open your browser and create the first admin account.
+```
 
-# 3. Pull the images and start the application
+If you prefer running the steps yourself:
+
+```bash
+./bootstrap.sh           # creates .env from .env.example with random
+                         # SECRET_KEY, DB_PASSWORD, VAULT_DEV_ROOT_TOKEN
 docker compose pull
 docker compose up -d
-
-# 4. Open your browser and create the first admin account
 ```
 
 #### Upgrading
@@ -120,25 +120,20 @@ docker compose pull && docker compose up -d
 Deploy CertDax to any Kubernetes cluster with a single Helm command. The chart includes the backend, frontend, and a PostgreSQL database. An Ingress resource is created automatically so your existing reverse proxy (Nginx, HAProxy, Apache, Traefik, etc.) can reach CertDax immediately.
 
 ```bash
-# 1. Generate secrets
-SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(64))")
-ENCRYPTION_KEY=$(python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
-DB_PASSWORD=$(python3 -c "import secrets; print(secrets.token_urlsafe(32))")
-
-# 2. Add the Helm repo
+# 1. Add the Helm repo
 helm repo add certdax https://charts.certdax.com
 helm repo update
 
-# 3. Install CertDax
+# 2. Install CertDax — the chart auto-generates SECRET_KEY and the
+#    Postgres password on first install and preserves them across
+#    upgrades (see helm/certdax/templates/secret.yaml). You only
+#    have to pass your hostname.
 helm install certdax certdax/certdax \
   --namespace certdax --create-namespace \
-  --set certdax.secretKey="$SECRET_KEY" \
-  --set certdax.encryptionKey="$ENCRYPTION_KEY" \
-  --set postgresql.auth.password="$DB_PASSWORD" \
   --set ingress.host=certdax.example.com \
   --set ingress.className=nginx
 
-# 4. Open your browser and create the first admin account
+# 3. Open your browser and create the first admin account
 ```
 
 For TLS, add `--set ingress.tls.enabled=true --set ingress.tls.secretName=certdax-tls` (e.g. via cert-manager or the CertDax operator).
@@ -148,12 +143,15 @@ Use an external database instead of the built-in PostgreSQL:
 ```bash
 helm install certdax certdax/certdax \
   --namespace certdax --create-namespace \
-  --set certdax.secretKey="$SECRET_KEY" \
-  --set certdax.encryptionKey="$ENCRYPTION_KEY" \
   --set postgresql.enabled=false \
   --set certdax.externalDatabaseUrl="postgresql://user:pass@db-host:5432/certdax" \
   --set ingress.host=certdax.example.com
 ```
+
+To override the auto-generated `SECRET_KEY` (e.g. when running multiple
+backend replicas across clusters that need to share JWTs), pass
+`--set certdax.secretKey=...` or point at a pre-existing Secret with
+`--set certdax.existingSecret=my-secret`.
 
 ## Development Setup
 
