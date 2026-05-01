@@ -937,15 +937,16 @@ def get_install_script(
     # Short-lived bearer that authorises only the binary download.
     install_token = _make_install_token(target.id)
 
-    # Determine API URL: prefer DB setting, then env var, then forwarded headers, then request
+    # Determine API URL: AGENT_BACKEND_URL (mTLS port) takes priority, then DB
+    # setting (frontend URL from Setup Wizard), then API_BASE_URL, then headers.
     from app.config import settings as _settings
     from app.models.app_settings import AppSettings
     _app = db.query(AppSettings).first()
     _db_base_url = (_app.api_base_url or "").strip().rstrip("/") if _app else ""
-    if _db_base_url:
-        api_url = _db_base_url
-    elif _settings.AGENT_BACKEND_URL:
+    if _settings.AGENT_BACKEND_URL:
         api_url = _settings.AGENT_BACKEND_URL.rstrip("/")
+    elif _db_base_url:
+        api_url = _db_base_url
     elif _settings.API_BASE_URL:
         api_url = _settings.API_BASE_URL.rstrip("/")
     else:
@@ -1241,15 +1242,16 @@ def get_windows_install_script(
     if not target:
         raise HTTPException(status_code=404, detail="Agent not found")
 
-    # Determine base API URL: prefer DB setting, then env var, then forwarded headers
+    # Determine base API URL: AGENT_BACKEND_URL (mTLS port) takes priority, then
+    # DB setting (frontend URL from Setup Wizard), then API_BASE_URL, then headers.
     from app.config import settings as _settings
     from app.models.app_settings import AppSettings
     _app = db.query(AppSettings).first()
     _db_base_url = (_app.api_base_url or "").strip().rstrip("/") if _app else ""
-    if _db_base_url:
-        api_url = _db_base_url
-    elif _settings.AGENT_BACKEND_URL:
+    if _settings.AGENT_BACKEND_URL:
         api_url = _settings.AGENT_BACKEND_URL.rstrip("/")
+    elif _db_base_url:
+        api_url = _db_base_url
     elif _settings.API_BASE_URL:
         api_url = _settings.API_BASE_URL.rstrip("/")
     else:
