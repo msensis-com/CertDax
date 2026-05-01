@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.1.4 — 2026-05-01
+
+### ✨ Features
+- feat: reverse-proxy mode with ACME-friendly TLS termination (9a279a9)
+
+### 🔧 Other changes
+- release: v2.1.4 (ca26c50)
+- Bootstrap: chmod AppRole credential files 0o444 (was 0o400) (9ad4280)
+- Include FRONTEND_HOSTNAME/ALT_NAMES in PKI frontend role allowed_domains (8c5c531)
+- Default mTLS host port to 10443 (was 8443) (c087a5e)
+- Set version to v2.1.3 [skip ci] (a5bc970)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.3 [skip ci] (49b7986)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.3...v2.1.4)
+
+---
+
+
 ## v2.1.3 — 2026-05-01
 
 ### ✨ Features
