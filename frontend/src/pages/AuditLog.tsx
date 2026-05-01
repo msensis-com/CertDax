@@ -52,6 +52,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   email_template: 'Email template',
   notification: 'Notification',
   monthly_report: 'Monthly report',
+  auth_method: 'Login method',
 };
 
 // Resource types where there is only one row, so the numeric id is noise.
@@ -59,6 +60,7 @@ const SINGLETON_RESOURCES = new Set([
   'app_settings',
   'smtp_settings',
   'oidc_settings',
+  'auth_method',
 ]);
 
 function humanResourceLabel(rtype: string): string {
@@ -190,6 +192,10 @@ export default function AuditLog() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [periods, setPeriods] = useState<{ year: number; month: number }[]>([]);
+  // Bumping this token forces a refetch with the latest filter state, even
+  // when offset is already 0. Avoids stale-closure bugs where calling load()
+  // directly from an event handler still sees the previous filter values.
+  const [reloadToken, setReloadToken] = useState(0);
 
   // Months/years available given the other selection. When neither is
   // selected we offer all distinct values; when one is set we narrow the
@@ -315,7 +321,7 @@ export default function AuditLog() {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offset]);
+  }, [offset, reloadToken]);
 
   useEffect(() => {
     api
@@ -346,7 +352,7 @@ export default function AuditLog() {
 
   const applyFilters = () => {
     setOffset(0);
-    load();
+    setReloadToken((t) => t + 1);
   };
 
   const total = data.total;
@@ -509,7 +515,7 @@ export default function AuditLog() {
               setYearFilter('');
               setUserFilter('');
               setOffset(0);
-              setTimeout(load, 0);
+              setReloadToken((t) => t + 1);
             }}
             className="flex items-center gap-2 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
             title="Reset all filters"

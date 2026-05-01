@@ -364,12 +364,13 @@ _RESOURCE_LABELS: dict[str, str] = {
     "k8s_deployment": "Kubernetes deployment",
     "email_template": "Email template",
     "notification": "Notification",
+    "auth_method": "Login method",
 }
 
 # Singletons — resources where there is only ever one row, so the numeric id
 # adds no information for the reader and should be hidden.
 _SINGLETON_RESOURCES: frozenset[str] = frozenset({
-    "app_settings", "smtp_settings", "oidc_settings",
+    "app_settings", "smtp_settings", "oidc_settings", "auth_method",
 })
 
 
