@@ -2,6 +2,31 @@
 
 ## v6.0.0 — Unreleased (feature/openbao)
 
+### ⚠️ Action Required (upgrade from 5.x)
+
+1. **Provision OpenBao before backend rollout.** With `openbao.enabled=true`
+   (default) the chart bootstraps a single-node OpenBao + post-install Jobs
+   automatically. With an external Vault, set `openbao.enabled=false`,
+   `openbao.externalAddr`, and run `python -m app.bootstrap.vault` once
+   against your cluster.
+2. **Re-enrol every existing agent.** Bearer-token auth is gone — on
+   first contact after upgrade, agents will be rejected by nginx (no
+   client cert) and disappear from the dashboard until re-enrolled. Open
+   each agent in the UI → *Re-enrol* → run the new install bundle on the
+   host. The old `/agents/{id}/regenerate-token` endpoint has been
+   removed; use `/agents/{id}/re-enroll` + `/agents/{id}/install-token`.
+3. **Front the agent ingress with mTLS-terminating nginx.** See
+   `docs/nginx-agent-mtls.example.conf` — public 443 (UI/API) stays as-is,
+   a separate 8443 listener terminates mTLS and forwards
+   `X-SSL-Client-Verify` + `X-SSL-Client-S-DN`. The frontend nginx
+   stanza now strips those headers from the public path.
+4. **Database migration runs automatically** on first backend start:
+   adds `vault_role_name` + `cert_serial` to `deployment_targets`, drops
+   `agent_token_hash`. Take a DB backup first if you're paranoid.
+5. **Old encryption keys (Fernet) are no longer used.** You can remove
+   `CERTDAX_ENCRYPTION_KEY` from your env after the migration succeeds —
+   all secret material is now in Vault.
+
 ### 💥 Breaking
 - **OpenBao integration**: every long-lived secret (customer cert keys, app
   secrets, agent enrolment, mTLS PKI, install-token signing) now lives in
