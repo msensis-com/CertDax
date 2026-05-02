@@ -256,6 +256,12 @@ UI ─────►   Backend   ├──────────────�
 
 If the wrap-token expires before the agent unwraps it, hit **Re-enroll** in the dashboard for a fresh one-shot bundle. The old AppRole is dropped and the previous mTLS certificate is revoked.
 
+### Certificate rotation
+
+Once enrolled, the agent and the Kubernetes operator both **rotate their own mTLS client certificate automatically** at 50% of its lifetime (typically every ~36h for a 72h cert) by re-issuing from `pki_internal/issue/{agent,operator}` with the AppRole token. The current cert + key live in the on-host **state directory** (`/var/lib/certdax/` on Linux, `C:\ProgramData\CertDax\state` on Windows), **not** in `config.yaml`.
+
+The `ca_chain_pem` block embedded in `config.yaml` is the long-lived internal Root CA (10-year lifetime) used as the trust anchor for verifying the backend. It is static and only changes if you re-enroll the agent against a CertDax instance with a different internal CA.
+
 ### One inbound endpoint
 
 For remote agents and K8s operators in disconnected clusters, OpenBao is exposed at `https://<your-host>/openbao/` — reverse-proxied by the same nginx instance that serves the API. There is exactly **one** mTLS port to whitelist on a firewall (`10443` by default). The backend itself talks to OpenBao directly over the internal Docker network and never via this proxy.
@@ -343,6 +349,8 @@ The Windows agent is the same statically compiled Go binary, packaged for Window
 - Windows 10 / Windows Server 2016 or later
 - PowerShell 5.1 or later (pre-installed on all supported Windows versions)
 - An elevated (Administrator) PowerShell session
+
+> **Microsoft Defender Tamper Protection:** the installer is compatible with Tamper Protection enabled. Since v2.1.8 the script uses `certutil.exe -addstore` to import the internal CA into the Trusted Root + Trusted Publishers stores, which works through Tamper Protection. (The older `Import-Certificate` PowerShell cmdlet was blocked by Tamper Protection on hardened hosts and produced an opaque `Access is denied` error.)
 
 ### Quick Install — PowerShell One-Liner (Recommended)
 
