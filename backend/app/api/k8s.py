@@ -44,7 +44,13 @@ def get_selfsigned_certificate(
     if not cert.certificate_pem or not cert.private_key_pem_encrypted:
         raise HTTPException(status_code=400, detail="Certificate has no key material")
 
-    key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
+    # Defense in depth: never send a CA's private key over the wire.
+    # The operator distributes CA certs as trust anchors only (Opaque
+    # secret with ca.crt), which mirrors the agent ca-cert deploy format.
+    if cert.is_ca:
+        key_pem = ""
+    else:
+        key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
 
     # Build CA chain if CA-signed
     chain_pem = None

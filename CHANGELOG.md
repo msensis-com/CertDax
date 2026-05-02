@@ -1,6 +1,26 @@
 # Changelog
 
 
+## v2.3.0 — 2026-05-02
+
+### ✨ Features
+- **K8s operator: CA trust-anchor distribution.** The Kubernetes
+  operator now mirrors the agent `ca-cert` behaviour from v2.2.0. When
+  a CertDaxCertificate references a self-signed CA, the operator
+  materialises an `Opaque` secret with a single `ca.crt` entry instead
+  of a `kubernetes.io/tls` secret. This lets you mount your internal
+  CA into pods (e.g. via `volumeMounts` -> `/etc/ssl/certs/`) without
+  ever exposing the CA private key to the cluster.
+
+### 🔒 Security
+- Backend `GET /k8s/certificate/selfsigned/{id}` now strips
+  `private_key_pem` from the response when the certificate is a CA
+  (defense in depth, regardless of how the operator was configured).
+- The operator transparently handles a Secret type switch (TLS ↔
+  Opaque) by deleting and recreating the secret, since Kubernetes
+  forbids changing a Secret's type in place.
+
+
 ## v2.2.0 — 2026-05-02
 
 ### ✨ Features
