@@ -289,6 +289,13 @@ podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
   fsGroup: 1000
+  # Allow non-root processes (UID 1000) to bind privileged ports
+  # like 80/443 inside the Pod network namespace. Required because
+  # the frontend nginx listens on port 80 but runs as UID 1000.
+  # This is namespace-scoped and does NOT affect the host kernel.
+  sysctls:
+    - name: net.ipv4.ip_unprivileged_port_start
+      value: "0"
 
 securityContext:
   allowPrivilegeEscalation: false
