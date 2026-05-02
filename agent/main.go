@@ -418,27 +418,6 @@ func safeName(commonName string) string {
 	return name
 }
 
-func getOSPrettyName() string {
-	if runtime.GOOS == "windows" {
-		// Read Windows version from registry or use environment
-		return "Windows"
-	}
-	data, err := os.ReadFile("/etc/os-release")
-	if err != nil {
-		return runtime.GOOS
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "PRETTY_NAME=") {
-			val := strings.TrimPrefix(line, "PRETTY_NAME=")
-			val = strings.Trim(val, "\"")
-			if val != "" {
-				return val
-			}
-		}
-	}
-	return runtime.GOOS
-}
-
 func writeFile(path, content string, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0755); err != nil {

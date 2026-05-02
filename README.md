@@ -598,6 +598,8 @@ spec:
     autoRenew: false
 ```
 
+> **Note (v2.3.0+):** When the referenced certificate is a CA, the operator materialises an `Opaque` secret containing only `ca.crt` (no `tls.key`). The CA private key never leaves CertDax. Mount the secret with a `subPath: ca.crt` to use it as a trust anchor inside pods.
+
 > **Tip:** After creation, check `kubectl describe cdxcert internal-ca` to find the assigned `certificateId` in the status. Use that ID as `caId` in other certificate requests.
 
 ### Request Block Fields

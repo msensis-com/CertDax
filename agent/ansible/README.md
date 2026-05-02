@@ -1,0 +1,103 @@
+# CertDax Agent — Ansible / unattended installers
+
+Two **publicly served** bootstrap scripts that drive a fresh agent
+install via API key. No vendoring required — just `curl | sh` on Linux
+or `iwr | iex` on Windows, the same way the dashboard one-liner works.
+
+| URL | OS | Service installer |
+|-----|----|---------------------|
+| `GET {CERTDAX_URL}/api/agents/install/ansible.sh`  | Linux   | systemd |
+| `GET {CERTDAX_URL}/api/agents/install/ansible.ps1` | Windows | Windows service |
+
+What they do, in order:
+
+1. **Detect identity** — read the system hostname, derive an agent name
+   (first label of the FQDN, e.g. `dietpi.local` → `dietpi`,
+   `WIN-FOO.corp.local` → `WIN-FOO`). Override with `CERTDAX_NAME`
+   if you need a specific value.
+2. **Create the agent** via `POST /api/agents`, authenticated with an
+   API key. The server allocates an agent id, mints a one-shot install
+   token and a fresh Vault enrolment bundle.
+3. **Download + execute** the existing per-agent install script
+   (`/api/agents/{id}/install-script` for Linux,
+   `/api/agents/{id}/install/windows-script` for Windows). That script
+   handles binary download, CA-trust import, config write and service
+   install — exactly the same flow as clicking **Install** in the
+   dashboard.
+
+The agent reports its own OS / version / IP on the first heartbeat, so
+the dashboard shows e.g. `Windows 11 Pro 24H2 (Build 26100)` or
+`Ubuntu 24.04.1 LTS` within ~30 seconds of the install finishing.
+
+## API key permissions
+
+Create the API key under **CertDax → API Keys**. The key owner's group
+becomes the agent's group. The key needs read+write access to *agents*.
+
+## Linux example
+
+```yaml
+- hosts: linux_servers
+  become: true
+  tasks:
+    - name: Install CertDax agent
+      ansible.builtin.shell: |
+        curl -fsSL "{{ certdax_url }}/api/agents/install/ansible.sh" \
+          | env CERTDAX_URL="{{ certdax_url }}" \
+                CERTDAX_API_KEY="{{ certdax_api_key }}" sh
+      args:
+        creates: /usr/local/bin/certdax-agent
+```
+
+## Windows example
+
+```yaml
+- hosts: windows_servers
+  tasks:
+    - name: Install CertDax agent
+      ansible.windows.win_powershell:
+        script: |
+          $env:CERTDAX_URL     = '{{ certdax_url }}'
+          $env:CERTDAX_API_KEY = '{{ certdax_api_key }}'
+          $env:CERTDAX_CA_ID   = '{{ certdax_code_signing_ca_id }}'
+          [Net.ServicePointManager]::SecurityProtocol = `
+            [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+          iwr "$env:CERTDAX_URL/api/agents/install/ansible.ps1" -UseBasicParsing `
+            | Select-Object -ExpandProperty Content | Invoke-Expression
+```
+
+`CERTDAX_CA_ID` is the ID of a CertDax-managed self-signed CA used to
+**code-sign the agent .exe**. Find it in *CertDax → Self-Signed
+Certificates* — only certificates marked as **CA** with code-signing
+enabled show up there. Keeping it out of the script (and only in your
+Ansible vault) means the script alone is useless to an attacker who
+manages to snapshot it: they still don't know which CA your fleet
+trusts.
+
+## Variables
+
+| Variable / flag | Default | Purpose |
+|-----------------|---------|---------|
+| `CERTDAX_URL` / `--url` | *required* | Backend base URL |
+| `CERTDAX_API_KEY` / `--api-key` | *required* | API key with agent-create permission |
+| `CERTDAX_CA_ID` / `-CaId` | *required (Windows only)* | Code-signing CA for the agent .exe |
+| `CERTDAX_NAME` / `--name` | first label of hostname | Agent name in CertDax |
+| `CERTDAX_HOSTNAME` / `--hostname` | system FQDN | Hostname stored on the agent |
+| `CERTDAX_DEPLOY_PATH` / `--deploy-path` | `/etc/ssl/certs` (Linux) / `C:\ProgramData\CertDax\certs` (Windows) | Where the agent writes deployed certs |
+| `CERTDAX_CA_BUNDLE` / `--ca-bundle` (Linux) | system trust | Custom CA bundle for the bootstrap curl |
+
+## Vendoring (offline / air-gapped)
+
+If your hosts can't reach the CertDax server directly during
+provisioning (or you want a frozen, audited copy), the same scripts
+live in this folder ([`install.sh`](install.sh),
+[`install.ps1`](install.ps1)) and can be deployed via
+`ansible.builtin.script` / `ansible.windows.win_copy` instead — the
+behaviour is identical.
+
+## Re-running
+
+If the systemd service / Windows service is already installed, the
+script re-creates the CertDax-side agent record (a *new* id) and
+overwrites the local config. If you want to preserve an existing
+agent, re-enrol instead via `POST /api/agents/{id}/re-enroll`.
