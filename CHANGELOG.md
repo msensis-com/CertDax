@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.4.0 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.4.0 — Windows OS version detection + Ansible bootstrap installers (4484fb82)
+- Set version to v2.3.0 [skip ci] (17ced096)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.3.0 [skip ci] (e638e492)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.3.0...v2.4.0)
+
+---
+
+
 ## v2.3.0 — 2026-05-02
 
 ### 🔧 Other changes
