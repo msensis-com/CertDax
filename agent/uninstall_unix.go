@@ -42,6 +42,7 @@ rm -f /etc/systemd/system/certdax-agent.service
 rm -f /etc/systemd/system/multi-user.target.wants/certdax-agent.service
 rm -f /usr/local/bin/certdax-agent
 rm -rf /etc/certdax
+rm -rf /var/lib/certdax
 
 if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload 2>/dev/null || true
