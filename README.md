@@ -155,6 +155,51 @@ backend replicas across clusters that need to share JWTs), pass
 `--set certdax.secretKey=...` or point at a pre-existing Secret with
 `--set certdax.existingSecret=my-secret`.
 
+#### Behind a public reverse proxy (Let's Encrypt + agent mTLS)
+
+When CertDax sits behind your own nginx/HAProxy/Apache that already
+terminates a Let's Encrypt cert for the dashboard, agents still need
+to reach the **mTLS endpoint** with CertDax's *internal* CA — a
+public-CA proxy can never terminate mTLS for them. Use the example
+values file shipped with the chart:
+
+```bash
+helm install certdax certdax/certdax \
+  -n certdax --create-namespace \
+  -f helm/certdax/examples/values-reverse-proxy.yaml \
+  --set ingress.host=certdax.example.com \
+  --set certdax.secretKey="$(openssl rand -hex 32)" \
+  --set postgresql.auth.password="$(openssl rand -hex 16)"
+```
+
+That file exposes three NodePorts (dashboard HTTP `30080`, mTLS
+`30443`, mTLS+PROXY-protocol `30444`), and sets the env vars the
+agent install one-liner needs (`AGENT_BACKEND_URL`,
+`INSTALL_BOOTSTRAP_URL`, `BEHIND_REVERSE_PROXY`). Edit the file to
+point at your real public FQDN and reverse-proxy CIDR, then drop the
+sample nginx server / stream blocks at the bottom into your proxy.
+
+#### High-availability install
+
+For production, switch from "single-replica everything" to a
+3-node OpenBao raft cluster + multi-replica backend/frontend with
+PodDisruptionBudgets, anti-affinity and the auto-unseal sidecar:
+
+```bash
+helm install certdax certdax/certdax \
+  -n certdax --create-namespace \
+  -f helm/certdax/examples/values-ha.yaml \
+  --set ingress.host=certdax.example.com \
+  --set certdax.secretKey="$(openssl rand -hex 32)" \
+  --set postgresql.auth.password="$(openssl rand -hex 16)"
+```
+
+The HA values file enables: `openbao.replicaCount=3` with
+`storage.type=raft`, `openbao.autoUnseal.enabled=true` (sidecar
+that replays unseal keys after pod restarts), backend/frontend
+replicas + HPA, hard pod-anti-affinity on raft pods, and zone
+topology spread. Requires at least 3 worker nodes.
+
 ## Development Setup
 
 **Backend:**

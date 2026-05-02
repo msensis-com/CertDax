@@ -1,0 +1,127 @@
+# ---------------------------------------------------------------------------
+# CertDax Helm — example values for "behind a public reverse proxy" setups.
+#
+# Use this when CertDax sits behind nginx/HAProxy/Apache/Traefik that
+# already terminates a Let's Encrypt (or other public-CA) certificate
+# for the dashboard, while agents still need to reach the mTLS
+# endpoint with the *internal* CA.
+#
+# Topology this file targets:
+#
+#                           Internet
+#                              │
+#                  ┌───────────┴───────────┐
+#                  │ Your reverse proxy   │   public FQDN: certdax.example.com
+#                  │  • :443  → LE/ACME    │
+#                  │           ↳ HTTP →  cluster :30080  (dashboard)
+#                  │  • :10443 → stream    │
+#                  │           ↳ TLS pass-through → cluster :30444 (mTLS, PROXY proto)
+#                  └───────────┬───────────┘
+#                              │
+#                       ┌──────┴───────┐
+#                       │ Kubernetes   │
+#                       │ NodePort SVC │
+#                       │  30080 / 30443 / 30444
+#                       └──────────────┘
+#
+# Plug your own values in the four "<<<" placeholders below.
+#
+# Install:
+#   helm install certdax certdax/certdax \
+#     -n certdax --create-namespace \
+#     -f examples/values-reverse-proxy.yaml \
+#     --set certdax.secretKey="$(openssl rand -hex 32)" \
+#     --set postgresql.auth.password="$(openssl rand -hex 16)"
+# ---------------------------------------------------------------------------
+
+ingress:
+  # We do NOT use the in-cluster Ingress here — your external proxy
+  # talks to the Service NodePort directly. Disable it to avoid
+  # creating an unused Ingress object.
+  enabled: false
+  host: certdax.example.com          # <<< public FQDN (used as cert SAN)
+
+frontend:
+  service:
+    type: NodePort
+    httpsNodePort: 30443             # plain HTTPS (no PROXY protocol)
+    httpsProxyNodePort: 30444        # HTTPS + PROXY protocol — agents enter here
+    httpNodePort: 30080              # plain HTTP — dashboard via the public reverse proxy
+
+  # Free-form environment variables for the frontend Pod. The chart
+  # mounts these on top of its built-in env. Re-run ``helm upgrade``
+  # to apply changes; no ``kubectl set env`` needed.
+  extraEnv:
+    # Tell nginx to serve the dashboard over plain HTTP (your public
+    # reverse proxy already terminates TLS with a Let's Encrypt cert).
+    # Without this, the HTTP listener 301-redirects everything to
+    # https://<host>:10443 and the proxy ends up in a redirect loop.
+    - name: BEHIND_REVERSE_PROXY
+      value: "true"
+
+    # Enable the PROXY-protocol mTLS listener on container port 8444
+    # (NodePort 30444). Use this when your upstream is a TCP/stream
+    # proxy doing TLS pass-through, so the real client IP survives
+    # the hop. Required for accurate "last seen from" in audit logs.
+    - name: STREAM_PROXY_ENABLED
+      value: "true"
+    # Comma- or whitespace-separated CIDRs allowed to send PROXY
+    # headers. Keep tight on shared networks; "0.0.0.0/0" is fine
+    # when 30444 is firewalled off from untrusted hosts.
+    - name: STREAM_PROXY_TRUSTED_IPS
+      value: "0.0.0.0/0"             # <<< restrict to your proxy's IP/CIDR
+
+backend:
+  extraEnv:
+    # URL agents bake into config.yaml for runtime mTLS. Must point
+    # at the public mTLS port (NOT 443) — agent client certs are
+    # signed by CertDax's internal CA and cannot be terminated by
+    # a Let's Encrypt-fronted proxy.
+    - name: AGENT_BACKEND_URL
+      value: "https://certdax.example.com:10443"   # <<< public FQDN + mTLS port
+
+    # URL the install one-liner downloads the CA + binary from. This
+    # MUST be reachable with a public-CA cert (i.e. the LE-fronted
+    # 443) because PowerShell does not yet trust the internal CA at
+    # that point in the install.
+    - name: INSTALL_BOOTSTRAP_URL
+      value: "https://certdax.example.com"          # <<< public FQDN, port 443
+
+    # Public dashboard URL — used in password-reset emails, agent
+    # links from the UI, etc.
+    - name: API_BASE_URL
+      value: "https://certdax.example.com"
+
+# ---------------------------------------------------------------------------
+# Sample external nginx config that pairs with the values above.
+# Drop into /etc/nginx/conf.d/certdax.conf (HTTP server) and
+# /etc/nginx/stream.d/certdax.conf (the stream {} block).
+# ---------------------------------------------------------------------------
+#
+#  # HTTP — dashboard with Let's Encrypt
+#  server {
+#      listen 443 ssl http2;
+#      server_name certdax.example.com;
+#      ssl_certificate     /etc/letsencrypt/live/certdax.example.com/fullchain.pem;
+#      ssl_certificate_key /etc/letsencrypt/live/certdax.example.com/privkey.pem;
+#      location / {
+#          proxy_pass http://<node-ip>:30080;
+#          proxy_set_header Host              $host;
+#          proxy_set_header X-Real-IP         $remote_addr;
+#          proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+#          proxy_set_header X-Forwarded-Proto $scheme;
+#      }
+#  }
+#
+#  # Stream — agent mTLS pass-through (PROXY protocol preserves client IP)
+#  stream {
+#      upstream certdax_mtls { server <node-ip>:30444; }
+#      server {
+#          listen 0.0.0.0:10443;
+#          listen [::]:10443;
+#          proxy_pass            certdax_mtls;
+#          proxy_protocol        on;
+#          proxy_timeout         300s;
+#          proxy_connect_timeout 10s;
+#      }
+#  }

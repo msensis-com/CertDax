@@ -237,9 +237,14 @@ export default function AuditLog() {
   };
 
   const fetchExportBlob = async (): Promise<Blob> => {
+    // PDF generation can take much longer than the 10s default axios
+    // timeout when the audit log has many rows. A short timeout would
+    // surface as NS_BINDING_ABORTED in the browser and leave the user
+    // with a generic "Could not generate audit log preview" error.
     const res = await api.get('/audit-logs/export.pdf', {
       params: buildExportParams(),
       responseType: 'blob',
+      timeout: 300_000,
     });
     return res.data as Blob;
   };

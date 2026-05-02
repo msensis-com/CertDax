@@ -71,6 +71,12 @@ BOOTSTRAP_K8S_JWT_PATH = os.environ.get(
 BOOTSTRAP_K8S_BACKEND_SA = os.environ.get("BOOTSTRAP_K8S_BACKEND_SA", "")
 BOOTSTRAP_K8S_BACKEND_NS = os.environ.get("BOOTSTRAP_K8S_BACKEND_NS", "")
 BOOTSTRAP_K8S_BACKEND_ROLE = os.environ.get("BOOTSTRAP_K8S_BACKEND_ROLE", "certdax-backend")
+# Name of the K8s Secret that the bootstrap creates to pass the
+# frontend's AppRole credentials + internal CA chain to the frontend
+# Pod. Required when BOOTSTRAP_MODE=kubernetes.
+BOOTSTRAP_K8S_FRONTEND_SECRET = os.environ.get(
+    "BOOTSTRAP_K8S_FRONTEND_SECRET", ""
+)
 
 # Identifying details for the internal CA. These values appear in every
 # certificate issued for internal mTLS, so keep them generic.
@@ -128,25 +134,57 @@ def main() -> int:
         logger.error("VAULT_TOKEN is required")
         return 2
     client = _wait_for_vault()
-    if _already_bootstrapped(client):
-        # Policies are cheap to re-apply and may have changed across
-        # CertDax versions (e.g. a new release adds operator-* paths).
-        # Doing this every boot keeps an upgraded install in sync
-        # without forcing operators through a manual re-bootstrap.
-        _put_policy(client, "certdax-backend", BACKEND_POLICY)
-        _put_policy(client, "certdax-frontend", FRONTEND_POLICY)
-        logger.info("Vault already bootstrapped — policies refreshed, nothing else to do")
-        return 0
+    bootstrapped = _already_bootstrapped(client)
 
+    # ----------------------------------------------------------------
+    # Reconcile phase — runs on every helm upgrade / restart.
+    #
+    # Every function below is idempotent and may need to track config
+    # changes between releases:
+    #
+    #   * ``_enable_engines`` / ``_enable_audit`` no-op when already
+    #     enabled (e.g. ``kubernetes/`` auth gets added if a docker
+    #     install is migrated to Helm).
+    #   * ``_setup_pki`` re-applies the ``frontend`` PKI role with the
+    #     current ``FRONTEND_HOSTNAME`` / ``FRONTEND_ALT_NAMES``, so
+    #     changing ``ingress.host`` actually takes effect.
+    #   * ``_setup_transit`` / ``_put_policy`` add new keys / paths
+    #     introduced by a CertDax release.
+    #   * ``_setup_kubernetes_auth`` re-binds the ``certdax-backend``
+    #     k8s role to the current namespace + ServiceAccount, fixing
+    #     login-permission-denied after namespace renames.
+    #
+    # Functions that issue *new credentials* (AppRole secret_id,
+    # frontend bootstrap Secret) are NOT idempotent in the same sense
+    # — they hand out a fresh credential every call — so they only
+    # run on the first bootstrap, gated by the state marker below.
+    # ----------------------------------------------------------------
     _enable_engines(client)
     _enable_audit(client)
     _setup_pki(client)
     _setup_transit(client)
-    _enable_approle(client)
     _put_policy(client, "certdax-backend", BACKEND_POLICY)
     _put_policy(client, "certdax-frontend", FRONTEND_POLICY)
     if BOOTSTRAP_MODE == "kubernetes":
         _setup_kubernetes_auth(client)
+
+    if bootstrapped:
+        logger.info(
+            "Vault already bootstrapped — engines/PKI/policies/auth reconciled, "
+            "skipping credential issue"
+        )
+        return 0
+
+    # ----------------------------------------------------------------
+    # First-run phase — only on the very first bootstrap.
+    # ----------------------------------------------------------------
+    if BOOTSTRAP_MODE == "kubernetes":
+        # The frontend in the Helm path still uses AppRole + the PKI
+        # mount to issue its own server cert (mTLS for the dashboard
+        # *and* for agent client-cert verification). Hand the creds
+        # to the frontend via a K8s Secret instead of a shared file.
+        fe_role_id, fe_secret_id = _setup_frontend_approle(client)
+        _write_frontend_secret_k8s(client, fe_role_id, fe_secret_id)
     else:
         role_id, secret_id = _setup_backend_approle(client)
         _write_backend_credentials(role_id, secret_id)
@@ -435,11 +473,18 @@ def _setup_backend_approle(client: hvac.Client) -> tuple[str, str]:
 def _setup_kubernetes_auth(client: hvac.Client) -> None:
     """Configure Vault's Kubernetes auth method for the Helm path.
 
-    The bootstrap Job runs inside the cluster with its own
-    ServiceAccount JWT, which Vault uses as the ``token_reviewer_jwt``
-    to validate inbound login requests. We then create a single role
-    (``certdax-backend``) bound to the backend ServiceAccount in the
-    release namespace.
+    OpenBao validates inbound login requests via the Kubernetes
+    TokenReview API. We deliberately do NOT pass a
+    ``token_reviewer_jwt`` here: in-cluster the OpenBao pod's own
+    ServiceAccount token is automatically discovered (the
+    ``disable_local_ca_jwt`` default is ``false``) and that token is
+    continuously rotated by kubelet, whereas a bootstrap-time JWT
+    expires within ~1h and would silently break every backend login
+    after that. The OpenBao ServiceAccount has ``system:auth-delegator``
+    bound to it (see ``openbao-rbac.yaml``).
+
+    A single role (``certdax-backend``) is created and bound to the
+    backend ServiceAccount in the release namespace.
     """
     if not (BOOTSTRAP_K8S_BACKEND_SA and BOOTSTRAP_K8S_BACKEND_NS):
         raise RuntimeError(
@@ -450,16 +495,16 @@ def _setup_kubernetes_auth(client: hvac.Client) -> None:
         ca_cert = Path(BOOTSTRAP_K8S_CA_CERT).read_text()
     except OSError as exc:
         raise RuntimeError(f"Cannot read kubernetes CA cert: {exc}") from exc
-    try:
-        reviewer_jwt = Path(BOOTSTRAP_K8S_JWT_PATH).read_text().strip()
-    except OSError as exc:
-        raise RuntimeError(f"Cannot read kubernetes SA JWT: {exc}") from exc
 
     logger.info("Configuring Kubernetes auth (host=%s)", BOOTSTRAP_K8S_HOST)
+    # Pass an empty ``token_reviewer_jwt`` so a previously-configured
+    # value (from an older bootstrap run on the same OpenBao instance)
+    # is cleared and the local pod SA is used instead.
     client.auth.kubernetes.configure(
         kubernetes_host=BOOTSTRAP_K8S_HOST,
         kubernetes_ca_cert=ca_cert,
-        token_reviewer_jwt=reviewer_jwt,
+        token_reviewer_jwt="",
+        disable_local_ca_jwt=False,
     )
 
     logger.info(
@@ -468,13 +513,17 @@ def _setup_kubernetes_auth(client: hvac.Client) -> None:
         BOOTSTRAP_K8S_BACKEND_NS,
         BOOTSTRAP_K8S_BACKEND_SA,
     )
+    # hvac's Kubernetes.create_role uses ``policies`` / ``ttl`` /
+    # ``max_ttl`` — NOT the ``token_policies`` etc. that other auth
+    # backends in hvac use. (Vault's HTTP API does take the
+    # ``token_*`` names, but hvac's wrapper has its own legacy names.)
     client.auth.kubernetes.create_role(
         name=BOOTSTRAP_K8S_BACKEND_ROLE,
         bound_service_account_names=[BOOTSTRAP_K8S_BACKEND_SA],
         bound_service_account_namespaces=[BOOTSTRAP_K8S_BACKEND_NS],
-        token_policies=["certdax-backend"],
-        token_ttl="1h",
-        token_max_ttl="24h",
+        policies=["certdax-backend"],
+        ttl="1h",
+        max_ttl="24h",
     )
 
 
@@ -549,6 +598,103 @@ def _mark_done(client: hvac.Client) -> None:
         secret={"version": STATE_VERSION, "completed_at": int(time.time())},
         mount_point=KV_MOUNT,
     )
+
+
+def _write_frontend_secret_k8s(
+    client: hvac.Client, role_id: str, secret_id: str
+) -> None:
+    """Create/replace a K8s Secret carrying frontend bootstrap data.
+
+    The Secret has the same layout the AppRole-mode entrypoint
+    expects: keys ``role_id``, ``secret_id`` and ``ca.pem``. Mounted
+    by the frontend Deployment at ``/vault-bootstrap/frontend/``.
+
+    Uses urllib + the in-pod ServiceAccount token to talk to the K8s
+    API directly so we don't have to add ``kubernetes`` to the image's
+    Python dependencies.
+    """
+    import json
+    import ssl as _ssl
+    import urllib.error
+    import urllib.request
+
+    if not BOOTSTRAP_K8S_FRONTEND_SECRET:
+        raise RuntimeError(
+            "BOOTSTRAP_MODE=kubernetes requires BOOTSTRAP_K8S_FRONTEND_SECRET"
+        )
+
+    namespace = BOOTSTRAP_K8S_BACKEND_NS
+    name = BOOTSTRAP_K8S_FRONTEND_SECRET
+
+    # Pull the CA chain so the frontend can use it as
+    # ssl_client_certificate (verifies agent client certs).
+    ca_pem = ""
+    try:
+        resp = client.adapter.get(f"/v1/{PKI_MOUNT}/ca/pem")
+        if hasattr(resp, "text"):
+            ca_pem = resp.text or ""
+        elif isinstance(resp, (bytes, bytearray)):
+            ca_pem = resp.decode()
+        else:
+            ca_pem = str(resp or "")
+    except Exception as exc:
+        logger.warning("Could not fetch frontend CA chain: %s", exc)
+
+    data = {
+        "role_id": _b64(role_id),
+        "secret_id": _b64(secret_id),
+        "ca.pem": _b64(ca_pem) if ca_pem else "",
+    }
+    if not data["ca.pem"]:
+        data.pop("ca.pem")
+
+    body = {
+        "apiVersion": "v1",
+        "kind": "Secret",
+        "metadata": {"name": name, "namespace": namespace},
+        "type": "Opaque",
+        "data": data,
+    }
+
+    token = Path(BOOTSTRAP_K8S_JWT_PATH).read_text().strip()
+    ctx = _ssl.create_default_context(cafile=BOOTSTRAP_K8S_CA_CERT)
+    base = f"{BOOTSTRAP_K8S_HOST}/api/v1/namespaces/{namespace}/secrets"
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+    # Try POST (create); on 409 fall back to PUT (replace).
+    payload = json.dumps(body).encode()
+    req = urllib.request.Request(base, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, context=ctx, timeout=15) as resp:
+            resp.read()
+        logger.info("Created K8s Secret %s/%s for frontend", namespace, name)
+        return
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+
+    # Replace existing — fetch resourceVersion first.
+    get_req = urllib.request.Request(f"{base}/{name}", headers=headers)
+    with urllib.request.urlopen(get_req, context=ctx, timeout=15) as resp:
+        existing = json.loads(resp.read())
+    body["metadata"]["resourceVersion"] = existing["metadata"]["resourceVersion"]
+    put_payload = json.dumps(body).encode()
+    put_req = urllib.request.Request(
+        f"{base}/{name}", data=put_payload, headers=headers, method="PUT"
+    )
+    with urllib.request.urlopen(put_req, context=ctx, timeout=15) as resp:
+        resp.read()
+    logger.info("Replaced K8s Secret %s/%s for frontend", namespace, name)
+
+
+def _b64(s: str) -> str:
+    import base64
+
+    return base64.b64encode(s.encode()).decode()
 
 
 if __name__ == "__main__":

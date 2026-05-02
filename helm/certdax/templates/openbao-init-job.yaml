@@ -38,8 +38,14 @@ spec:
         - name: init
           image: "{{ .Values.openbao.init.image.repository }}:{{ .Values.openbao.init.image.tag }}"
           env:
+            # Talk to pod-0 directly via the headless service which
+            # has publishNotReadyAddresses=true. The regular Service
+            # has 0 endpoints until the readiness probe goes green —
+            # but the probe's uninitcode=503 means it stays red until
+            # *this* job initialises the cluster. Going through the
+            # headless service breaks that chicken-and-egg.
             - name: BAO_ADDR
-              value: {{ include "certdax.vaultAddr" . | quote }}
+              value: "http://{{ include "certdax.openbaoFullname" . }}-0.{{ include "certdax.openbaoFullname" . }}-internal.{{ .Release.Namespace }}.svc:8200"
             - name: KEYS_SECRET
               value: {{ include "certdax.openbaoKeysSecretName" . | quote }}
             - name: NAMESPACE

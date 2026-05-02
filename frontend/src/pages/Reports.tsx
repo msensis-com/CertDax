@@ -84,7 +84,7 @@ export default function Reports() {
     setSuccess('');
     setBusy(true);
     try {
-      await api.post('/reports/generate', { year, month });
+      await api.post('/reports/generate', { year, month }, { timeout: 300_000 });
       setSuccess(`Report for ${MONTHS[month - 1]} ${year} generated.`);
       await load();
     } catch (err: unknown) {
@@ -96,7 +96,7 @@ export default function Reports() {
   };
 
   const downloadBlob = async (url: string, filename: string) => {
-    const res = await api.get(url, { responseType: 'blob' });
+    const res = await api.get(url, { responseType: 'blob', timeout: 300_000 });
     const blobUrl = window.URL.createObjectURL(res.data as Blob);
     const a = document.createElement('a');
     a.href = blobUrl;
@@ -121,6 +121,7 @@ export default function Reports() {
       const res = await api.get('/reports/preview', {
         params: { year, month },
         responseType: 'blob',
+        timeout: 300_000,
       });
       const blob = res.data as Blob;
       const blobUrl = window.URL.createObjectURL(blob);
@@ -135,7 +136,7 @@ export default function Reports() {
   const handleArchivePreview = async (r: MonthlyReport) => {
     setError('');
     try {
-      const res = await api.get(`/reports/${r.id}/download`, { responseType: 'blob' });
+      const res = await api.get(`/reports/${r.id}/download`, { responseType: 'blob', timeout: 300_000 });
       const blob = res.data as Blob;
       const blobUrl = window.URL.createObjectURL(blob);
       if (previewUrl) window.URL.revokeObjectURL(previewUrl);
