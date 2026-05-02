@@ -831,22 +831,29 @@ echo "Backend URL:  ${{API_URL}}"
 echo "Vault URL:    {vault_addr}"
 echo ""
 
+# Write CA cert so curl can verify the internal CertDax CA
+CA_CERT_FILE="/tmp/certdax-ca.pem"
+cat > "${{CA_CERT_FILE}}" <<CAPEM
+{ca_chain_raw}
+CAPEM
+
 # Download binary
 DOWNLOAD_URL="${{API_URL}}/api/agents/install/binary/${{GOARCH}}"
 echo "Downloading agent binary..."
-curl -fsSL -H "Authorization: Bearer ${{INSTALL_TOKEN}}" -o /tmp/${{BINARY_NAME}} "${{DOWNLOAD_URL}}" || {{
-  echo "Error: could not download binary. Make sure the binaries are available on the server."
-  echo "Alternative: manually copy the binary to ${{INSTALL_DIR}}/${{BINARY_NAME}}"
-  echo ""
-  echo "Continuing with config setup..."
-  SKIP_BINARY=1
-}}
-
-if [ -z "${{SKIP_BINARY}}" ]; then
+if curl -fsSL --cacert "${{CA_CERT_FILE}}" -H "Authorization: Bearer ${{INSTALL_TOKEN}}" -o /tmp/${{BINARY_NAME}} "${{DOWNLOAD_URL}}"; then
   install -m 755 /tmp/${{BINARY_NAME}} "${{INSTALL_DIR}}/${{BINARY_NAME}}"
   rm -f /tmp/${{BINARY_NAME}}
   echo "Installed binary to ${{INSTALL_DIR}}/${{BINARY_NAME}}"
+else
+  echo "Error: could not download binary. Make sure the binaries are available on the server."
+  echo "Alternative: manually copy the binary to ${{INSTALL_DIR}}/${{BINARY_NAME}}"
+  if [ ! -x "${{INSTALL_DIR}}/${{BINARY_NAME}}" ]; then
+    rm -f "${{CA_CERT_FILE}}"
+    exit 1
+  fi
+  echo "Existing binary found, continuing with config setup..."
 fi
+rm -f "${{CA_CERT_FILE}}"
 
 # Create config + state dirs
 mkdir -p "${{CONFIG_DIR}}" "${{STATE_DIR}}"
@@ -971,6 +978,7 @@ def get_install_script(
         role_id=bundle.role_id,
         wrap_token=bundle.wrap_token,
         ca_chain_indented=ca_chain_indented,
+        ca_chain_raw=bundle.ca_chain_pem,
     )
     return PlainTextResponse(content=script, media_type="text/plain")
 
