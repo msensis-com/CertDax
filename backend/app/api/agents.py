@@ -956,7 +956,10 @@ cat > "${{CA_CERT_FILE}}" <<CAPEM
 CAPEM
 
 # Download binary
-DOWNLOAD_URL="${{API_URL}}/api/agents/install/binary/${{GOARCH}}"
+# Use the bootstrap URL (regular HTTPS frontend) — NOT the mTLS pass-through
+# port — because the installer has no client cert yet and the binary
+# download endpoint uses bearer-token auth.
+DOWNLOAD_URL="{bootstrap_url}/api/agents/install/binary/${{GOARCH}}"
 echo "Downloading agent binary..."
 if curl -fsSL --cacert "${{CA_CERT_FILE}}" -H "Authorization: Bearer ${{INSTALL_TOKEN}}" -o /tmp/${{BINARY_NAME}} "${{DOWNLOAD_URL}}"; then
   install -m 755 /tmp/${{BINARY_NAME}} "${{INSTALL_DIR}}/${{BINARY_NAME}}"
@@ -1086,6 +1089,18 @@ def get_install_script(
         "    " + line for line in bundle.ca_chain_pem.splitlines()
     )
 
+    # Bootstrap URL for the binary download — must NOT be the mTLS
+    # pass-through port. Prefer INSTALL_BOOTSTRAP_URL, fall back to
+    # API_BASE_URL / DB api_base_url, and only as a last resort the
+    # mTLS api_url (works iff caller used the same FQDN for both).
+    bootstrap_url = (_settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/")
+    if not bootstrap_url:
+        bootstrap_url = (_settings.API_BASE_URL or "").strip().rstrip("/")
+    if not bootstrap_url:
+        bootstrap_url = _db_base_url
+    if not bootstrap_url:
+        bootstrap_url = api_url
+
     script = INSTALL_SCRIPT_TEMPLATE.format(
         agent_name=target.name,
         api_url=api_url,
@@ -1097,6 +1112,7 @@ def get_install_script(
         wrap_token=bundle.wrap_token,
         ca_chain_indented=ca_chain_indented,
         ca_chain_raw=bundle.ca_chain_pem,
+        bootstrap_url=bootstrap_url,
     )
     return PlainTextResponse(content=script, media_type="text/plain")
 
