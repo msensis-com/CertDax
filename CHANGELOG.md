@@ -3,6 +3,17 @@
 
 ## v2.5.2 — 2026-05-02
 
+### ✨ Features
+- **Agent self-reports its own IP addresses.** Previously the
+  dashboard showed the source IP of the incoming HTTPS connection,
+  which over WireGuard / VPN / NAT is the tunnel endpoint
+  (e.g. `192.168.12.2`) rather than the host's actual LAN/WAN IP.
+  The Linux agent now enumerates its non-loopback, non-link-local
+  interfaces and reports both a primary outbound IP (used as the
+  `IP Address` shown on the agent card) and the full list of local
+  IPs (shown as `Other:` underneath). The connection source IP is
+  still used as a fallback for older agent versions.
+
 ### 🏗️ Build / CI
 - **Mirror upstream base images.** All Dockerfiles now pull base images
   from `ghcr.certdax.com/library` (and `ghcr.certdax.com/distroless`

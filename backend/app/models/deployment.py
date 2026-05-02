@@ -40,6 +40,11 @@ class DeploymentTarget(Base):
     agent_arch: Mapped[str | None] = mapped_column(String(50), nullable=True)
     agent_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
     agent_ip: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    # Comma-separated list of all non-loopback IPs the agent host has,
+    # as reported by the agent itself in the heartbeat. Lets the
+    # dashboard show the host's actual LAN/WAN IPs instead of the
+    # WireGuard/VPN tunnel source IP (RFC: see agent.localIPAddresses).
+    local_ips: Mapped[str | None] = mapped_column(String(500), nullable=True)
     os_type: Mapped[str] = mapped_column(String(10), default="linux")  # linux or windows
     recent_logs: Mapped[str | None] = mapped_column(Text, nullable=True)
     protected: Mapped[bool] = mapped_column(

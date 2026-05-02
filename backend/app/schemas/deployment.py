@@ -36,6 +36,7 @@ class DeploymentTargetResponse(BaseModel):
     agent_arch: str | None = None
     agent_version: str | None = None
     agent_ip: str | None = None
+    local_ips: str | None = None
     protected: bool = False
     pending_uninstall: bool = False
     created_at: datetime
@@ -169,6 +170,14 @@ class AgentHeartbeat(BaseModel):
     os: str | None = None
     arch: str | None = None
     version: str | None = None
+    # All non-loopback/non-link-local IPs the agent host has, reported
+    # by the agent itself so the dashboard can show the actual host
+    # IPs rather than the source IP of the HTTPS connection (which is
+    # the WireGuard / VPN tunnel endpoint when one is in use).
+    local_ips: list[str] | None = None
+    # The IP the agent's outbound route picks to reach the backend.
+    # Stored as agent_ip on the target.
+    primary_ip: str | None = None
     recent_logs: list[str] | None = None
 
 

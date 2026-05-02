@@ -840,7 +840,7 @@ Start-Service CertDaxAgent`}</pre>
       {(() => {
         const q = filterName.toLowerCase();
         const filtered = agents.filter((a) => {
-          if (q && !a.name.toLowerCase().includes(q) && !a.hostname.toLowerCase().includes(q) && !(a.agent_ip ?? '').toLowerCase().includes(q)) return false;
+          if (q && !a.name.toLowerCase().includes(q) && !a.hostname.toLowerCase().includes(q) && !(a.agent_ip ?? '').toLowerCase().includes(q) && !(a.local_ips ?? '').toLowerCase().includes(q)) return false;
           if (filterOs && a.os_type !== filterOs) return false;
           if (filterStatus && a.status !== filterStatus) return false;
           return true;
@@ -995,7 +995,15 @@ Start-Service CertDaxAgent`}</pre>
                     )}
                   </td>
                   <td className="px-6 py-4 text-sm text-slate-500 font-mono">
-                    {agent.agent_ip || '-'}
+                    <div>{agent.agent_ip || '-'}</div>
+                    {agent.local_ips && (() => {
+                      const others = agent.local_ips.split(',').map(s => s.trim()).filter(ip => ip && ip !== agent.agent_ip);
+                      return others.length > 0 ? (
+                        <div className="text-xs text-slate-400 mt-0.5" title={`Local interfaces: ${others.join(', ')}`}>
+                          {others.length === 1 ? others[0] : `+${others.length} more`}
+                        </div>
+                      ) : null;
+                    })()}
                   </td>
                   <td className="px-6 py-4 text-sm text-slate-500">
                     {agent.last_seen

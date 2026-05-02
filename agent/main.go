@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -281,13 +282,82 @@ func isTransientUpstreamStatus(code int) bool {
 	return false
 }
 
+// localIPAddresses returns the list of locally-configured non-loopback,
+// non-link-local IP addresses across all up interfaces. Reported in the
+// heartbeat so the dashboard can show the agent host's actual IPs rather
+// than the source IP of the incoming HTTPS connection (which is the
+// outbound interface — for hosts behind WireGuard / VPN / NAT that is
+// the tunnel endpoint, not the host's own LAN IP).
+func localIPAddresses() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var ips []string
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+				continue
+			}
+			ips = append(ips, ip.String())
+		}
+	}
+	return ips
+}
+
+// primaryLocalIP returns the local IP that would be used to reach the
+// configured backend. Performs a single non-blocking UDP "connect" which
+// only triggers a routing-table lookup; no packets are sent.
+func primaryLocalIP(backendURL string) string {
+	u, err := url.Parse(backendURL)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	host := u.Hostname()
+	port := u.Port()
+	if port == "" {
+		if u.Scheme == "https" {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	conn, err := net.Dial("udp", net.JoinHostPort(host, port))
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	if local, ok := conn.LocalAddr().(*net.UDPAddr); ok && local.IP != nil {
+		return local.IP.String()
+	}
+	return ""
+}
+
 func (a *Agent) heartbeat() HeartbeatResult {
 	hostname, _ := os.Hostname()
+	localIPs := localIPAddresses()
+	primaryIP := primaryLocalIP(a.config.BackendURL)
 	payload := map[string]interface{}{
 		"hostname":    hostname,
 		"os":          getOSPrettyName(),
 		"arch":        runtime.GOARCH,
 		"version":     version,
+		"local_ips":   localIPs,
+		"primary_ip":  primaryIP,
 		"recent_logs": logBuf.Lines(),
 	}
 
