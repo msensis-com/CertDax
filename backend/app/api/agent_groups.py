@@ -266,17 +266,21 @@ def assign_certificate_to_group(
         ).first()
         if not ss_cert:
             raise HTTPException(status_code=400, detail="Self-signed certificate not found")
-        # Refuse to deploy a CA certificate to an agent group. The CA's
-        # private key is the trust anchor for code-signing + the internal
-        # mTLS chain — it must never be written to a customer host.
-        if ss_cert.is_ca:
+        # CA certs may only be deployed with the public-only `ca-cert` format
+        # — any format that would write a private key is refused. See
+        # backend/app/api/agents.py for the rationale.
+        if ss_cert.is_ca and req.deploy_format != "ca-cert":
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "CA certificates cannot be assigned to agents. The CA private key "
-                    "must stay in the CertDax server. Issue a leaf certificate from "
-                    "this CA and assign that instead."
+                    "CA certificates can only be deployed with deploy_format='ca-cert' "
+                    "(public certificate only, no private key)."
                 ),
+            )
+        if not ss_cert.is_ca and req.deploy_format == "ca-cert":
+            raise HTTPException(
+                status_code=400,
+                detail="deploy_format='ca-cert' is only valid for CA certificates.",
             )
 
     assigned_count = 0

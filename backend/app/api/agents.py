@@ -617,18 +617,24 @@ def assign_certificate(
         if not ss_cert:
             raise HTTPException(status_code=400, detail="Self-signed certificate not found")
 
-        # Refuse to deploy a CA certificate to an agent. The CA's private key
-        # is the trust anchor for code-signing the agent binary and (when
-        # used as the internal CA) signing the mTLS chain — it must never be
-        # written to a customer host filesystem.
-        if ss_cert.is_ca:
+        # CA certificates may only be deployed with the public-only `ca-cert`
+        # format. Any format that would write a private key (crt / pem / pfx)
+        # is refused, because the CA's signing key is the trust anchor for
+        # code-signing the agent binary and (when used as the internal CA) the
+        # mTLS chain — it must never be written to a customer host filesystem.
+        if ss_cert.is_ca and req.deploy_format != "ca-cert":
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "CA certificates cannot be assigned to agents. The CA private key "
-                    "must stay in the CertDax server. Issue a leaf certificate from "
-                    "this CA and assign that instead."
+                    "CA certificates can only be deployed with deploy_format='ca-cert' "
+                    "(public certificate only, no private key). The CA private key must "
+                    "stay in the CertDax server."
                 ),
+            )
+        if not ss_cert.is_ca and req.deploy_format == "ca-cert":
+            raise HTTPException(
+                status_code=400,
+                detail="deploy_format='ca-cert' is only valid for CA certificates.",
             )
 
         existing = (

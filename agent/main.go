@@ -517,6 +517,8 @@ func (a *Agent) deployCertificate(deploymentID int) {
 		primaryFile = filepath.Join(deployPath, name+".pem")
 	case "pfx":
 		primaryFile = filepath.Join(deployPath, name+".pfx")
+	case "ca-cert":
+		primaryFile = filepath.Join(deployPath, name+"-ca.crt")
 	default:
 		primaryFile = filepath.Join(deployPath, name+".crt")
 	}
@@ -613,6 +615,17 @@ func (a *Agent) deployCertificate(deploymentID int) {
 		}
 		if err := os.WriteFile(path, pfxBytes, 0600); err != nil {
 			errMsg := fmt.Sprintf("write %s.pfx: %v", name, err)
+			log.Printf("[ERROR] Deployment %d: %s", deploymentID, errMsg)
+			a.reportStatus(deploymentID, "failed", errMsg)
+			return
+		}
+
+	case "ca-cert":
+		// Public CA certificate only — explicitly NEVER write a private key.
+		// Used to distribute a trust anchor (e.g. internal CA) to agent hosts.
+		path := filepath.Join(deployPath, name+"-ca.crt")
+		if err := writeFile(path, certData.CertificatePEM, 0644); err != nil {
+			errMsg := fmt.Sprintf("write %s-ca.crt: %v", name, err)
 			log.Printf("[ERROR] Deployment %d: %s", deploymentID, errMsg)
 			a.reportStatus(deploymentID, "failed", errMsg)
 			return
@@ -756,6 +769,8 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 		filenames = []string{name + ".pem"}
 	case "pfx":
 		filenames = []string{name + ".pfx"}
+	case "ca-cert":
+		filenames = []string{name + "-ca.crt"}
 	default:
 		filenames = []string{
 			name + ".crt",
