@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.1.5 — 2026-05-02
+
+### 🐛 Fixes
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (feaa2f9)
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (136d2d5)
+
+### 🔧 Other changes
+- release: v2.1.5 (f48b452)
+- Set version to v2.1.4 [skip ci] (4a33159)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.4 [skip ci] (099e7a1)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.4...v2.1.5)
+
+---
+
+
 ## v2.1.4 — 2026-05-01
 
 ### ✨ Features
