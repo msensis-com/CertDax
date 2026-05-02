@@ -249,6 +249,21 @@
 
 
 
+## v2.4.1 — 2026-05-02
+
+### ✨ Features
+- **Ansible uninstaller scripts.** Companion scripts to the v2.4.0
+  bootstrap installers: `agent/ansible/uninstall.sh` and
+  `agent/ansible/uninstall.ps1` stop and remove the service, delete
+  the binary, config and state directories, and &mdash; if
+  `CERTDAX_URL` + `CERTDAX_API_KEY` are provided &mdash; also delete
+  the matching agent record from the CertDax dashboard so the host
+  is fully cleaned up server-side as well as locally. Served publicly
+  at `GET /api/agents/install/ansible-uninstall.{sh,ps1}`. Supports
+  `--keep-remote` (local cleanup only) and `--keep-local` (only
+  delete the dashboard record).
+
+
 ## v2.4.0 — 2026-05-02
 
 ### ✨ Features

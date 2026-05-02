@@ -36,8 +36,10 @@ RUN pip install --upgrade pip --root-user-action=ignore && \
 
 COPY backend/app/ ./app/
 
-# Ansible bootstrap scripts (served by /api/agents/install/ansible.{sh,ps1})
-COPY agent/ansible/install.sh agent/ansible/install.ps1 ./bootstrap/
+# Ansible bootstrap scripts (served by /api/agents/install/ansible.{sh,ps1}
+# and /api/agents/install/ansible-uninstall.{sh,ps1})
+COPY agent/ansible/install.sh agent/ansible/install.ps1 \
+     agent/ansible/uninstall.sh agent/ansible/uninstall.ps1 ./bootstrap/
 
 # Copy agent binaries from builder stage
 COPY --from=agent-builder /out/ ./agent-dist/
