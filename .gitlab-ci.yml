@@ -206,9 +206,10 @@ update-version-and-build:
         # Bump patch (e.g. 0.8.5 -> 0.8.6). If patch overflows 99 we
         # wrap into minor; admins can edit Chart.yaml by hand for major bumps.
         local major minor patch new
-        IFS='.' read -r major minor patch <<EOF
-$current
-EOF
+        major="${current%%.*}"
+        local rest="${current#*.}"
+        minor="${rest%%.*}"
+        patch="${rest#*.}"
         patch=$((patch + 1))
         new="${major}.${minor}.${patch}"
         echo "[$chart_dir] changes detected since ${PREV_TAG}: $current -> $new"
