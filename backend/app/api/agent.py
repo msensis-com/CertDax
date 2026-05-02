@@ -36,28 +36,12 @@ def agent_heartbeat(
         target.agent_arch = req.arch
     if req.version:
         target.agent_version = req.version
-    # Prefer the IP the agent reports about itself over the connection
-    # source IP. Over WireGuard / VPN / NAT the source IP is the tunnel
-    # endpoint (e.g. 192.168.12.2), not the host's own LAN/WAN IP.
-    # Fall back to source IP only if the agent didn't report one
-    # (older agent versions <2.5.2).
-    client_ip = (req.primary_ip or "").strip()
-    if not client_ip:
-        client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    # Store the client IP
+    client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
     if not client_ip and request.client:
         client_ip = request.client.host
     if client_ip:
         target.agent_ip = client_ip
-    if req.local_ips:
-        # Comma-join, dedupe while preserving order, cap to column width.
-        seen: set[str] = set()
-        ordered: list[str] = []
-        for raw in req.local_ips:
-            ip = (raw or "").strip()
-            if ip and ip not in seen:
-                seen.add(ip)
-                ordered.append(ip)
-        target.local_ips = (",".join(ordered))[:500] or None
     if req.recent_logs is not None:
         import json
         target.recent_logs = json.dumps(req.recent_logs[-200:])

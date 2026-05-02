@@ -105,7 +105,6 @@ def _migrate_db():
             ("agent_arch", "VARCHAR(50)"),
             ("agent_version", "VARCHAR(50)"),
             ("agent_ip", "VARCHAR(45)"),
-            ("local_ips", "VARCHAR(500)"),
             ("pre_deploy_script", "TEXT"),
             ("post_deploy_script", "TEXT"),
             ("os_type", "VARCHAR(10) DEFAULT 'linux'"),

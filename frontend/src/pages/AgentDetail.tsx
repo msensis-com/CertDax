@@ -611,12 +611,6 @@ export default function AgentDetailPage() {
           <p className="font-semibold text-slate-900 font-mono text-sm break-all">
             {agent.agent_ip || '-'}
           </p>
-          {agent.local_ips && agent.local_ips.split(',').filter(ip => ip && ip !== agent.agent_ip).length > 0 && (
-            <p className="mt-2 text-xs text-slate-500 font-mono break-all">
-              <span className="uppercase font-medium text-slate-400 not-italic">Other:</span>{' '}
-              {agent.local_ips.split(',').filter(ip => ip && ip !== agent.agent_ip).join(', ')}
-            </p>
-          )}
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <p className="text-xs text-slate-500 uppercase font-medium mb-1">Last seen</p>

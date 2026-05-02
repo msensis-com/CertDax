@@ -79,7 +79,6 @@ export interface DeploymentTarget {
   agent_arch: string | null;
   agent_version: string | null;
   agent_ip: string | null;
-  local_ips: string | null;
   protected: boolean;
   pending_uninstall: boolean;
   created_at: string;
