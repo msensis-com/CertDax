@@ -266,6 +266,21 @@ type HeartbeatResult struct {
 	DeleteDeployedFiles bool
 }
 
+// isTransientUpstreamStatus returns true for HTTP statuses that indicate the
+// backend (or the nginx/load-balancer in front of it) is briefly unavailable
+// rather than a real application-level error. These are treated the same as
+// a transport-layer failure: logged once via setNetworkDown and silenced
+// until connectivity is restored.
+func isTransientUpstreamStatus(code int) bool {
+	switch code {
+	case http.StatusBadGateway, // 502
+		http.StatusServiceUnavailable, // 503
+		http.StatusGatewayTimeout:     // 504
+		return true
+	}
+	return false
+}
+
 func (a *Agent) heartbeat() HeartbeatResult {
 	hostname, _ := os.Hostname()
 	payload := map[string]interface{}{
@@ -282,6 +297,11 @@ func (a *Agent) heartbeat() HeartbeatResult {
 		return HeartbeatResult{}
 	}
 	defer resp.Body.Close()
+
+	if isTransientUpstreamStatus(resp.StatusCode) {
+		a.setNetworkDown(fmt.Errorf("heartbeat returned status %d", resp.StatusCode))
+		return HeartbeatResult{}
+	}
 
 	a.setNetworkUp()
 
@@ -347,6 +367,11 @@ func (a *Agent) poll() []Deployment {
 		return nil
 	}
 	defer resp.Body.Close()
+
+	if isTransientUpstreamStatus(resp.StatusCode) {
+		a.setNetworkDown(fmt.Errorf("poll returned status %d", resp.StatusCode))
+		return nil
+	}
 
 	a.setNetworkUp()
 
