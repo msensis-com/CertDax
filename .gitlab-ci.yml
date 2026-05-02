@@ -34,6 +34,57 @@ update-go-dependencies:
         echo "Dependency updates committed and pushed."
       fi
 
+# Mirrors upstream base images into ghcr.certdax.com/library so CI builds
+# do not depend on Docker Hub's anonymous pull rate limit. Schedule this
+# alongside update-go-dependencies (Settings → CI/CD → Schedules) with
+# variable MIRROR_BASE_IMAGES=true running weekly.
+#
+# Uses `docker buildx imagetools create` which copies the multi-arch
+# manifest list directly registry-to-registry — no local pulls, no QEMU.
+mirror-base-images:
+  stage: update-deps
+  rules:
+    - if: $MIRROR_BASE_IMAGES == "true"
+  before_script:
+    # Authenticate to the destination registry (ghcr.certdax.com).
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    # Optionally authenticate to Docker Hub if creds are set; this lifts
+    # the anonymous pull rate limit during the mirror copy.
+    - |
+      if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+      fi
+  script:
+    - |
+      set -eu
+
+      # Source → destination mirror table. Edit this list when bumping
+      # base image versions in any Dockerfile across the repo.
+      MIRRORS=(
+        "docker.io/library/golang:1.23-alpine|ghcr.certdax.com/library/golang:1.23-alpine"
+        "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/library/golang:1.24-alpine"
+        "docker.io/library/node:24-alpine|ghcr.certdax.com/library/node:24-alpine"
+        "docker.io/library/python:3.13-slim|ghcr.certdax.com/library/python:3.13-slim"
+        "docker.io/library/nginx:alpine|ghcr.certdax.com/library/nginx:alpine"
+        "gcr.io/distroless/static:nonroot|ghcr.certdax.com/distroless/static:nonroot"
+      )
+
+      FAIL=0
+      for ENTRY in "${MIRRORS[@]}"; do
+        SRC="${ENTRY%%|*}"
+        DST="${ENTRY##*|}"
+        echo ""
+        echo "=== Mirroring $SRC -> $DST ==="
+        if docker buildx imagetools create --tag "$DST" "$SRC"; then
+          echo "OK"
+        else
+          echo "FAILED to mirror $SRC"
+          FAIL=1
+        fi
+      done
+
+      [ $FAIL -eq 0 ] || exit 1
+
 # Triggers when you push a tag (e.g. v1.3.0).
 # 1. Updates version numbers in source files
 # 2. Builds and pushes multi-arch Docker images to ghcr.certdax.com

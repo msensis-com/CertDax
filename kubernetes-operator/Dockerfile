@@ -1,4 +1,6 @@
-FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS builder
+ARG BASE_REGISTRY=ghcr.certdax.com/library
+ARG DISTROLESS_REGISTRY=ghcr.certdax.com/distroless
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.23-alpine AS builder
 WORKDIR /app
 
 ARG OPERATOR_VERSION=dev
@@ -13,7 +15,7 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "-X main.version=${OPERATOR_VERSION}" -o /operator ./main.go
 
-FROM gcr.io/distroless/static:nonroot
+FROM ${DISTROLESS_REGISTRY}/static:nonroot
 COPY --from=builder /operator /operator
 USER 65532:65532
 ENTRYPOINT ["/operator"]

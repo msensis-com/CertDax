@@ -1,6 +1,23 @@
 # Changelog
 
 
+## v2.5.2 — 2026-05-02
+
+### 🏗️ Build / CI
+- **Mirror upstream base images.** All Dockerfiles now pull base images
+  from `ghcr.certdax.com/library` (and `ghcr.certdax.com/distroless`
+  for the operator) by default, decoupling the release pipeline from
+  Docker Hub's anonymous pull rate limit which broke the v2.5.1
+  release build. Override at build time with
+  `--build-arg BASE_REGISTRY=docker.io/library`.
+- **`mirror-base-images` CI job.** New scheduled job
+  (`MIRROR_BASE_IMAGES=true`, runs in the existing `update-deps`
+  stage alongside `update-go-dependencies`) that copies the upstream
+  multi-arch manifest lists into ghcr.certdax.com using
+  `docker buildx imagetools create`. Schedule it weekly together
+  with the Go-deps refresh.
+
+
 ## v2.5.1 — 2026-05-02
 
 ### � Fixes

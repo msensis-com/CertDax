@@ -1,4 +1,5 @@
-FROM golang:1.24-alpine AS builder
+ARG BASE_REGISTRY=ghcr.certdax.com/library
+FROM ${BASE_REGISTRY}/golang:1.24-alpine AS builder
 
 RUN apk upgrade --no-cache
 

@@ -1,6 +1,7 @@
+ARG BASE_REGISTRY=ghcr.certdax.com/library
 # Stage 1: Build agent binaries for all architectures
 # Always run on the build machine (amd64) — Go cross-compiles natively, no QEMU needed
-FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS agent-builder
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.24-alpine AS agent-builder
 
 RUN apk upgrade --no-cache
 
@@ -21,7 +22,7 @@ RUN CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.vers
     printf '%s' "${AGENT_VERSION}" > /out/VERSION
 
 # Stage 2: Backend application
-FROM python:3.13-slim
+FROM ${BASE_REGISTRY}/python:3.13-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_DISABLE_PIP_VERSION_CHECK=1
