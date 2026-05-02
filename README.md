@@ -484,6 +484,8 @@ For fleet-wide rollouts, CertDax ships two **API-key-driven bootstrap installers
 |-----|----|
 | `GET {CERTDAX_URL}/api/agents/install/ansible.sh`  | Linux  |
 | `GET {CERTDAX_URL}/api/agents/install/ansible.ps1` | Windows |
+| `GET {CERTDAX_URL}/api/agents/install/ansible-uninstall.sh`  | Linux (cleanup) |
+| `GET {CERTDAX_URL}/api/agents/install/ansible-uninstall.ps1` | Windows (cleanup) |
 
 What the scripts do:
 
@@ -499,7 +501,8 @@ What the scripts do:
   tasks:
     - name: Install CertDax agent
       ansible.builtin.shell: |
-        curl -fsSL "{{ certdax_url }}/api/agents/install/ansible.sh" \
+        curl -fsSL -H "Authorization: Bearer {{ certdax_api_key }}" \
+             "{{ certdax_url }}/api/agents/install/ansible.sh" \
           | env CERTDAX_URL="{{ certdax_url }}" \
                 CERTDAX_API_KEY="{{ certdax_api_key }}" sh
       args:
@@ -520,6 +523,7 @@ What the scripts do:
           [Net.ServicePointManager]::SecurityProtocol = `
             [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
           iwr "$env:CERTDAX_URL/api/agents/install/ansible.ps1" -UseBasicParsing `
+              -Headers @{ Authorization = "Bearer $env:CERTDAX_API_KEY" } `
             | Select-Object -ExpandProperty Content | Invoke-Expression
 ```
 
@@ -537,6 +541,39 @@ What the scripts do:
 | `CERTDAX_DEPLOY_PATH` | `/etc/ssl/certs` (Linux) / `C:\ProgramData\CertDax\certs` (Windows) | Where the agent writes deployed certs |
 
 Source for both scripts lives in [`agent/ansible/`](agent/ansible/) — for air-gapped environments you can vendor them via `ansible.builtin.script` / `ansible.windows.win_copy` instead of fetching them at runtime.
+
+### Uninstalling
+
+Two matching uninstaller scripts (`uninstall.sh` / `uninstall.ps1`) stop and remove the service, delete the binary, config and state directories, and — if `CERTDAX_URL` + `CERTDAX_API_KEY` are provided — also delete the matching agent record from the CertDax dashboard so you don't have to clean up by hand. The agent is matched by **name** first, falling back to **hostname** (both default to the host's auto-detected values, the same logic the installer uses).
+
+```yaml
+# Linux
+- hosts: linux_servers
+  become: true
+  tasks:
+    - name: Uninstall CertDax agent
+      ansible.builtin.shell: |
+        curl -fsSL -H "Authorization: Bearer {{ certdax_api_key }}" \
+             "{{ certdax_url }}/api/agents/install/ansible-uninstall.sh" \
+          | env CERTDAX_URL="{{ certdax_url }}" \
+                CERTDAX_API_KEY="{{ certdax_api_key }}" sh
+
+# Windows
+- hosts: windows_servers
+  tasks:
+    - name: Uninstall CertDax agent
+      ansible.windows.win_powershell:
+        script: |
+          $env:CERTDAX_URL     = '{{ certdax_url }}'
+          $env:CERTDAX_API_KEY = '{{ certdax_api_key }}'
+          [Net.ServicePointManager]::SecurityProtocol = `
+            [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+          iwr "$env:CERTDAX_URL/api/agents/install/ansible-uninstall.ps1" -UseBasicParsing `
+              -Headers @{ Authorization = "Bearer $env:CERTDAX_API_KEY" } `
+            | Select-Object -ExpandProperty Content | Invoke-Expression
+```
+
+Add `--keep-remote` / `-KeepRemote` to skip the API delete (local cleanup only) or `--keep-local` / `-KeepLocal` to only remove the record from CertDax without touching the host.
 
 ## Kubernetes Operator
 

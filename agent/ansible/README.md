@@ -1,13 +1,21 @@
 # CertDax Agent — Ansible / unattended installers
 
-Two **publicly served** bootstrap scripts that drive a fresh agent
-install via API key. No vendoring required — just `curl | sh` on Linux
-or `iwr | iex` on Windows, the same way the dashboard one-liner works.
+Two bootstrap scripts that drive a fresh agent install via API key. No
+vendoring required — just `curl | sh` on Linux or `iwr | iex` on
+Windows, the same way the dashboard one-liner works.
+
+> **Authentication required.** The download endpoints below require a
+> Bearer token (the same `CERTDAX_API_KEY` you'd pass to the script).
+> Send it via `-H "Authorization: Bearer $CERTDAX_API_KEY"` (curl) or
+> `-Headers @{ Authorization = "Bearer $env:CERTDAX_API_KEY" }`
+> (Invoke-WebRequest). All examples below already do this.
 
 | URL | OS | Service installer |
 |-----|----|---------------------|
 | `GET {CERTDAX_URL}/api/agents/install/ansible.sh`  | Linux   | systemd |
 | `GET {CERTDAX_URL}/api/agents/install/ansible.ps1` | Windows | Windows service |
+| `GET {CERTDAX_URL}/api/agents/install/ansible-uninstall.sh`  | Linux   | systemd cleanup |
+| `GET {CERTDAX_URL}/api/agents/install/ansible-uninstall.ps1` | Windows | Windows service cleanup |
 
 What they do, in order:
 
@@ -42,7 +50,8 @@ becomes the agent's group. The key needs read+write access to *agents*.
   tasks:
     - name: Install CertDax agent
       ansible.builtin.shell: |
-        curl -fsSL "{{ certdax_url }}/api/agents/install/ansible.sh" \
+        curl -fsSL -H "Authorization: Bearer {{ certdax_api_key }}" \
+             "{{ certdax_url }}/api/agents/install/ansible.sh" \
           | env CERTDAX_URL="{{ certdax_url }}" \
                 CERTDAX_API_KEY="{{ certdax_api_key }}" sh
       args:
@@ -63,6 +72,7 @@ becomes the agent's group. The key needs read+write access to *agents*.
           [Net.ServicePointManager]::SecurityProtocol = `
             [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
           iwr "$env:CERTDAX_URL/api/agents/install/ansible.ps1" -UseBasicParsing `
+              -Headers @{ Authorization = "Bearer $env:CERTDAX_API_KEY" } `
             | Select-Object -ExpandProperty Content | Invoke-Expression
 ```
 
@@ -101,3 +111,56 @@ If the systemd service / Windows service is already installed, the
 script re-creates the CertDax-side agent record (a *new* id) and
 overwrites the local config. If you want to preserve an existing
 agent, re-enrol instead via `POST /api/agents/{id}/re-enroll`.
+
+## Uninstalling
+
+The uninstaller scripts (`uninstall.sh` / `uninstall.ps1`) do the
+inverse: stop and remove the service, delete the binary, config and
+state directories, and &mdash; if `CERTDAX_URL` + `CERTDAX_API_KEY` are
+provided &mdash; also delete the matching agent record from the
+CertDax dashboard so you don't have to clean up by hand.
+
+The agent is matched by **name** first, falling back to **hostname**;
+both default to the host's auto-detected values (the same logic the
+installer uses), so most uninstalls don't need any extra flags.
+
+### Linux example
+
+```yaml
+- hosts: linux_servers
+  become: true
+  tasks:
+    - name: Uninstall CertDax agent
+      ansible.builtin.shell: |
+        curl -fsSL -H "Authorization: Bearer {{ certdax_api_key }}" \
+             "{{ certdax_url }}/api/agents/install/ansible-uninstall.sh" \
+          | env CERTDAX_URL="{{ certdax_url }}" \
+                CERTDAX_API_KEY="{{ certdax_api_key }}" sh
+```
+
+### Windows example
+
+```yaml
+- hosts: windows_servers
+  tasks:
+    - name: Uninstall CertDax agent
+      ansible.windows.win_powershell:
+        script: |
+          $env:CERTDAX_URL     = '{{ certdax_url }}'
+          $env:CERTDAX_API_KEY = '{{ certdax_api_key }}'
+          [Net.ServicePointManager]::SecurityProtocol = `
+            [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+          iwr "$env:CERTDAX_URL/api/agents/install/ansible-uninstall.ps1" -UseBasicParsing `
+              -Headers @{ Authorization = "Bearer $env:CERTDAX_API_KEY" } `
+            | Select-Object -ExpandProperty Content | Invoke-Expression
+```
+
+### Uninstaller flags
+
+| Variable / flag | Purpose |
+|-----------------|---------|
+| `CERTDAX_URL` + `CERTDAX_API_KEY` | Optional. When both are set the agent record is also deleted from CertDax. Without them the script does a pure local cleanup. |
+| `CERTDAX_NAME` / `--name` / `-Name` | Override the agent name used to look up the record server-side (default: first label of hostname). |
+| `CERTDAX_HOSTNAME` / `--hostname` / `-Hostname` | Match agents by this hostname instead of name &mdash; useful if you customised `--hostname` during install. |
+| `--keep-remote` / `-KeepRemote` | Skip the API delete; only clean up locally. |
+| `--keep-local` / `-KeepLocal` | Skip local cleanup; only delete the record from CertDax. |
