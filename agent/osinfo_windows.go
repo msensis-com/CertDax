@@ -27,10 +27,10 @@ func getOSPrettyName() string {
 	defer k.Close()
 
 	productName, _, _ := k.GetStringValue("ProductName")
-	displayVersion, _, _ := k.GetStringValue("DisplayVersion")    // e.g. "24H2", "23H2"
-	releaseID, _, _ := k.GetStringValue("ReleaseId")              // older fallback (1809, 21H2, ...)
-	buildNumber, _, _ := k.GetStringValue("CurrentBuildNumber")   // e.g. "26100"
-	ubr, _, _ := k.GetIntegerValue("UBR")                         // Update Build Revision
+	displayVersion, _, _ := k.GetStringValue("DisplayVersion")  // e.g. "24H2", "23H2"
+	releaseID, _, _ := k.GetStringValue("ReleaseId")            // older fallback (1809, 21H2, ...)
+	buildNumber, _, _ := k.GetStringValue("CurrentBuildNumber") // e.g. "26100"
+	ubr, _, _ := k.GetIntegerValue("UBR")                       // Update Build Revision
 
 	productName = strings.TrimSpace(productName)
 	if productName == "" {

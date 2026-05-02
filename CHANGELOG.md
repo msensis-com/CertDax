@@ -3,7 +3,17 @@
 
 ## v2.5.1 — 2026-05-02
 
-### 🔒 Security hardening
+### � Fixes
+- **Linux agent: cleaner logs during transient backend blips.** When
+  the backend is briefly unreachable (502/503/504 from the nginx
+  edge), the Linux agent now treats the failure the same as a
+  transport-layer error: a single `Network connectivity lost`
+  warning, then silence until recovery, ending with
+  `Network connectivity restored (was offline for ...)`. Previously
+  every poll/heartbeat would log a separate `[WARN] ... returned
+  status 502` line, matching the noisier pre-Windows behaviour.
+
+### �🔒 Security hardening
 - **nginx server tokens off.** The HTTP `Server` header no longer leaks
   the nginx version (`nginx/1.29.x` &rarr; `nginx`).
 - **Stronger response headers.** Added `Content-Security-Policy`,
