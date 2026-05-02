@@ -3,6 +3,16 @@
 
 ## v2.5.2 — 2026-05-02
 
+### ✨ Features
+- **PROXY-protocol listener on port 8444.** Frontend nginx now offers
+  a second HTTPS listener (`8444`) that speaks the HAProxy PROXY
+  protocol (v1/v2) so the real client IP survives an upstream stream
+  proxy doing TLS pass-through. Without it, hosts that reach CertDax
+  via an upstream nginx (or via WireGuard / VPN / NAT) all show up
+  with the upstream's IP instead of their own. Direct TLS clients
+  keep using `8443` unchanged. Wire your upstream as:
+  `stream { server { listen 443; proxy_pass certdax:8444; proxy_protocol on; } }`.
+
 ### 🏗️ Build / CI
 - **Mirror upstream base images.** All Dockerfiles now pull base images
   from `ghcr.certdax.com/library` (and `ghcr.certdax.com/distroless`
