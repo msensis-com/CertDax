@@ -1346,11 +1346,30 @@ $headers    = @{{ Authorization = "Bearer $InstallToken" }}
 
 # Step 1 – Install CA certificate into Trusted Root + Trusted Publishers
 # Adding to TrustedPublisher suppresses the SmartScreen reputation warning for this CA.
+# We use certutil.exe instead of Import-Certificate because the PKI PowerShell module
+# fails on hardened hosts (Defender Tamper Protection, ASR rules, GPO restrictions on
+# the cert store) where certutil's lower-level CryptoAPI calls still succeed.
 Write-Host "[1/4] Installing CA certificate into Trusted Root + Trusted Publishers..." -ForegroundColor Yellow
 $caCertPath = "$env:TEMP\\certdax-ca.crt"
 Invoke-WebRequest -Uri $CaCertUrl -Headers $headers -OutFile $caCertPath
-Import-Certificate -FilePath $caCertPath -CertStoreLocation Cert:\\LocalMachine\\Root | Out-Null
-Import-Certificate -FilePath $caCertPath -CertStoreLocation Cert:\\LocalMachine\\TrustedPublisher | Out-Null
+
+function Add-CertToStore {{
+    param([string]$Path, [string]$Store)
+    # Try certutil first (most reliable on hardened Windows hosts).
+    $proc = Start-Process -FilePath "certutil.exe" -ArgumentList @("-addstore", "-f", $Store, "`"$Path`"") -NoNewWindow -Wait -PassThru
+    if ($proc.ExitCode -eq 0) {{ return }}
+    Write-Host "   certutil failed (exit $($proc.ExitCode)) for store '$Store'; falling back to Import-Certificate..." -ForegroundColor DarkYellow
+    try {{
+        Import-Certificate -FilePath $Path -CertStoreLocation "Cert:\\LocalMachine\\$Store" -ErrorAction Stop | Out-Null
+    }} catch {{
+        throw "Failed to add CA certificate to LocalMachine\\$Store. Both certutil and Import-Certificate failed. " +
+              "This is usually caused by Defender Tamper Protection, an ASR rule, or a Group Policy restriction on the certificate store. " +
+              "Original error: $($_.Exception.Message)"
+    }}
+}}
+
+Add-CertToStore -Path $caCertPath -Store "Root"
+Add-CertToStore -Path $caCertPath -Store "TrustedPublisher"
 Remove-Item $caCertPath -Force
 Write-Host "   CA certificate installed." -ForegroundColor Green
 
