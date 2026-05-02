@@ -1,5 +1,42 @@
 # Changelog
 
+## v2.5.1 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): CERTDAX_GROUPS for inventory-driven group membership (48637667)
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (ca1fafd4)
+- feat: reverse-proxy mode with ACME-friendly TLS termination (9a279a9b)
+
+### 🐛 Fixes
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (feaa2f93)
+
+### 🔧 Other changes
+- security: lock down port 10443 surface (v2.5.1) (3adee2ba)
+- Release v2.4.0 — Windows OS version detection + Ansible bootstrap installers (4484fb82)
+- Release v2.3.0 — k8s operator CA trust-anchor distribution (3da82543)
+- Release v2.2.0 — ca-cert deploy format (fd60a1cd)
+- Release v2.1.9 — refuse to deploy CA certs to agents (3d8ace71)
+- Release v2.1.8 — Windows installer uses certutil for CA install (24826c18)
+- release: v2.1.7 - uninstaller wipes state dir + windows admin check (205747d1)
+- release: v2.1.6 (79ede596)
+- release: v2.1.5 (f48b452a)
+- release: v2.1.4 (ca26c504)
+- Bootstrap: chmod AppRole credential files 0o444 (was 0o400) (9ad4280f)
+- Include FRONTEND_HOSTNAME/ALT_NAMES in PKI frontend role allowed_domains (8c5c5315)
+- Default mTLS host port to 10443 (was 8443) (c087a5eb)
+
+### 🏗️ Chores & maintenance
+- docs: explain why exposing port 10443 is safe (c27f21f4)
+- docs: document Ansible bootstrap installers in README + docs.html (2362f445)
+- docs: clarify agent cert rotation + Tamper Protection compatibility (8a8c3577)
+- ci: bump Go image to 1.26 for dependency update job (76fbf19a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.3...v2.5.1)
+
+---
+
+
 ## v2.5.0 — 2026-05-02
 
 ### ✨ Features
