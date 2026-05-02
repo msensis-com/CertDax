@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.1.8 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.1.8 — Windows installer uses certutil for CA install (24826c18)
+- Set version to v2.1.7 [skip ci] (180c7967)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.7 [skip ci] (bf9944a5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.7...v2.1.8)
+
+---
+
+
 ## v2.1.7 — 2026-05-02
 
 ### 🔧 Other changes
