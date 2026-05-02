@@ -444,7 +444,9 @@ export default function AgentDetailPage() {
     agent?.assigned_certificates.filter((ac) => ac.self_signed_certificate_id).map((ac) => ac.self_signed_certificate_id) ?? []
   );
   const availableAcmeCerts = certificates.filter((c) => !assignedAcmeIds.has(c.id));
-  const availableSsCerts = selfSignedCerts.filter((c) => !assignedSsIds.has(c.id));
+  // CA certs must never be deployed to an agent host (the CA private key is
+  // the trust anchor for code-signing + the internal mTLS chain).
+  const availableSsCerts = selfSignedCerts.filter((c) => !assignedSsIds.has(c.id) && !c.is_ca);
 
   if (loading || !agent) {
     return (
