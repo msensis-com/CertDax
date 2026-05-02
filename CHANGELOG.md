@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.1.9 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.1.9 — refuse to deploy CA certs to agents (3d8ace71)
+- Set version to v2.1.8 [skip ci] (de2558e1)
+
+### 🏗️ Chores & maintenance
+- docs: clarify agent cert rotation + Tamper Protection compatibility (8a8c3577)
+- docs(changelog): v2.1.8 [skip ci] (e4aa99c4)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.8...v2.1.9)
+
+---
+
+
 ## v2.1.8 — 2026-05-02
 
 ### 🔧 Other changes
