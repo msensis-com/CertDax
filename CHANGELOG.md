@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.3.0 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.3.0 — k8s operator CA trust-anchor distribution (3da82543)
+- Set version to v2.2.0 [skip ci] (ec3db502)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.2.0 [skip ci] (a0729b7b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.2.0...v2.3.0)
+
+---
+
+
 ## v2.2.0 — 2026-05-02
 
 ### 🔧 Other changes
