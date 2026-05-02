@@ -172,6 +172,24 @@
 
 
 
+## v2.1.7 — 2026-05-02
+
+### 🐛 Fixes
+- **Linux uninstaller now removes agent state directory.** The
+  uninstaller previously left `/var/lib/certdax/` in place, which
+  contains the cached mTLS client cert, key and Vault token. After a
+  reinstall the agent would reuse the old cert (with the previous
+  agent's CN), causing every request to be rejected with HTTP 401.
+  `rm -rf /var/lib/certdax` is now part of the self-uninstall script.
+- **Windows installer: runtime Administrator check.** The
+  `#Requires -RunAsAdministrator` directive is silently ignored when the
+  script is piped through `iwr | iex`, so users running a non-elevated
+  PowerShell session got an opaque `Access is denied` error from
+  `Import-Certificate`. The installer now performs an explicit
+  `WindowsPrincipal` check at startup and aborts with a clear message
+  asking the user to re-run from an elevated PowerShell.
+
+
 ## v2.1.6 — 2026-05-02
 
 ### 🐛 Fixes

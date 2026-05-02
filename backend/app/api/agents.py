@@ -1300,6 +1300,14 @@ def get_windows_install_script(
 
 $ErrorActionPreference = "Stop"
 
+# Runtime admin check (the #Requires directive above is ignored when this
+# script is piped to iex via Invoke-WebRequest, so we re-check here).
+if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {{
+    Write-Host "ERROR: This installer must be run from an elevated (Administrator) PowerShell session." -ForegroundColor Red
+    Write-Host "       Right-click PowerShell and choose 'Run as Administrator', then re-run the install command." -ForegroundColor Red
+    throw "CertDax installer requires Administrator privileges."
+}}
+
 $AgentName  = "{target.name}"
 $ApiUrl     = "{api_url}"
 $InstallToken = "{install_token}"
