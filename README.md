@@ -1086,6 +1086,50 @@ KIND_EXPERIMENTAL_PROVIDER=podman kind delete cluster --name certdax-test
 | **Container** | Non-root user for backend |
 | **Cluster safety** | Database-backed distributed locking for scheduled tasks |
 
+### Exposing port 10443 to the internet
+
+CertDax is built around a **single inbound TLS port** (`10443` by default). To many operators that initially looks alarming — *"you want me to put my certificate manager on the public internet?"* — so this section explains exactly what is and isn't reachable on that port, and why the design is safe.
+
+#### What runs on `:10443`
+
+One nginx terminator with `ssl_verify_client optional` and the following routes:
+
+| Path | mTLS required? | What it serves |
+|------|----------------|----------------|
+| `/api/agent/*` | **Yes** — `401` without a valid client cert | Agent runtime API (heartbeats, certificate pickup) |
+| `/api/k8s-operator/*` | **Yes** | Kubernetes operator runtime API |
+| `/api/*` (rest) | No | Dashboard / browser API — protected by JWT or API-key auth |
+| `/openbao/*` | No (at TLS layer) | OpenBao reverse-proxy — auth enforced by Vault tokens |
+| `/health`, `/version` | No | Liveness / version banner |
+| `/`, `/assets/*` | No | Single-page dashboard frontend |
+
+#### What an attacker *can* see without credentials
+
+- **TLS handshake metadata** — server certificate, cipher suites, ALPN. Identical to any other HTTPS endpoint.
+- **`/health` and `/version`** — liveness and version string. Useful for fingerprinting (so is every other patched-or-not service on the internet).
+- **The dashboard SPA at `/`** — HTML/JS bundle. The only meaningful disclosure is *"this is a CertDax instance"*. No secrets, no user data.
+- **`/api/*` (browser-side)** — reachable, but every endpoint requires a valid session JWT or API key. Without credentials you get `401`/`403`.
+- **`/openbao/*`** — reachable, but OpenBao itself enforces auth. Externally issued tokens carry policies scoped to *their own* agent or operator paths only; `transit/*` (where customer keys are encrypted) is not in any externally issued policy. No token, no data.
+- **`/api/agent/*` and `/api/k8s-operator/*`** — immediate `401` without a client certificate signed by the internal CA.
+
+#### What an attacker *cannot* do
+
+- **Reach agent endpoints** without a certificate signed by your internal CA. That CA lives inside OpenBao and is not issued via `:10443` — only through the bootstrap flow, which itself requires a JWT-authenticated dashboard session to mint a one-shot wrap token.
+- **Pull customer secrets out of OpenBao**, even with a valid agent client cert. The cert grants access to `kv/agents/<id>/*` (that agent's own credentials) and `pki/issue/<role>` (cert issuance). It does *not* grant access to `transit/*` or to any other agent's data.
+- **Use the dashboard** without a valid login (local password + bcrypt, or OIDC).
+
+#### Residual risks & recommended hardening
+
+1. **Information disclosure via the SPA and version banner.** Anyone can tell you're running CertDax. Mitigate by hiding the `Server` header and putting `/version` behind auth if you want a low-profile deployment.
+2. **Confidentiality of the intermediate CA.** The whole model relies on that CA's private key staying in OpenBao. Keep encrypted backups, enable Vault audit logging, and restrict who can unseal Vault.
+3. **TLS-stack CVEs in nginx / OpenBao.** Patch discipline. Port `10443` is just another HTTPS target for scanners.
+4. **DDoS / connection exhaustion.** The default nginx config has no rate limit. For public-internet deployments, sit behind Cloudflare (or a Cloudflare Tunnel so the backend stays on a private IP) or add `limit_req_zone` rules.
+5. **Reduce the "loud" attack surface.** `ssl_verify_client optional` currently accepts any inbound connection up to the application-level `401` check. You can move `/api/agent/` and `/api/k8s-operator/` into a dedicated `server` block on a separate SNI with `ssl_verify_client on`; the result is identical, but unauthenticated clients are dropped at handshake time.
+6. **Enforce TLS 1.2+.** Verify your `ssl_protocols` directive doesn't allow legacy versions.
+7. **Audit log shipping.** Forward OpenBao's audit log to a central sink and alert on any `403`/`404` against `/openbao/*` paths that are not in any policy — that's the canary for someone probing the Vault proxy.
+
+**Bottom line:** exposing `:10443` is acceptable by design — it is the single inbound endpoint the architecture was built around. Sensitive paths are cryptographically gated (mTLS for agents/operators, Vault tokens for OpenBao, JWT/API key for the dashboard). What you publicly disclose is functionally limited to *"a CertDax instance is running here, version X.Y.Z"*.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for a full history of changes.
