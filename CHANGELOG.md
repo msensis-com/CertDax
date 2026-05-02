@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.5.0 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): CERTDAX_GROUPS for inventory-driven group membership (48637667)
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (100eec97)
+
+### 🔧 Other changes
+- Set version to v2.4.1 [skip ci] (eb603877)
+- Set version to v2.4.0 [skip ci] (e5bd697b)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.4.1 [skip ci] (74e7a230)
+- docs: document Ansible bootstrap installers in README + docs.html (1860ea33)
+- docs(changelog): v2.4.0 [skip ci] (6f484c50)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.4.1...v2.5.0)
+
+---
+
+
 ## v2.4.1 — 2026-05-02
 
 ### ✨ Features
