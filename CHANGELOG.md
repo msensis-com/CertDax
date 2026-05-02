@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.1.7 — 2026-05-02
+
+### 🔧 Other changes
+- release: v2.1.7 - uninstaller wipes state dir + windows admin check (205747d1)
+- Set version to v2.1.6 [skip ci] (83916645)
+
+### 🏗️ Chores & maintenance
+- ci: bump Go image to 1.26 for dependency update job (76fbf19a)
+- docs(changelog): v2.1.6 [skip ci] (2e6c4ad9)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.6...v2.1.7)
+
+---
+
+
 ## v2.1.6 — 2026-05-02
 
 ### 🔧 Other changes
