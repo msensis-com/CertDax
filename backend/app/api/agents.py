@@ -77,6 +77,10 @@ def install_bootstrap_url(request: Request):
 # vendoring the scripts. The scripts themselves contain no secrets — the
 # operator passes ``CERTDAX_URL`` + ``CERTDAX_API_KEY`` (+ ``CERTDAX_CA_ID``
 # on Windows) as environment variables.
+#
+# The download itself is *also* gated behind an API key / session JWT so the
+# scripts cannot be enumerated anonymously. Ansible should send the same
+# ``CERTDAX_API_KEY`` in the Authorization header when fetching the script.
 # ---------------------------------------------------------------------------
 
 
@@ -86,6 +90,46 @@ _BOOTSTRAP_DIR = os.path.realpath(
         or os.path.join(os.path.dirname(__file__), "..", "..", "bootstrap")
     )
 )
+
+
+def _require_authenticated_request(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> User:
+    """Require a valid Bearer token (session JWT *or* API key).
+
+    Used to gate the public bootstrap script endpoints so unauthenticated
+    callers can't enumerate them. Mirrors the lookup done by
+    ``_optional_current_user`` but raises 401 instead of returning ``None``.
+    """
+    auth = request.headers.get("authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required")
+    token = auth[7:].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    # Try session JWT first.
+    try:
+        from jose import jwt as _jwt
+        payload = _jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+        uid = payload.get("sub")
+        if uid:
+            user = db.query(User).filter(User.id == int(uid)).first()
+            if user:
+                return user
+    except Exception:
+        pass
+
+    # Fall back to API key.
+    from app.models.api_key import ApiKey
+    api_key = db.query(ApiKey).filter(ApiKey.key_hash == hash_token(token)).first()
+    if api_key:
+        user = db.query(User).filter(User.id == api_key.user_id).first()
+        if user:
+            return user
+
+    raise HTTPException(status_code=401, detail="Invalid token")
 
 
 def _serve_bootstrap(filename: str, content_type: str) -> PlainTextResponse:
@@ -100,15 +144,27 @@ def _serve_bootstrap(filename: str, content_type: str) -> PlainTextResponse:
 
 
 @router.get("/install/ansible.sh", response_class=PlainTextResponse)
-def ansible_bootstrap_sh():
+def ansible_bootstrap_sh(_: User = Depends(_require_authenticated_request)):
     """Serve the Linux Ansible bootstrap installer."""
     return _serve_bootstrap("install.sh", "text/x-shellscript; charset=utf-8")
 
 
 @router.get("/install/ansible.ps1", response_class=PlainTextResponse)
-def ansible_bootstrap_ps1():
+def ansible_bootstrap_ps1(_: User = Depends(_require_authenticated_request)):
     """Serve the Windows Ansible bootstrap installer."""
     return _serve_bootstrap("install.ps1", "text/plain; charset=utf-8")
+
+
+@router.get("/install/ansible-uninstall.sh", response_class=PlainTextResponse)
+def ansible_uninstall_sh(_: User = Depends(_require_authenticated_request)):
+    """Serve the Linux Ansible uninstaller."""
+    return _serve_bootstrap("uninstall.sh", "text/x-shellscript; charset=utf-8")
+
+
+@router.get("/install/ansible-uninstall.ps1", response_class=PlainTextResponse)
+def ansible_uninstall_ps1(_: User = Depends(_require_authenticated_request)):
+    """Serve the Windows Ansible uninstaller."""
+    return _serve_bootstrap("uninstall.ps1", "text/plain; charset=utf-8")
 
 
 # ---------------------------------------------------------------------------
