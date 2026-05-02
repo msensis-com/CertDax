@@ -66,6 +66,8 @@ $frontendHostname   = 'localhost'
 $frontendAltNames   = 'frontend,frontend.certdax.internal,localhost'
 $agentBackendUrl    = ''
 $installBootstrapUrl = ''
+$streamProxyEnabled = 'false'
+$streamProxyTrustedIps = ''
 
 if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
     Write-Host ''
@@ -85,6 +87,42 @@ if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
     } else {
         Write-Host 'Skipping reverse-proxy setup; using direct host access on :8081 / :10443.'
     }
+
+    Write-Host ''
+    Write-Host 'Will an upstream stream proxy (TLS pass-through, e.g. nginx'
+    Write-Host 'stream{} with proxy_protocol on) sit in front of the agent'
+    Write-Host 'mTLS port? Enabling this opens an extra listener on 8444 that'
+    Write-Host 'speaks the HAProxy PROXY protocol so the real client IP is'
+    Write-Host "preserved instead of the proxy's own IP (or a WireGuard /"
+    Write-Host 'VPN tunnel endpoint).'
+    $reply = Read-Host 'Use a stream proxy in front of agent mTLS? [y/N]'
+    if ($reply -match '^(y|yes)$') {
+        $streamProxyEnabled = 'true'
+        Write-Host ''
+        Write-Host 'Enter the IP(s) or CIDR(s) of the upstream stream proxy'
+        Write-Host "that's allowed to send PROXY headers. Separate multiple"
+        Write-Host 'entries with a comma. Examples:'
+        Write-Host '  10.0.0.5'
+        Write-Host '  10.0.0.0/24,192.168.10.5'
+        Write-Host 'Leave empty to trust any source (only safe on a private'
+        Write-Host 'network where 8444 is unreachable from untrusted hosts).'
+        $streamProxyTrustedIps = Read-Host 'Trusted proxy IP(s) / CIDR(s)'
+        if ([string]::IsNullOrWhiteSpace($streamProxyTrustedIps)) {
+            $streamProxyTrustedIps = '0.0.0.0/0'
+            Write-Host 'Falling back to 0.0.0.0/0. Restrict this later in .env.'
+        }
+        Write-Host ''
+        Write-Host 'Configured:'
+        Write-Host '  Stream-proxy listener: enabled on container port 8444'
+        Write-Host "  Trusted proxy IPs:     $streamProxyTrustedIps"
+        Write-Host '  Wire your upstream as:'
+        Write-Host '    stream { server { listen 443; proxy_pass certdax:8444; proxy_protocol on; } }'
+        Write-Host '  Add to docker-compose.yml frontend.ports:'
+        Write-Host '    - "10444:8444"'
+        Write-Host ''
+    } else {
+        Write-Host 'Skipping stream-proxy setup; agent mTLS stays on :8443/:10443 only.'
+    }
 }
 
 if (Test-Path -LiteralPath $Target) {
@@ -101,6 +139,8 @@ $replacements = @{
     '^FRONTEND_ALT_NAMES='    = "FRONTEND_ALT_NAMES=$frontendAltNames"
     '^AGENT_BACKEND_URL='     = "AGENT_BACKEND_URL=$agentBackendUrl"
     '^INSTALL_BOOTSTRAP_URL=' = "INSTALL_BOOTSTRAP_URL=$installBootstrapUrl"
+    '^STREAM_PROXY_ENABLED='  = "STREAM_PROXY_ENABLED=$streamProxyEnabled"
+    '^STREAM_PROXY_TRUSTED_IPS=' = "STREAM_PROXY_TRUSTED_IPS=$streamProxyTrustedIps"
 }
 
 # Read the example file line-by-line so comments + ordering are preserved.

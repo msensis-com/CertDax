@@ -375,6 +375,43 @@
 
 
 
+## v2.5.2 — 2026-05-02
+
+### ✨ Features
+- **Optional PROXY-protocol listener on port 8444 (off by default).**
+  Frontend nginx can now expose a second HTTPS listener that speaks
+  the HAProxy PROXY protocol (v1/v2) so the real client IP survives
+  an upstream stream proxy doing TLS pass-through. Without it, hosts
+  reaching CertDax via an upstream nginx (or via WireGuard / VPN /
+  NAT) all show up with the upstream's IP. Direct TLS clients keep
+  using `8443` unchanged. Wire your upstream as:
+  `stream { server { listen 443; proxy_pass certdax:8444; proxy_protocol on; } }`.
+  Configurable via two new env vars rendered into a snippet by
+  `frontend/entrypoint.sh`:
+  - `STREAM_PROXY_ENABLED` — opens the 8444 listener when `true`.
+  - `STREAM_PROXY_TRUSTED_IPS` — comma- / whitespace-separated list of
+    IPs / CIDRs allowed to send PROXY headers (one
+    `set_real_ip_from` line per entry; without entries the rewrite is
+    silently ignored).
+- **`bootstrap.sh` / `bootstrap.ps1` interview extended** to ask
+  about the upstream stream proxy and prompt for the trusted source
+  IP(s) so neither needs to be hand-edited in `.env` afterwards.
+
+### 🏗️ Build / CI
+- **Mirror upstream base images.** All Dockerfiles now pull base images
+  from `ghcr.certdax.com/library` (and `ghcr.certdax.com/distroless`
+  for the operator) by default, decoupling the release pipeline from
+  Docker Hub's anonymous pull rate limit which broke the v2.5.1
+  release build. Override at build time with
+  `--build-arg BASE_REGISTRY=docker.io/library`.
+- **`mirror-base-images` CI job.** New scheduled job
+  (`MIRROR_BASE_IMAGES=true`, runs in the existing `update-deps`
+  stage alongside `update-go-dependencies`) that copies the upstream
+  multi-arch manifest lists into ghcr.certdax.com using
+  `docker buildx imagetools create`. Schedule it weekly together
+  with the Go-deps refresh.
+
+
 ## v2.5.1 — 2026-05-02
 
 ### � Fixes
