@@ -1,6 +1,21 @@
 # Changelog
 
 
+## v2.1.8 — 2026-05-02
+
+### 🐛 Fixes
+- **Windows installer: use `certutil` for CA cert install.** On hosts
+  with Microsoft Defender Tamper Protection enabled, the
+  `Import-Certificate` PowerShell cmdlet fails with `Access is denied`
+  even from an elevated session, because the PKI module's writes into
+  `Cert:\LocalMachine\Root` are blocked. `certutil.exe -addstore -f Root`
+  uses a different CryptoAPI code path that Tamper Protection allows,
+  and is what the NSIS installer already uses. The PowerShell installer
+  now tries `certutil` first and falls back to `Import-Certificate`,
+  with a clear error message pointing at Tamper Protection / ASR / GPO
+  if both fail.
+
+
 ## v2.1.7 — 2026-05-02
 
 ### 🐛 Fixes
