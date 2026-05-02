@@ -94,6 +94,7 @@ trusts.
 | `CERTDAX_NAME` / `--name` | first label of hostname | Agent name in CertDax |
 | `CERTDAX_HOSTNAME` / `--hostname` | system FQDN | Hostname stored on the agent |
 | `CERTDAX_DEPLOY_PATH` / `--deploy-path` | `/etc/ssl/certs` (Linux) / `C:\ProgramData\CertDax\certs` (Windows) | Where the agent writes deployed certs |
+| `CERTDAX_GROUPS` / `--groups` / `-Groups` | *unset* | Comma-separated agent-group names. Groups are created if they don't exist. Example: `webservers,prod` |
 | `CERTDAX_CA_BUNDLE` / `--ca-bundle` (Linux) | system trust | Custom CA bundle for the bootstrap curl |
 
 ## Vendoring (offline / air-gapped)
@@ -111,6 +112,43 @@ If the systemd service / Windows service is already installed, the
 script re-creates the CertDax-side agent record (a *new* id) and
 overwrites the local config. If you want to preserve an existing
 agent, re-enrol instead via `POST /api/agents/{id}/re-enroll`.
+
+## Bundling agents into groups
+
+Pass `CERTDAX_GROUPS` (or `--groups` / `-Groups`) as a comma-separated
+list of agent-group names. Groups are matched by name; missing groups
+are auto-created. This pairs neatly with Ansible inventory groups so
+your inventory layout becomes the source of truth in CertDax too:
+
+```yaml
+# inventory.yml
+all:
+  children:
+    webservers:
+      hosts: { web-01: {}, web-02: {} }
+    haproxy:
+      hosts: { lb-01: {}, lb-02: {} }
+    prod:
+      children: { webservers: {}, haproxy: {} }
+```
+
+```yaml
+- hosts: all
+  become: true
+  tasks:
+    - name: Install CertDax agent
+      ansible.builtin.shell: |
+        curl -fsSL -H "Authorization: Bearer {{ certdax_api_key }}" \
+             "{{ certdax_url }}/api/agents/install/ansible.sh" \
+          | env CERTDAX_URL="{{ certdax_url }}" \
+                CERTDAX_API_KEY="{{ certdax_api_key }}" \
+                CERTDAX_GROUPS="{{ group_names | reject('equalto','all') | join(',') }}" sh
+```
+
+`group_names` is Ansible's built-in magic variable holding every
+inventory group the current host belongs to &mdash; so `web-01`
+ends up in CertDax groups `webservers` + `prod`, `lb-01` in
+`haproxy` + `prod`, and so on, automatically.
 
 ## Uninstalling
 

@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v2.5.0 — 2026-05-02
+
+### ✨ Features
+- **Group assignment in Ansible bootstrap.** The Linux + Windows
+  bootstrap installers now accept `CERTDAX_GROUPS` (or `--groups` /
+  `-Groups`) &mdash; a comma-separated list of agent-group names to
+  attach the new agent to. Missing groups are auto-created. Pairs
+  naturally with Ansible's `group_names` magic variable so your
+  inventory layout (`webservers`, `haproxy`, `prod`, &hellip;)
+  propagates straight into CertDax without any UI clicks.
+
+
 ## v2.4.1 — 2026-05-02
 
 ### ✨ Features

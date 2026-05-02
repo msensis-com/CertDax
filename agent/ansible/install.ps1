@@ -30,6 +30,11 @@
     Override the certificate deploy path (default:
     C:\ProgramData\CertDax\certs).
 
+.PARAMETER Groups
+    Comma-separated list of agent-group names to add this agent to.
+    Groups are created if they don't exist. Falls back to
+    $env:CERTDAX_GROUPS. Example: -Groups "webservers,prod"
+
 .PARAMETER Arch
     Windows architecture: amd64 (default), arm64, 386.
 
@@ -59,6 +64,7 @@ param(
     [string]$Name       = $env:CERTDAX_NAME,
     [string]$Hostname   = $env:CERTDAX_HOSTNAME,
     [string]$DeployPath = $env:CERTDAX_DEPLOY_PATH,
+    [string]$Groups     = $env:CERTDAX_GROUPS,
     [ValidateSet('amd64','arm64','386')]
     [string]$Arch       = 'amd64'
 )
@@ -106,6 +112,7 @@ Write-Host "Agent name  : $Name"
 Write-Host "Hostname    : $Hostname"
 Write-Host "Deploy path : $DeployPath"
 Write-Host "Architecture: $Arch"
+if ($Groups) { Write-Host "Groups      : $Groups" }
 Write-Host ""
 
 # Force TLS 1.2+
@@ -142,6 +149,50 @@ if (-not $agentId -or -not $installToken) {
 }
 
 Write-Host "  Agent created: id=$agentId"
+
+# ---- Optional: attach to agent groups --------------------------------------
+
+if ($Groups) {
+    Write-Host "→ Resolving agent groups ..."
+    $apiKeyHeaders = @{ Authorization = "Bearer $ApiKey" }
+
+    $existing = Invoke-RestMethod -Method Get `
+        -Uri "$Url/api/agent-groups" -Headers $apiKeyHeaders
+
+    foreach ($raw in ($Groups -split ',')) {
+        $name = $raw.Trim()
+        if (-not $name) { continue }
+
+        $match = $existing | Where-Object { $_.name -eq $name } | Select-Object -First 1
+        if (-not $match) {
+            Write-Host "  • creating group '$name'"
+            $createBody = @{ name = $name } | ConvertTo-Json -Compress
+            $createHdr  = @{
+                Authorization  = "Bearer $ApiKey"
+                'Content-Type' = 'application/json'
+            }
+            try {
+                $match = Invoke-RestMethod -Method Post `
+                    -Uri "$Url/api/agent-groups" `
+                    -Headers $createHdr -Body $createBody
+                $existing = Invoke-RestMethod -Method Get `
+                    -Uri "$Url/api/agent-groups" -Headers $apiKeyHeaders
+            } catch {
+                Write-Warning "Failed to create group '$name': $_. Skipping."
+                continue
+            }
+        }
+
+        Write-Host "  • adding agent to group '$name' (id=$($match.id))"
+        try {
+            Invoke-RestMethod -Method Post `
+                -Uri "$Url/api/agent-groups/$($match.id)/members?target_id=$agentId" `
+                -Headers $apiKeyHeaders | Out-Null
+        } catch {
+            Write-Warning "Failed to add agent to group '$name': $_. Continuing."
+        }
+    }
+}
 
 # ---- Fetch + run the per-agent Windows install script ----------------------
 

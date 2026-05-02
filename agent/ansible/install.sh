@@ -17,6 +17,9 @@
 #   CERTDAX_NAME       Override auto-detected agent name
 #   CERTDAX_HOSTNAME   Override auto-detected hostname
 #   CERTDAX_DEPLOY_PATH  Override deploy path (default: /etc/ssl/certs)
+#   CERTDAX_GROUPS     Comma-separated list of agent-group names to add
+#                      this agent to. Groups are created if they don't
+#                      exist. Example: CERTDAX_GROUPS="webservers,prod"
 #   CERTDAX_GROUP_ID   Optional group_id to attach the agent to
 #                      (defaults to the API key owner's group)
 #   CERTDAX_CA_BUNDLE  Path to a CA bundle used for the bootstrap
@@ -45,6 +48,7 @@ while [ "$#" -gt 0 ]; do
     --hostname)    CERTDAX_HOSTNAME="$2"; shift 2 ;;
     --deploy-path) CERTDAX_DEPLOY_PATH="$2"; shift 2 ;;
     --group-id)    CERTDAX_GROUP_ID="$2"; shift 2 ;;
+    --groups)      CERTDAX_GROUPS="$2"; shift 2 ;;
     --ca-bundle)   CERTDAX_CA_BUNDLE="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,30p' "$0"
@@ -116,6 +120,9 @@ echo "Backend URL:  ${CERTDAX_URL}"
 echo "Agent name:   ${CERTDAX_NAME}"
 echo "Hostname:     ${CERTDAX_HOSTNAME}"
 echo "Deploy path:  ${DEPLOY_PATH}"
+if [ -n "${CERTDAX_GROUPS:-}" ]; then
+  echo "Groups:       ${CERTDAX_GROUPS}"
+fi
 echo ""
 
 # ---- Build agent payload --------------------------------------------------
@@ -155,6 +162,78 @@ if [ -z "$AGENT_ID" ] || [ -z "$INSTALL_TOKEN" ]; then
 fi
 
 echo "  Agent created: id=${AGENT_ID}"
+
+# ---- Optional: attach to agent groups -------------------------------------
+
+if [ -n "${CERTDAX_GROUPS:-}" ]; then
+  echo "→ Resolving agent groups ..."
+  # shellcheck disable=SC2086
+  GROUPS_JSON="$(curl $CURL_OPTS \
+    -H "Authorization: Bearer ${CERTDAX_API_KEY}" \
+    "${CERTDAX_URL}/api/agent-groups")"
+
+  # Helper: find group id by name (returns "" if not found).
+  GROUP_FIND_ID() {
+    _name="$1"
+    if command -v jq >/dev/null 2>&1; then
+      printf '%s' "$GROUPS_JSON" | jq -r --arg n "$_name" \
+        '.[] | select(.name == $n) | .id' | head -n1
+    else
+      printf '%s' "$GROUPS_JSON" | python3 -c "import json,sys,os
+data=json.load(sys.stdin)
+name=os.environ['G']
+for g in data:
+    if g.get('name')==name:
+        print(g.get('id')); break
+" G="$_name"
+    fi
+  }
+
+  # Split CERTDAX_GROUPS on comma, trim whitespace, process each.
+  OLD_IFS="$IFS"
+  IFS=','
+  for raw_name in $CERTDAX_GROUPS; do
+    IFS="$OLD_IFS"
+    # Trim leading/trailing whitespace
+    name="$(printf '%s' "$raw_name" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [ -z "$name" ] && continue
+
+    gid="$(GROUP_FIND_ID "$name")"
+    if [ -z "$gid" ]; then
+      echo "  • creating group '${name}'"
+      # JSON-escape the name (basic: backslash + double-quote)
+      esc="$(printf '%s' "$name" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+      # shellcheck disable=SC2086
+      CREATE_RESP="$(curl $CURL_OPTS \
+        -H "Authorization: Bearer ${CERTDAX_API_KEY}" \
+        -H "Content-Type: application/json" \
+        -X POST \
+        --data-binary "{\"name\":\"${esc}\"}" \
+        "${CERTDAX_URL}/api/agent-groups")"
+      gid="$(JSON_GET "$CREATE_RESP" id)"
+      if [ -z "$gid" ]; then
+        echo "  ! failed to create group '${name}'; skipping. Response: $CREATE_RESP" >&2
+        IFS=','
+        continue
+      fi
+      # refresh the cached list so subsequent iterations see this one
+      GROUPS_JSON="$(curl $CURL_OPTS \
+        -H "Authorization: Bearer ${CERTDAX_API_KEY}" \
+        "${CERTDAX_URL}/api/agent-groups")"
+    fi
+
+    echo "  • adding agent to group '${name}' (id=${gid})"
+    # shellcheck disable=SC2086
+    if ! curl $CURL_OPTS -o /dev/null \
+        -H "Authorization: Bearer ${CERTDAX_API_KEY}" \
+        -X POST \
+        "${CERTDAX_URL}/api/agent-groups/${gid}/members?target_id=${AGENT_ID}"; then
+      echo "  ! failed to add agent to group '${name}'; continuing." >&2
+    fi
+    IFS=','
+  done
+  IFS="$OLD_IFS"
+fi
 
 # ---- Fetch + run the per-agent install script -----------------------------
 

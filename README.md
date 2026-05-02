@@ -539,6 +539,7 @@ What the scripts do:
 | `CERTDAX_NAME` | first label of hostname | Override the auto-detected agent name |
 | `CERTDAX_HOSTNAME` | system FQDN | Override the hostname stored on the agent |
 | `CERTDAX_DEPLOY_PATH` | `/etc/ssl/certs` (Linux) / `C:\ProgramData\CertDax\certs` (Windows) | Where the agent writes deployed certs |
+| `CERTDAX_GROUPS` | *unset* | Comma-separated agent-group names. Groups are auto-created. Pairs nicely with Ansible's `group_names` magic variable to mirror your inventory layout into CertDax (e.g. `webservers,prod`). |
 
 Source for both scripts lives in [`agent/ansible/`](agent/ansible/) — for air-gapped environments you can vendor them via `ansible.builtin.script` / `ansible.windows.win_copy` instead of fetching them at runtime.
 
