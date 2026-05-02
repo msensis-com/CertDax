@@ -28,6 +28,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
   - [Alternative Install Methods](#alternative-install-methods)
   - [SmartScreen & Code Signing](#smartscreen--code-signing)
   - [Certificate Deployment Path](#certificate-deployment-path)
+- [Ansible / Unattended Bootstrap](#ansible--unattended-bootstrap)
 - [Kubernetes Operator](#kubernetes-operator)
   - [Installation](#installation)
   - [Deploy an Existing Certificate](#deploy-an-existing-certificate)
@@ -474,6 +475,68 @@ C:\ProgramData\CertDax\certs\
 ```
 
 You can change this in the **Deploy path** field when creating the agent in the UI, or directly in `config.yaml`.
+
+## Ansible / Unattended Bootstrap
+
+For fleet-wide rollouts, CertDax ships two **API-key-driven bootstrap installers** that auto-detect the host's identity and create the agent server-side without manual UI interaction. The backend serves them publicly at:
+
+| URL | OS |
+|-----|----|
+| `GET {CERTDAX_URL}/api/agents/install/ansible.sh`  | Linux  |
+| `GET {CERTDAX_URL}/api/agents/install/ansible.ps1` | Windows |
+
+What the scripts do:
+
+1. **Detect identity** — read the system FQDN, derive the agent name from the first label (e.g. `dietpi.local` → name `dietpi`, `WIN-FOO.corp.local` → `WIN-FOO`).
+2. **Create the agent** via `POST /api/agents` using your API key (CertDax → API Keys).
+3. **Download + execute** the existing per-agent install script (same flow as clicking *Install* in the dashboard).
+
+### Linux example
+
+```yaml
+- hosts: linux_servers
+  become: true
+  tasks:
+    - name: Install CertDax agent
+      ansible.builtin.shell: |
+        curl -fsSL "{{ certdax_url }}/api/agents/install/ansible.sh" \
+          | env CERTDAX_URL="{{ certdax_url }}" \
+                CERTDAX_API_KEY="{{ certdax_api_key }}" sh
+      args:
+        creates: /usr/local/bin/certdax-agent
+```
+
+### Windows example
+
+```yaml
+- hosts: windows_servers
+  tasks:
+    - name: Install CertDax agent
+      ansible.windows.win_powershell:
+        script: |
+          $env:CERTDAX_URL     = '{{ certdax_url }}'
+          $env:CERTDAX_API_KEY = '{{ certdax_api_key }}'
+          $env:CERTDAX_CA_ID   = '{{ certdax_code_signing_ca_id }}'
+          [Net.ServicePointManager]::SecurityProtocol = `
+            [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+          iwr "$env:CERTDAX_URL/api/agents/install/ansible.ps1" -UseBasicParsing `
+            | Select-Object -ExpandProperty Content | Invoke-Expression
+```
+
+`CERTDAX_CA_ID` is the ID of a self-signed CA used to **code-sign the agent .exe** (find it in *CertDax → Self-Signed Certificates*). Keeping it out of the script and only in your Ansible vault means a leaked script body alone is useless to an attacker — they still don't know which CA your fleet trusts.
+
+### Variables
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `CERTDAX_URL` | *required* | Backend base URL |
+| `CERTDAX_API_KEY` | *required* | API key with agent-create permission |
+| `CERTDAX_CA_ID` | *required (Windows only)* | Code-signing CA for the agent .exe |
+| `CERTDAX_NAME` | first label of hostname | Override the auto-detected agent name |
+| `CERTDAX_HOSTNAME` | system FQDN | Override the hostname stored on the agent |
+| `CERTDAX_DEPLOY_PATH` | `/etc/ssl/certs` (Linux) / `C:\ProgramData\CertDax\certs` (Windows) | Where the agent writes deployed certs |
+
+Source for both scripts lives in [`agent/ansible/`](agent/ansible/) — for air-gapped environments you can vendor them via `ansible.builtin.script` / `ansible.windows.win_copy` instead of fetching them at runtime.
 
 ## Kubernetes Operator
 
