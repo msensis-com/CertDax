@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.2.0 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.2.0 — ca-cert deploy format (fd60a1cd)
+- Set version to v2.1.9 [skip ci] (9f74c31b)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.9 [skip ci] (13dbfef7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.9...v2.2.0)
+
+---
+
+
 ## v2.1.9 — 2026-05-02
 
 ### 🔧 Other changes
