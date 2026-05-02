@@ -208,16 +208,30 @@ func (r *CertDaxCertificateReconciler) Reconcile(ctx context.Context, req ctrl.R
 	err = r.Get(ctx, types.NamespacedName{Name: secret.Name, Namespace: secret.Namespace}, existingSecret)
 	secretExists := err == nil
 
-	// Prepare secret data
-	secret.Type = corev1.SecretTypeTLS
-	secret.Data = map[string][]byte{
-		corev1.TLSCertKey:       []byte(certResp.CertificatePEM),
-		corev1.TLSPrivateKeyKey: []byte(certResp.PrivateKeyPEM),
-	}
+	// Prepare secret data.
+	//
+	// CA certificates are distributed as trust anchors only — the backend
+	// never sends the CA's private key, so we must materialise an Opaque
+	// secret with a single `ca.crt` entry. Building a kubernetes.io/tls
+	// secret without tls.key would be rejected by the API server, and we
+	// must never surface a CA private key in the cluster anyway.
+	isCAOnly := certResp.IsCA || certResp.PrivateKeyPEM == ""
+	if isCAOnly {
+		secret.Type = corev1.SecretTypeOpaque
+		secret.Data = map[string][]byte{
+			"ca.crt": []byte(certResp.CertificatePEM),
+		}
+	} else {
+		secret.Type = corev1.SecretTypeTLS
+		secret.Data = map[string][]byte{
+			corev1.TLSCertKey:       []byte(certResp.CertificatePEM),
+			corev1.TLSPrivateKeyKey: []byte(certResp.PrivateKeyPEM),
+		}
 
-	// Add CA certificate if available and requested
-	if certCR.Spec.IncludeCA && certResp.ChainPEM != "" {
-		secret.Data["ca.crt"] = []byte(certResp.ChainPEM)
+		// Add CA certificate if available and requested
+		if certCR.Spec.IncludeCA && certResp.ChainPEM != "" {
+			secret.Data["ca.crt"] = []byte(certResp.ChainPEM)
+		}
 	}
 
 	// Apply labels
@@ -250,8 +264,15 @@ func (r *CertDaxCertificateReconciler) Reconcile(ctx context.Context, req ctrl.R
 	// Create or update the secret
 	if secretExists {
 		// Skip update if cert data hasn't changed (avoids re-triggering reconcile loops)
-		if string(existingSecret.Data[corev1.TLSCertKey]) == certResp.CertificatePEM &&
-			string(existingSecret.Data[corev1.TLSPrivateKeyKey]) == certResp.PrivateKeyPEM {
+		unchanged := false
+		if isCAOnly {
+			unchanged = existingSecret.Type == corev1.SecretTypeOpaque &&
+				string(existingSecret.Data["ca.crt"]) == certResp.CertificatePEM
+		} else {
+			unchanged = string(existingSecret.Data[corev1.TLSCertKey]) == certResp.CertificatePEM &&
+				string(existingSecret.Data[corev1.TLSPrivateKeyKey]) == certResp.PrivateKeyPEM
+		}
+		if unchanged {
 			logger.V(1).Info("TLS secret already up to date, skipping update", "secret", secret.Name, "namespace", secret.Namespace)
 		} else {
 			// Detect renewal: old expiry differs from new expiry
@@ -259,16 +280,32 @@ func (r *CertDaxCertificateReconciler) Reconcile(ctx context.Context, req ctrl.R
 			if existingSecret.Annotations != nil {
 				oldExpiry = existingSecret.Annotations["certdax.com/expires-at"]
 			}
-			existingSecret.Type = secret.Type
-			existingSecret.Data = secret.Data
-			existingSecret.Labels = secret.Labels
-			existingSecret.Annotations = secret.Annotations
-			if secretNamespace == certCR.Namespace {
-				existingSecret.OwnerReferences = secret.OwnerReferences
-			}
-			if err := r.Update(ctx, existingSecret); err != nil {
-				r.updateStatus(ctx, &certCR, false, fmt.Sprintf("Failed to update secret: %v", err), certResp.CommonName, certResp.ExpiresAt)
-				return ctrl.Result{RequeueAfter: syncInterval}, err
+			// Kubernetes forbids changing a Secret's type in place; if we
+			// are switching between TLS and Opaque (e.g. a leaf cert was
+			// reassigned to a CA, or vice-versa) we have to delete the
+			// old secret first and recreate it.
+			if existingSecret.Type != secret.Type {
+				if err := r.Delete(ctx, existingSecret); err != nil && !errors.IsNotFound(err) {
+					r.updateStatus(ctx, &certCR, false, fmt.Sprintf("Failed to delete secret for type change: %v", err), certResp.CommonName, certResp.ExpiresAt)
+					return ctrl.Result{RequeueAfter: syncInterval}, err
+				}
+				if err := r.Create(ctx, secret); err != nil {
+					r.updateStatus(ctx, &certCR, false, fmt.Sprintf("Failed to recreate secret after type change: %v", err), certResp.CommonName, certResp.ExpiresAt)
+					return ctrl.Result{RequeueAfter: syncInterval}, err
+				}
+				logger.Info("Recreated secret with new type",
+					"secret", secret.Name, "namespace", secret.Namespace, "newType", secret.Type)
+			} else {
+				existingSecret.Data = secret.Data
+				existingSecret.Labels = secret.Labels
+				existingSecret.Annotations = secret.Annotations
+				if secretNamespace == certCR.Namespace {
+					existingSecret.OwnerReferences = secret.OwnerReferences
+				}
+				if err := r.Update(ctx, existingSecret); err != nil {
+					r.updateStatus(ctx, &certCR, false, fmt.Sprintf("Failed to update secret: %v", err), certResp.CommonName, certResp.ExpiresAt)
+					return ctrl.Result{RequeueAfter: syncInterval}, err
+				}
 			}
 			if oldExpiry != "" && oldExpiry != certResp.ExpiresAt {
 				logger.Info("Certificate renewed — TLS secret updated",
