@@ -9,7 +9,7 @@ stages:
 # variable UPDATE_GO_DEPS=true, running weekly or monthly.
 update-go-dependencies:
   stage: update-deps
-  image: golang:1.24
+  image: golang:1.26
   rules:
     - if: $UPDATE_GO_DEPS == "true"
   before_script:
