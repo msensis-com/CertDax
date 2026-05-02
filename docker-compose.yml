@@ -172,6 +172,12 @@ services:
       # in front of CertDax. Agent / k8s-operator mTLS endpoints stay
       # on the mTLS listener — see docs.html#reverse-proxy.
       BEHIND_REVERSE_PROXY: ${BEHIND_REVERSE_PROXY:-false}
+      # Open the PROXY-protocol listener on container port 8444 when
+      # an upstream stream proxy (TLS pass-through) sits in front of
+      # the agent mTLS port. Set STREAM_PROXY_TRUSTED_IPS to the
+      # IP(s) / CIDR(s) of that proxy. Configurable via bootstrap.sh.
+      STREAM_PROXY_ENABLED: ${STREAM_PROXY_ENABLED:-false}
+      STREAM_PROXY_TRUSTED_IPS: ${STREAM_PROXY_TRUSTED_IPS:-}
       # Externally-reachable port for the mTLS listener. Used in the
       # default-mode HTTP→HTTPS redirect target. Defaults to the host
       # mapping above (10443).

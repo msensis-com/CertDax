@@ -68,6 +68,8 @@ FRONTEND_HOSTNAME="localhost"
 FRONTEND_ALT_NAMES="frontend,frontend.certdax.internal,localhost"
 AGENT_BACKEND_URL=""
 INSTALL_BOOTSTRAP_URL=""
+STREAM_PROXY_ENABLED="false"
+STREAM_PROXY_TRUSTED_IPS=""
 
 if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
   echo
@@ -92,6 +94,47 @@ if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
       echo "Skipping reverse-proxy setup; using direct host access on :8081 / :10443."
       ;;
   esac
+
+  echo
+  echo "Will an upstream stream proxy (TLS pass-through, e.g. nginx"
+  echo "stream{} with proxy_protocol on) sit in front of the agent"
+  echo "mTLS port? Enabling this opens an extra listener on 8444 that"
+  echo "speaks the HAProxy PROXY protocol so the real client IP is"
+  echo "preserved instead of being rewritten to the proxy's own IP"
+  echo "(or the WireGuard / VPN tunnel endpoint)."
+  printf 'Use a stream proxy in front of agent mTLS? [y/N]: '
+  read -r reply
+  case "$reply" in
+    y|Y|yes|YES)
+      STREAM_PROXY_ENABLED="true"
+      echo
+      echo "Enter the IP(s) or CIDR(s) of the upstream stream proxy"
+      echo "that's allowed to send PROXY headers. Separate multiple"
+      echo "entries with a comma. Examples:"
+      echo "  10.0.0.5"
+      echo "  10.0.0.0/24,192.168.10.5"
+      echo "Leave empty to trust any source (only safe on a private"
+      echo "network where 8444 is unreachable from untrusted hosts)."
+      printf 'Trusted proxy IP(s) / CIDR(s): '
+      read -r STREAM_PROXY_TRUSTED_IPS
+      if [ -z "$STREAM_PROXY_TRUSTED_IPS" ]; then
+        STREAM_PROXY_TRUSTED_IPS="0.0.0.0/0"
+        echo "Falling back to 0.0.0.0/0. Restrict this later in .env."
+      fi
+      echo
+      echo "Configured:"
+      echo "  Stream-proxy listener: enabled on container port 8444"
+      echo "  Trusted proxy IPs:     ${STREAM_PROXY_TRUSTED_IPS}"
+      echo "  Wire your upstream as:"
+      echo "    stream { server { listen 443; proxy_pass certdax:8444; proxy_protocol on; } }"
+      echo "  Add to docker-compose.yml frontend.ports:"
+      echo "    - \"10444:8444\""
+      echo
+      ;;
+    *)
+      echo "Skipping stream-proxy setup; agent mTLS stays on :8443/:10443 only."
+      ;;
+  esac
 fi
 
 if [ -f "$TARGET" ]; then
@@ -112,6 +155,8 @@ FRONTEND_HOSTNAME_ESC=$(escape "$FRONTEND_HOSTNAME")
 FRONTEND_ALT_NAMES_ESC=$(escape "$FRONTEND_ALT_NAMES")
 AGENT_BACKEND_URL_ESC=$(escape "$AGENT_BACKEND_URL")
 INSTALL_BOOTSTRAP_URL_ESC=$(escape "$INSTALL_BOOTSTRAP_URL")
+STREAM_PROXY_ENABLED_ESC=$(escape "$STREAM_PROXY_ENABLED")
+STREAM_PROXY_TRUSTED_IPS_ESC=$(escape "$STREAM_PROXY_TRUSTED_IPS")
 
 awk \
   -v sk="$SECRET_KEY_ESC" \
@@ -122,6 +167,8 @@ awk \
   -v fan="$FRONTEND_ALT_NAMES_ESC" \
   -v abu="$AGENT_BACKEND_URL_ESC" \
   -v ibu="$INSTALL_BOOTSTRAP_URL_ESC" \
+  -v spe="$STREAM_PROXY_ENABLED_ESC" \
+  -v spt="$STREAM_PROXY_TRUSTED_IPS_ESC" \
   '
   /^SECRET_KEY=/             { print "SECRET_KEY=" sk; next }
   /^DB_PASSWORD=/            { print "DB_PASSWORD=" dbp; next }
@@ -131,6 +178,8 @@ awk \
   /^FRONTEND_ALT_NAMES=/     { print "FRONTEND_ALT_NAMES=" fan; next }
   /^AGENT_BACKEND_URL=/      { print "AGENT_BACKEND_URL=" abu; next }
   /^INSTALL_BOOTSTRAP_URL=/  { print "INSTALL_BOOTSTRAP_URL=" ibu; next }
+  /^STREAM_PROXY_ENABLED=/   { print "STREAM_PROXY_ENABLED=" spe; next }
+  /^STREAM_PROXY_TRUSTED_IPS=/ { print "STREAM_PROXY_TRUSTED_IPS=" spt; next }
   { print }
   ' "$EXAMPLE" > "$TARGET"
 

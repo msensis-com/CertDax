@@ -24,6 +24,29 @@ BOOTSTRAP_OVER_HTTP="${BOOTSTRAP_OVER_HTTP:-false}"
 # be terminated by a public-CA proxy because they require the internal
 # CertDax CA for client cert verification.
 BEHIND_REVERSE_PROXY="${BEHIND_REVERSE_PROXY:-false}"
+# When true the frontend exposes a second HTTPS listener on 8444 that
+# speaks the HAProxy PROXY protocol (v1/v2). Enable this when an
+# upstream stream proxy (typically another nginx in `stream {}` mode
+# doing TLS pass-through) sits in front of CertDax — e.g. a single
+# internet-facing reverse proxy that fans out to multiple internal
+# backends. The upstream prefixes each connection with the real
+# client IP so it survives the pass-through; otherwise nginx only
+# sees the proxy's own IP (over WireGuard / VPN that's the tunnel
+# endpoint).
+#
+# Wire your upstream as:
+#   stream {
+#     server { listen 443; proxy_pass certdax:8444; proxy_protocol on; }
+#   }
+#
+# Direct TLS clients keep using 8443 — set_real_ip_from below only
+# applies to the 8444 listener.
+STREAM_PROXY_ENABLED="${STREAM_PROXY_ENABLED:-false}"
+# Comma- or whitespace-separated list of IPs / CIDRs that are allowed
+# to send PROXY headers. Without this, set_real_ip_from has no entries
+# and the rewrite is silently ignored. Leave at "0.0.0.0/0" only on a
+# private network where 8444 is unreachable from untrusted hosts.
+STREAM_PROXY_TRUSTED_IPS="${STREAM_PROXY_TRUSTED_IPS:-}"
 # Externally-reachable port for the mTLS listener. The container itself
 # always binds 8443 inside; this is the host-side port used in the
 # HTTP→HTTPS redirect target so users land on the right URL.
@@ -180,6 +203,38 @@ location / {
     return 301 https://\$host:${PUBLIC_HTTPS_PORT}\$request_uri;
 }
 EOF
+        ;;
+esac
+
+# Render the PROXY-protocol snippet included from the 8443 server{}
+# block. When STREAM_PROXY_ENABLED is true we add a second `listen
+# 8444 ssl proxy_protocol` plus the trusted-IP whitelist for
+# set_real_ip_from. When false the snippet stays empty so a deployment
+# without an upstream stream proxy never opens 8444 at all.
+PROXY_PROTOCOL=/etc/nginx/snippets/proxy-protocol.conf
+case "$(echo "$STREAM_PROXY_ENABLED" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on)
+        {
+            echo "listen 8444 ssl proxy_protocol;"
+            # Split STREAM_PROXY_TRUSTED_IPS on commas / whitespace and
+            # emit one set_real_ip_from per entry. Without any entry
+            # nginx silently ignores the PROXY header, so we fail
+            # loudly into the log instead.
+            if [ -z "${STREAM_PROXY_TRUSTED_IPS}" ]; then
+                echo "[frontend-entrypoint] STREAM_PROXY_ENABLED=true but STREAM_PROXY_TRUSTED_IPS is empty — \$remote_addr will NOT be rewritten." >&2
+            else
+                # shellcheck disable=SC2086
+                set -- $(echo "$STREAM_PROXY_TRUSTED_IPS" | tr ',' ' ')
+                for cidr in "$@"; do
+                    [ -n "$cidr" ] || continue
+                    echo "set_real_ip_from $cidr;"
+                done
+            fi
+            echo "real_ip_header proxy_protocol;"
+        } > "$PROXY_PROTOCOL"
+        ;;
+    *)
+        : > "$PROXY_PROTOCOL"
         ;;
 esac
 
