@@ -138,6 +138,18 @@
 
 
 
+## v2.1.5 — 2026-05-02
+
+### 🐛 Fixes
+- **Install script uses correct mTLS port.** `AGENT_BACKEND_URL` (which
+  includes the mTLS port, e.g. `:10443`) now takes priority over the
+  dashboard's API Base URL (which is the frontend URL without port).
+  Previously the DB value won, causing install scripts to generate an
+  agent config pointing at port 443 instead of 10443.
+- **Makefile `clean` target** added: `make clean` runs
+  `docker compose down -v` to wipe volumes for a truly clean reinstall.
+
+
 ## v2.1.4 — 2026-05-02
 
 ### 🐛 Fixes
