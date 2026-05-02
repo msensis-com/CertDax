@@ -1,0 +1,18 @@
+{{- $pdb := .Values.openbao.podDisruptionBudget | default dict }}
+{{- if and .Values.openbao.enabled $pdb.enabled (gt (int .Values.openbao.replicaCount) 1) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "certdax.openbaoFullname" . }}
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao
+spec:
+  # Keep raft quorum during voluntary disruptions (drains, rolling
+  # node upgrades). For a 3-node raft, maxUnavailable=1 keeps 2 of 3
+  # up — quorum is preserved. For 5 nodes, set to 2.
+  maxUnavailable: {{ $pdb.maxUnavailable | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "certdax.openbaoSelectorLabels" . | nindent 6 }}
+{{- end }}

@@ -1,0 +1,107 @@
+# ---------------------------------------------------------------------------
+# CertDax Helm — example values for a HIGH-AVAILABILITY install.
+#
+# This file turns the chart from "single-replica everything" into a
+# 3-node OpenBao raft cluster + 2 backend replicas + 2 frontend
+# replicas, with PodDisruptionBudgets, anti-affinity and the
+# auto-unseal sidecar so the cluster self-heals across pod restarts.
+#
+# Topology assumptions:
+#
+#   * At least 3 worker nodes (one per OpenBao replica). On
+#     fewer nodes the soft anti-affinity will let pods co-locate
+#     and you lose the per-node fault tolerance.
+#   * A real ``StorageClass`` available for raft + Postgres PVCs.
+#   * RWO PVCs are fine; raft writes its own log per pod.
+#
+# Install:
+#   helm install certdax certdax/certdax \
+#     -n certdax --create-namespace \
+#     -f examples/values-ha.yaml \
+#     --set certdax.secretKey="$(openssl rand -hex 32)" \
+#     --set postgresql.auth.password="$(openssl rand -hex 16)" \
+#     --set ingress.host=certdax.example.com
+# ---------------------------------------------------------------------------
+
+backend:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+  resources:
+    limits:
+      cpu: "1"
+      memory: 1Gi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+
+frontend:
+  replicaCount: 2
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+
+postgresql:
+  storage:
+    size: 20Gi
+    # storageClass: ""   # <<< set to your cluster's SSD class
+
+openbao:
+  # Three-node raft cluster — quorum survives a single node loss.
+  replicaCount: 3
+  storage:
+    type: raft
+    size: 10Gi
+    # storageClass: ""   # <<< set to your cluster's SSD class
+
+  # Shamir 3-of-5: hand out 5 unseal keys to 5 different operators,
+  # any 3 can together unseal the cluster. The auto-unseal sidecar
+  # below also uses these keys, so a single-operator setup with
+  # 1-of-1 is fine if you trust the namespace boundary.
+  init:
+    keyShares: 5
+    keyThreshold: 3
+
+  # Auto-unseal sidecar so a crashed pod self-recovers without
+  # waiting for a ``helm upgrade``. NOTE: this mounts the unseal
+  # keys into every Vault pod. If your threat model requires the
+  # keys to live outside the cluster, leave this disabled and use
+  # a cloud-KMS auto-unseal seal stanza instead.
+  autoUnseal:
+    enabled: true
+
+  # Sturdier resources for a busy raft node.
+  resources:
+    limits:
+      cpu: "1"
+      memory: 1Gi
+    requests:
+      cpu: 200m
+      memory: 256Mi
+
+  # Hard pod-anti-affinity: refuse to schedule two raft pods on the
+  # same node. Requires >=3 schedulable nodes; if your cluster is
+  # smaller, comment this out and the chart's default soft rule
+  # will be used instead.
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/component: openbao
+
+  # Spread across zones too if the cluster has them. Skip blocks
+  # the scheduler can't satisfy by setting ScheduleAnyway.
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: topology.kubernetes.io/zone
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector:
+        matchLabels:
+          app.kubernetes.io/component: openbao

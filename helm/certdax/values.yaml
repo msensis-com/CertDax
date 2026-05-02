@@ -16,12 +16,33 @@ backend:
     targetCPUUtilizationPercentage: 80
     targetMemoryUtilizationPercentage: ""
   resources:
+    # PDF generation (audit log + monthly report) loads all matching
+    # rows into memory and renders them via reportlab. With a few
+    # thousand rows this can spike well past 512Mi and OOM-kill the
+    # pod mid-stream, surfacing as a 502 in the browser. 1Gi is a
+    # safe default for typical workloads; tune via Helm values if
+    # your deployment generates much larger PDFs.
     limits:
-      cpu: 500m
-      memory: 512Mi
+      cpu: 1000m
+      memory: 1Gi
     requests:
       cpu: 100m
-      memory: 128Mi
+      memory: 256Mi
+  # -- Extra environment variables for the backend Pod.
+  # Useful for reverse-proxy / split-network setups where the
+  # agent install URL differs from the dashboard URL.
+  # Example:
+  #   extraEnv:
+  #     - name: AGENT_BACKEND_URL
+  #       value: "https://certdax.example.com:10443"
+  #     - name: INSTALL_BOOTSTRAP_URL
+  #       value: "https://certdax.example.com"
+  extraEnv: []
+  # PodDisruptionBudget for voluntary disruptions (node drains).
+  # Only rendered when replicaCount > 1 or HPA is enabled.
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
 
 # ============================================================
 # Frontend
@@ -45,6 +66,25 @@ frontend:
     requests:
       cpu: 50m
       memory: 64Mi
+  service:
+    # ClusterIP keeps the dashboard internal-only and behind your
+    # Ingress. Switch to NodePort to bind the mTLS port to a host
+    # port on every node — useful for the agent control plane when
+    # there is no public LoadBalancer (bare-metal, kind, k3s) and
+    # the agents speak TLS pass-through directly to the Pod.
+    type: ClusterIP
+    # NodePort numbers (only honoured when type=NodePort). Leave the
+    # cluster-default range (30000-32767) unless you've widened
+    # ``--service-node-port-range`` on the kube-apiserver.
+    httpsNodePort: ""
+    # NodePort for the PROXY-protocol mTLS listener (container
+    # port 8444). Use this when an upstream stream proxy does TLS
+    # pass-through and you need real client IPs in audit logs.
+    httpsProxyNodePort: ""
+    httpNodePort: ""
+  # -- Extra environment variables for the frontend Pod.
+  # See examples/values-reverse-proxy.yaml for a full example.
+  extraEnv: []
 
 # ============================================================
 # PostgreSQL (built-in)
@@ -148,6 +188,53 @@ openbao:
     # Name of the Secret that will hold init keys + root token. Created
     # in the release namespace.
     secretName: ""  # defaults to "<release>-openbao-keys"
+  # ------------------------------------------------------------
+  # Auto-unseal sidecar (Shamir mode)
+  # ------------------------------------------------------------
+  # When enabled, every Vault pod runs a tiny sidecar that watches
+  # its local seal-status and replays the unseal keys from the
+  # bootstrap Secret if the pod comes back sealed (e.g. after a
+  # crash, eviction, or node reboot). Without this, the cluster
+  # only self-heals during ``helm upgrade`` runs.
+  #
+  # Trade-off: the unseal keys are mounted into every Vault pod's
+  # filesystem. For stricter security use a real cloud-KMS
+  # auto-unseal seal stanza in openbao-configmap.yaml instead and
+  # leave this disabled.
+  autoUnseal:
+    enabled: false
+    image:
+      repository: busybox
+      tag: "1.36"
+      pullPolicy: IfNotPresent
+    pollInterval: 10
+    resources:
+      limits:
+        cpu: 50m
+        memory: 32Mi
+      requests:
+        cpu: 10m
+        memory: 16Mi
+  # ------------------------------------------------------------
+  # PodDisruptionBudget — protects raft quorum during node drains
+  # ------------------------------------------------------------
+  # Only rendered when replicaCount > 1. For a 3-node raft,
+  # maxUnavailable=1 keeps quorum during a rolling drain.
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  # ------------------------------------------------------------
+  # Scheduling
+  # ------------------------------------------------------------
+  # When ``defaultPodAntiAffinity`` is true and replicaCount > 1, the
+  # chart applies a soft (preferred) pod-anti-affinity that spreads
+  # raft pods across nodes. Override with ``affinity:`` for a
+  # required hard rule once you have enough nodes.
+  defaultPodAntiAffinity: true
+  affinity: {}
+  topologySpreadConstraints: []
+  nodeSelector: {}
+  tolerations: []
   # Vault address used by the backend and bootstrap Job.
   externalAddr: ""  # set when openbao.enabled=false to point elsewhere
 

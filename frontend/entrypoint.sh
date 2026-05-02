@@ -60,12 +60,17 @@ mkdir -p "$TLS_DIR"
 # a stale backend IP after container recreation.
 RESOLVER_IP="$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf 2>/dev/null || true)"
 RESOLVER_IP="${RESOLVER_IP:-127.0.0.11}"
+# Override the upstream URLs from the environment so the same image
+# works in both compose (defaults below) and Helm (where Services have
+# release-prefixed names like certdax-backend / certdax-openbao).
+BACKEND_UPSTREAM="${BACKEND_UPSTREAM:-http://backend:8000}"
+OPENBAO_UPSTREAM="${OPENBAO_UPSTREAM:-http://openbao:8200}"
 RESOLVER_SNIPPET=/etc/nginx/snippets/resolver.conf
 mkdir -p /etc/nginx/snippets
 cat > "$RESOLVER_SNIPPET" <<EOF
 resolver $RESOLVER_IP valid=10s ipv6=off;
-set \$backend_upstream "http://backend:8000";
-set \$openbao_upstream "http://openbao:8200";
+set \$backend_upstream "$BACKEND_UPSTREAM";
+set \$openbao_upstream "$OPENBAO_UPSTREAM";
 EOF
 
 # Render the HTTP listener's optional install-bootstrap location.

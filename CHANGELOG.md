@@ -375,6 +375,48 @@
 
 
 
+## v2.5.3 — 2026-05-02
+
+### 🚀 High-availability hardening (Helm chart)
+- **Backend PodDisruptionBudget.** `pdb-backend.yaml` keeps voluntary
+  disruptions (node drains, autoscaler evictions) from taking down
+  more than one backend replica at a time.
+- **OpenBao auto-unseal sidecar.** New busybox sidecar in the
+  `certdax-openbao` StatefulSet replays the unseal key from the
+  `certdax-openbao-keys` Secret every 10s, so the pod recovers on
+  its own from any restart without manual `bao operator unseal`.
+- **`wait-for-vault` init container hardened.** Now polls
+  `/v1/sys/seal-status` for `initialized=true && sealed=false`
+  instead of just probing the TCP port, so backend pods no longer
+  crash-loop when Vault is reachable-but-sealed (e.g. just after a
+  restore or reconcile).
+- **OpenBao PDB** added so single-replica file-storage deployments
+  can never be evicted out from under the auto-unseal sidecar.
+
+### 🐛 Fixes
+- **Audit-log preview / export no longer 502s on large logs.** Three
+  independent issues compounded into a generic
+  `Could not generate audit log preview` in the UI:
+  1. Frontend axios had a 10s global timeout — PDF generation for
+     a few thousand rows easily exceeds that, so the browser aborted
+     with `NS_BINDING_ABORTED` before any backend response. The
+     audit-log export, monthly-report download and report preview
+     now use a 300s per-call timeout.
+  2. Backend memory limit (`512Mi`) was too tight for reportlab to
+     render larger PDFs, so the worker was OOM-killed (exit 137)
+     mid-stream and nginx returned 502
+     (`upstream prematurely closed connection`). Default backend
+     limits raised to `1Gi` memory / `1000m` CPU (request: `256Mi`).
+  3. The `kubernetes` auth method in OpenBao was configured with
+     the bootstrap Job's own short-lived projected ServiceAccount
+     token as `token_reviewer_jwt`. After ~1h that token expired,
+     OpenBao could no longer call TokenReview, every backend login
+     started returning `403 permission denied`, and pods crashed at
+     startup. The bootstrap now configures kubernetes auth without
+     a `token_reviewer_jwt`, letting OpenBao use its own continuously
+     rotated pod ServiceAccount token via `disable_local_ca_jwt=false`.
+
+
 ## v2.5.2 — 2026-05-02
 
 ### ✨ Features
