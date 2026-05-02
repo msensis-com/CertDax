@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.1.6 — 2026-05-02
+
+### 🔧 Other changes
+- release: v2.1.6 (79ede596)
+- Set version to v2.1.5 [skip ci] (1ba63c5e)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.5 [skip ci] (2de673f8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.5...v2.1.6)
+
+---
+
+
 ## v2.1.5 — 2026-05-02
 
 ### 🐛 Fixes
