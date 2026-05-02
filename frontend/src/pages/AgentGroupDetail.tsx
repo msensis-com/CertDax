@@ -72,6 +72,22 @@ export default function AgentGroupDetailPage() {
     fetchCertificates();
   }, [id]);
 
+  // Is the currently selected cert a CA? Used to lock format to 'ca-cert'.
+  const selectedIsCA = (() => {
+    if (!selectedCertId.startsWith('ss:')) return false;
+    const sid = Number(selectedCertId.split(':')[1]);
+    return selfSignedCerts.find((c) => c.id === sid)?.is_ca === true;
+  })();
+
+  useEffect(() => {
+    if (selectedIsCA && deployFormat !== 'ca-cert') {
+      setDeployFormat('ca-cert');
+    } else if (!selectedIsCA && deployFormat === 'ca-cert') {
+      setDeployFormat('crt');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIsCA]);
+
   const handleDelete = async () => {
     if (!confirm('Delete agent group? The agents themselves will remain.')) return;
     await api.delete(`/agent-groups/${id}`);
@@ -400,7 +416,7 @@ export default function AgentGroupDetailPage() {
                       <optgroup label="Self-Signed Certificates">
                         {selfSignedCerts.filter((c) => !group.assigned_self_signed_ids.includes(c.id)).map((c) => (
                           <option key={`ss:${c.id}`} value={`ss:${c.id}`}>
-                            {c.common_name} (self-signed)
+                            {c.common_name} {c.is_ca ? '(CA — public cert only)' : '(self-signed)'}
                           </option>
                         ))}
                       </optgroup>
@@ -412,12 +428,24 @@ export default function AgentGroupDetailPage() {
                   <select
                     value={deployFormat}
                     onChange={(e) => setDeployFormat(e.target.value)}
-                    className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white"
+                    disabled={selectedIsCA}
+                    className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500"
                   >
-                    <option value="crt">CRT (separate files)</option>
-                    <option value="pem">PEM (combined)</option>
-                    <option value="pfx">PFX (PKCS#12)</option>
+                    {selectedIsCA ? (
+                      <option value="ca-cert">CA cert (public only, no key)</option>
+                    ) : (
+                      <>
+                        <option value="crt">CRT (separate files)</option>
+                        <option value="pem">PEM (combined)</option>
+                        <option value="pfx">PFX (PKCS#12)</option>
+                      </>
+                    )}
                   </select>
+                  {selectedIsCA && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      CA certificates are deployed as public certificate only — the private key stays in CertDax.
+                    </p>
+                  )}
                 </div>
               </div>
               <div>

@@ -320,7 +320,7 @@ export default function ApiDashboard() {
       title: 'Deploy certificate to agent',
       method: 'POST',
       path: '/deployments',
-      description: 'Assign a certificate to an agent for automatic deployment. deploy_format can be "crt", "pem", or "pfx".',
+      description: 'Assign a certificate to an agent for automatic deployment. deploy_format can be "crt", "pem", "pfx" (all include the private key), or "ca-cert" (public CA certificate only — required when assigning a self-signed CA, the private key is never written to the host).',
       curl: `curl -s -X POST \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\

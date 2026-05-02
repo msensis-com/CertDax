@@ -219,6 +219,28 @@
 
 
 
+## v2.2.0 — 2026-05-02
+
+### ✨ Features
+- **`ca-cert` deploy format — distribute trust anchors safely.** A new
+  deploy format writes only the public CA certificate (`<name>-ca.crt`)
+  to the agent host, never the private key. Use it to push your
+  internal Root CA / intermediate CA to agent hosts so OS / browsers /
+  services trust it. CAs may now be assigned to agents and agent
+  groups again, but only with this format — the backend rejects any
+  other format for `is_ca=true` certificates and the UI auto-locks the
+  format dropdown when a CA is selected. (Defense in depth: the
+  `agent/cert/{deployment_id}` endpoint also strips the private key
+  whenever the cert is a CA, regardless of format.)
+
+### 🔄 Reverted
+- The blanket CA-assignment block from v2.1.9 has been replaced by the
+  format guard above. The original goal — never write a CA private key
+  to a host — is now enforced at three layers (request validation,
+  response payload, and on-disk file set) instead of by refusing the
+  whole assignment.
+
+
 ## v2.1.9 — 2026-05-02
 
 ### 🔒 Security

@@ -90,6 +90,10 @@ def _filenames_for_format(name: str, fmt: str) -> list[str]:
         return [f"{name}.pem"]
     if fmt == "pfx":
         return [f"{name}.pfx"]
+    if fmt == "ca-cert":
+        # Public CA certificate only — no private key, no fullchain (a
+        # self-signed CA is its own chain).
+        return [f"{name}-ca.crt"]
     # default 'crt'
     return [
         f"{name}.crt",
@@ -253,8 +257,11 @@ def agent_get_certificate(
         if not ss_cert or not ss_cert.certificate_pem:
             raise HTTPException(status_code=400, detail="Certificate not ready")
 
+        # Defense in depth: never send a CA private key over the wire,
+        # even if the deployment row was somehow created with a format
+        # other than 'ca-cert'.
         private_key_pem = ""
-        if ss_cert.private_key_pem_encrypted:
+        if ss_cert.private_key_pem_encrypted and not (ss_cert.is_ca or deploy_format == "ca-cert"):
             private_key_pem = secret_store.decrypt_private_key(ss_cert.private_key_pem_encrypted)
 
         result = {

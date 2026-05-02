@@ -444,9 +444,28 @@ export default function AgentDetailPage() {
     agent?.assigned_certificates.filter((ac) => ac.self_signed_certificate_id).map((ac) => ac.self_signed_certificate_id) ?? []
   );
   const availableAcmeCerts = certificates.filter((c) => !assignedAcmeIds.has(c.id));
-  // CA certs must never be deployed to an agent host (the CA private key is
-  // the trust anchor for code-signing + the internal mTLS chain).
-  const availableSsCerts = selfSignedCerts.filter((c) => !assignedSsIds.has(c.id) && !c.is_ca);
+  // CAs are allowed but only with deploy_format='ca-cert' (public cert only,
+  // no private key) — the format dropdown auto-locks to that when a CA is
+  // selected.
+  const availableSsCerts = selfSignedCerts.filter((c) => !assignedSsIds.has(c.id));
+
+  // Is the currently selected cert a CA? Used to force the format to 'ca-cert'.
+  const selectedIsCA = (() => {
+    if (!selectedCertId.startsWith('ss:')) return false;
+    const sid = Number(selectedCertId.split(':')[1]);
+    return selfSignedCerts.find((c) => c.id === sid)?.is_ca === true;
+  })();
+
+  // Keep deployFormat in sync with the selected cert: lock to 'ca-cert' for
+  // CAs, snap back to 'crt' if the user switches away from a CA.
+  useEffect(() => {
+    if (selectedIsCA && deployFormat !== 'ca-cert') {
+      setDeployFormat('ca-cert');
+    } else if (!selectedIsCA && deployFormat === 'ca-cert') {
+      setDeployFormat('crt');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIsCA]);
 
   if (loading || !agent) {
     return (
@@ -819,7 +838,7 @@ export default function AgentDetailPage() {
                       <optgroup label="Self-Signed Certificates">
                         {availableSsCerts.map((c) => (
                           <option key={`ss:${c.id}`} value={`ss:${c.id}`}>
-                            {c.common_name} (self-signed)
+                            {c.common_name} {c.is_ca ? '(CA — public cert only)' : '(self-signed)'}
                           </option>
                         ))}
                       </optgroup>
@@ -833,12 +852,24 @@ export default function AgentDetailPage() {
                   <select
                     value={deployFormat}
                     onChange={(e) => setDeployFormat(e.target.value)}
-                    className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+                    disabled={selectedIsCA}
+                    className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white disabled:bg-slate-100 disabled:text-slate-500"
                   >
-                    <option value="crt">CRT (separate files)</option>
-                    <option value="pem">PEM (combined)</option>
-                    <option value="pfx">PFX (PKCS#12)</option>
+                    {selectedIsCA ? (
+                      <option value="ca-cert">CA cert (public only, no key)</option>
+                    ) : (
+                      <>
+                        <option value="crt">CRT (separate files)</option>
+                        <option value="pem">PEM (combined)</option>
+                        <option value="pfx">PFX (PKCS#12)</option>
+                      </>
+                    )}
                   </select>
+                  {selectedIsCA && (
+                    <p className="mt-1 text-xs text-slate-500">
+                      CA certificates are deployed as public certificate only — the private key stays in CertDax.
+                    </p>
+                  )}
                 </div>
               </div>
               <div>
