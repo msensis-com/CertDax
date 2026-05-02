@@ -1,6 +1,27 @@
 # Changelog
 
 
+## v2.5.1 — 2026-05-02
+
+### 🔒 Security hardening
+- **nginx server tokens off.** The HTTP `Server` header no longer leaks
+  the nginx version (`nginx/1.29.x` &rarr; `nginx`).
+- **Stronger response headers.** Added `Content-Security-Policy`,
+  `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, and
+  tightened `Strict-Transport-Security` (now 2 years + `preload`),
+  `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`.
+- **OpenBao introspection paths blocked at the edge.** Requests to
+  `/openbao/v1/sys/*` (except `sys/wrapping/unwrap`),
+  `/openbao/v1/identity/*`, and unscoped `/openbao/v1/auth/token/*`
+  now return 404 from nginx so external callers can no longer learn
+  OpenBao's version, cluster ID, seal status, mount layout or
+  policies. Agents and operators continue to use AppRole login,
+  wrap-token unwrap, transit and pki_internal as before.
+- **`/health` slimmed down.** The public liveness endpoint now returns
+  only `{"status":"ok"}`; vault address, auth method and token TTL are
+  no longer leaked to unauthenticated callers.
+
+
 ## v2.5.0 — 2026-05-02
 
 ### ✨ Features
