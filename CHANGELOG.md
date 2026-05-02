@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.5.5 — 2026-05-02
+
+### 🐛 Fixes
+- fix(ci): pull base images directly from docker.io with auth (973dda1e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.4...v2.5.5)
+
+---
+
+
 ## v2.5.1 — 2026-05-02
 
 ### ✨ Features
