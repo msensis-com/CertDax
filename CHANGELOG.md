@@ -1,6 +1,21 @@
 # Changelog
 
 
+## v2.1.6 — 2026-05-02
+
+### 🐛 Fixes
+- **Install script: CA cert used for binary download.** The agent binary
+  is served over the mTLS endpoint which uses the internal CertDax CA.
+  `curl` failed to verify the certificate, causing the binary download to
+  fail silently and the service to crash with `status=203/EXEC`. The
+  install script now writes the CA chain to a temp file and passes it to
+  `curl --cacert` for the binary download.
+- **Install script: exit on failed binary download.** Previously the
+  script continued (writing config + systemd unit) even if no binary
+  was downloaded. Now it exits with an error unless an existing binary
+  is already present at the install path.
+
+
 ## v2.1.5 — 2026-05-02
 
 ### 🐛 Fixes
