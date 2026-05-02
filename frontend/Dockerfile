@@ -1,4 +1,4 @@
-ARG BASE_REGISTRY=ghcr.certdax.com/certdax/certdax/library
+ARG BASE_REGISTRY=docker.io/library
 FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/node:24-alpine AS build
 
 WORKDIR /app

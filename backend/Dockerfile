@@ -1,4 +1,4 @@
-ARG BASE_REGISTRY=ghcr.certdax.com/certdax/certdax/library
+ARG BASE_REGISTRY=docker.io/library
 # Stage 1: Build agent binaries for all architectures
 # Always run on the build machine (amd64) — Go cross-compiles natively, no QEMU needed
 FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.24-alpine AS agent-builder
