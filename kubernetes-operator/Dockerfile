@@ -1,5 +1,5 @@
-ARG BASE_REGISTRY=ghcr.certdax.com/certdax/certdax/library
-ARG DISTROLESS_REGISTRY=ghcr.certdax.com/certdax/certdax/distroless
+ARG BASE_REGISTRY=docker.io/library
+ARG DISTROLESS_REGISTRY=gcr.io/distroless
 FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.23-alpine AS builder
 WORKDIR /app
 

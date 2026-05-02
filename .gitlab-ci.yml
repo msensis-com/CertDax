@@ -158,8 +158,14 @@ update-version-and-build:
     - git fetch origin
     - git checkout "$CI_DEFAULT_BRANCH"
     - git pull origin "$CI_DEFAULT_BRANCH"
-    # Login to container registry
+    # Login to GitLab container registry (push destination)
     - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    # Login to Docker Hub (pull source) — lifts anonymous rate limit
+    # and unbreaks buildx's manifest digest reads on busy runners.
+    - |
+      if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+      fi
     # Set up buildx for multi-arch builds (amd64 + arm64)
     - docker run --privileged --rm tonistiigi/binfmt --install all
     - docker buildx rm multiarch 2>/dev/null || true

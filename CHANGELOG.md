@@ -1,6 +1,23 @@
 # Changelog
 
 
+## v2.5.5 — 2026-05-03
+
+### 🛠️ CI fix — drop GitLab CR base image mirror
+- The mirror approach (copying upstream base images into
+  `ghcr.certdax.com/certdax/certdax/{library,distroless}/*`)
+  produced "Invalid tag: missing manifest digest" errors during
+  release builds because GitLab Container Registry returned manifest
+  responses without the expected digest field for OCI manifest
+  lists copied via `docker buildx imagetools create`.
+- Dockerfiles now pull directly from `docker.io/library` and
+  `gcr.io/distroless` again. The release build job logs in to
+  Docker Hub up-front using the existing `DOCKERHUB_USER` /
+  `DOCKERHUB_TOKEN` CI variables so anonymous rate limits no longer
+  apply. The weekly mirror schedule still exists but is now a
+  belt-and-braces measure rather than a hard dependency.
+
+
 ## v2.5.4 — 2026-05-03
 
 ### 🛠️ CI fix — base image mirror path
