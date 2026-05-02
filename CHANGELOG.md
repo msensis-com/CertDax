@@ -1,6 +1,19 @@
 # Changelog
 
 
+## v2.5.4 — 2026-05-03
+
+### 🛠️ CI fix — base image mirror path
+- Mirrored base images are now pushed under
+  `ghcr.certdax.com/certdax/certdax/library/*` and
+  `ghcr.certdax.com/certdax/certdax/distroless/*`. The GitLab
+  Container Registry only accepts pushes to paths that resolve to a
+  real GitLab project, so the previous top-level `library/` and
+  `distroless/` paths returned `insufficient_scope`. `BASE_REGISTRY`
+  / `DISTROLESS_REGISTRY` defaults in all four Dockerfiles
+  (backend, frontend, agent, kubernetes-operator) updated to match.
+
+
 ## v2.5.3 — 2026-05-02
 
 ### 🚀 High-availability hardening (Helm chart)
