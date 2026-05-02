@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.4.1 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (ca1fafd4)
+
+### 🏗️ Chores & maintenance
+- docs: document Ansible bootstrap installers in README + docs.html (2362f445)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.4.0...v2.4.1)
+
+---
+
+
 ## v2.4.0 — 2026-05-02
 
 ### 🔧 Other changes
