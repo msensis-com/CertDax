@@ -71,7 +71,13 @@ app.include_router(api_router, prefix="/api")
 
 @app.get("/health")
 def health_check():
-    return {"status": "ok", "vault": vault.health()}
+    # Public, unauthenticated endpoint — used by container/load-balancer
+    # health probes and reachable from the internet on port 10443.
+    # Intentionally minimal: do NOT leak vault address, auth method,
+    # token TTL, or any other internal topology information here.
+    # Detailed vault status is available to authenticated callers via
+    # /api/settings/* (admin-only).
+    return {"status": "ok"}
 
 
 @app.get("/version")
