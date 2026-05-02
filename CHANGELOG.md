@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v2.1.9 — 2026-05-02
+
+### 🔒 Security
+- **Refuse to deploy CA certificates to agents.** Both the agent and
+  agent-group assignment endpoints now reject self-signed certificates
+  with `is_ca=true`. Previously the UI listed CAs as selectable deploy
+  targets, which would have written the CA private key (the trust
+  anchor for code-signing the Windows agent binary and — when used as
+  the internal CA — the mTLS chain) to the agent host filesystem. The
+  frontend assignment dropdown now also filters out CAs.
+
+
 ## v2.1.8 — 2026-05-02
 
 ### 🐛 Fixes

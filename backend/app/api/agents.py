@@ -617,6 +617,20 @@ def assign_certificate(
         if not ss_cert:
             raise HTTPException(status_code=400, detail="Self-signed certificate not found")
 
+        # Refuse to deploy a CA certificate to an agent. The CA's private key
+        # is the trust anchor for code-signing the agent binary and (when
+        # used as the internal CA) signing the mTLS chain — it must never be
+        # written to a customer host filesystem.
+        if ss_cert.is_ca:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "CA certificates cannot be assigned to agents. The CA private key "
+                    "must stay in the CertDax server. Issue a leaf certificate from "
+                    "this CA and assign that instead."
+                ),
+            )
+
         existing = (
             db.query(AgentCertificate)
             .filter(
