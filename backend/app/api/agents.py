@@ -70,6 +70,48 @@ def install_bootstrap_url(request: Request):
 
 
 # ---------------------------------------------------------------------------
+# Ansible / unattended bootstrap scripts.
+#
+# These serve the contents of ``agent/ansible/install.{sh,ps1}`` so that
+# Ansible playbooks can fetch + execute them in a single step instead of
+# vendoring the scripts. The scripts themselves contain no secrets — the
+# operator passes ``CERTDAX_URL`` + ``CERTDAX_API_KEY`` (+ ``CERTDAX_CA_ID``
+# on Windows) as environment variables.
+# ---------------------------------------------------------------------------
+
+
+_BOOTSTRAP_DIR = os.path.realpath(
+    os.path.abspath(
+        os.environ.get("CERTDAX_BOOTSTRAP_DIR")
+        or os.path.join(os.path.dirname(__file__), "..", "..", "bootstrap")
+    )
+)
+
+
+def _serve_bootstrap(filename: str, content_type: str) -> PlainTextResponse:
+    path = os.path.realpath(os.path.join(_BOOTSTRAP_DIR, filename))
+    if os.path.commonpath([_BOOTSTRAP_DIR, path]) != _BOOTSTRAP_DIR:
+        raise HTTPException(status_code=400, detail="Invalid bootstrap path")
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Bootstrap script not found")
+    with open(path, "r", encoding="utf-8") as fh:
+        body = fh.read()
+    return PlainTextResponse(body, media_type=content_type)
+
+
+@router.get("/install/ansible.sh", response_class=PlainTextResponse)
+def ansible_bootstrap_sh():
+    """Serve the Linux Ansible bootstrap installer."""
+    return _serve_bootstrap("install.sh", "text/x-shellscript; charset=utf-8")
+
+
+@router.get("/install/ansible.ps1", response_class=PlainTextResponse)
+def ansible_bootstrap_ps1():
+    """Serve the Windows Ansible bootstrap installer."""
+    return _serve_bootstrap("install.ps1", "text/plain; charset=utf-8")
+
+
+# ---------------------------------------------------------------------------
 # Install bearer token (one-shot, short-lived).
 #
 # The install script needs to download the (generic) agent binary and, on

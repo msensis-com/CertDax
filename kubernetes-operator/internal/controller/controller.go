@@ -41,9 +41,9 @@ func SanitizeSecretName(name string) string {
 // CertDaxCertificateReconciler reconciles a CertDaxCertificate object.
 type CertDaxCertificateReconciler struct {
 	client.Client
-	Scheme       *runtime.Scheme
-	CertDaxAPI   *certdaxclient.Client
-	DefaultSync  time.Duration
+	Scheme      *runtime.Scheme
+	CertDaxAPI  *certdaxclient.Client
+	DefaultSync time.Duration
 }
 
 // Reconcile fetches the certificate from CertDax and creates/updates the TLS secret.
@@ -98,18 +98,18 @@ func (r *CertDaxCertificateReconciler) Reconcile(ctx context.Context, req ctrl.R
 		)
 
 		payload := &certdaxclient.CertificateRequestPayload{
-			CommonName:    certCR.Spec.Request.CommonName,
-			SANDomains:    certCR.Spec.Request.SANDomains,
-			Type:          certCR.Spec.Type,
-			ProviderID:    certCR.Spec.Request.ProviderID,
-			DnsProviderID: certCR.Spec.Request.DnsProviderID,
-			CaID:          certCR.Spec.Request.CaID,
-			IsCA:          certCR.Spec.Request.IsCA,
-			AutoRenew:     certCR.Spec.Request.AutoRenew,
-			ValidityDays:  certCR.Spec.Request.ValidityDays,
-			Country:       certCR.Spec.Request.Country,
-			State:         certCR.Spec.Request.State,
-			Locality:      certCR.Spec.Request.Locality,
+			CommonName:         certCR.Spec.Request.CommonName,
+			SANDomains:         certCR.Spec.Request.SANDomains,
+			Type:               certCR.Spec.Type,
+			ProviderID:         certCR.Spec.Request.ProviderID,
+			DnsProviderID:      certCR.Spec.Request.DnsProviderID,
+			CaID:               certCR.Spec.Request.CaID,
+			IsCA:               certCR.Spec.Request.IsCA,
+			AutoRenew:          certCR.Spec.Request.AutoRenew,
+			ValidityDays:       certCR.Spec.Request.ValidityDays,
+			Country:            certCR.Spec.Request.Country,
+			State:              certCR.Spec.Request.State,
+			Locality:           certCR.Spec.Request.Locality,
 			Organization:       certCR.Spec.Request.Organization,
 			OrganizationalUnit: certCR.Spec.Request.OrganizationalUnit,
 		}

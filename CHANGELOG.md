@@ -249,6 +249,32 @@
 
 
 
+## v2.4.0 — 2026-05-02
+
+### ✨ Features
+- **Detailed Windows OS detection.** The agent now reports the full
+  Windows release in its heartbeat, e.g. `Windows 11 Pro 24H2 (Build
+  26100)` or `Windows Server 2022 Datacenter (Build 20348)`, instead
+  of the bare string `Windows`. Linux already reported the
+  `PRETTY_NAME` from `/etc/os-release` (e.g. `Ubuntu 24.04.1 LTS`).
+  The Windows variant is implemented in `agent/osinfo_windows.go` via
+  `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion` and corrects
+  the `Windows 10`-vs-`Windows 11` ProductName quirk using the build
+  number.
+- **Ansible / unattended bootstrap installers.** Two scripts under
+  `agent/ansible/` (`install.sh` and `install.ps1`) wrap the existing
+  install flow with API-key authentication. They auto-detect the
+  hostname (e.g. `dietpi.local` -> agent name `dietpi`,
+  `WIN-FOO.corp.local` -> `WIN-FOO`), call `POST /api/agents` to
+  create the agent record, then download and execute the per-agent
+  install script. The backend now serves them publicly at
+  `GET /api/agents/install/ansible.sh` and
+  `GET /api/agents/install/ansible.ps1` so Ansible playbooks can
+  `curl | sh` / `iwr | iex` without vendoring. See
+  [`agent/ansible/README.md`](agent/ansible/README.md) for ready-to-use
+  Ansible playbook snippets.
+
+
 ## v2.3.0 — 2026-05-02
 
 ### ✨ Features
