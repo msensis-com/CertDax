@@ -52,15 +52,21 @@ log() { echo "[openbao-init] $*" >&2; }
 
 wait_for_api() {
   i=0
-  while ! bao status -format=json >/dev/null 2>&1; do
+  while :; do
+    # Capture bao's real exit code (without `!` negation rewriting $?).
+    if bao status -format=json >/dev/null 2>&1; then
+      return 0
+    fi
     rc=$?
-    # Exit 2 = sealed but reachable: that's fine here.
+    # Exit 2 = reachable but sealed/uninitialised — exactly the state
+    # we care about, since this script's whole purpose is to drive it
+    # forward from there.
     if [ "$rc" = "2" ]; then
       return 0
     fi
     i=$((i + 1))
     if [ "$i" -gt 60 ]; then
-      log "timed out waiting for openbao at $VAULT_ADDR"
+      log "timed out waiting for openbao at $VAULT_ADDR (last rc=$rc)"
       exit 1
     fi
     sleep 1
