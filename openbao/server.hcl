@@ -39,7 +39,9 @@ ui = false
 // openbao-audit volume that is chowned to the openbao user by
 // the openbao-init one-shot before the server is initialised.
 audit "file" {
-  type      = "file"
-  path      = "file/"
-  file_path = "/openbao/audit/audit.log"
+  type = "file"
+  path = "file/"
+  options = {
+    file_path = "/openbao/audit/audit.log"
+  }
 }
