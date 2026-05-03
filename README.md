@@ -94,6 +94,12 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 ### Docker Compose
 
 ```bash
+# Clone into /opt/certdax so the openbao backup/restore docs and the
+# suggested cron paths line up out of the box.
+sudo git clone <repo> /opt/certdax
+sudo chown -R "$USER":"$USER" /opt/certdax
+cd /opt/certdax
+
 # One command — generates .env with random secrets and starts the stack.
 make up                  # Linux / macOS
 # or:
