@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.5.11 — 2026-05-03
+
+### ✨ Features
+- feat(openbao)!: switch from dev-mode to file-storage with persistent unseal (7a5bee6a)
+
+### 🔧 Other changes
+- bootstrap: ask if stream proxy is on a separate host; set STREAM_PROXY_BIND (3c41f3b3)
+- Set version to v2.5.10 [skip ci] (dcaf37a5)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.10 [skip ci] (a2c66503)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.10...v2.5.11)
+
+---
+
+
 ## v2.5.10 — 2026-05-03
 
 ### 🏗️ Chores & maintenance
