@@ -40,5 +40,6 @@ ui = false
 // the openbao-init one-shot before the server is initialised.
 audit "file" {
   type      = "file"
+  path      = "file/"
   file_path = "/openbao/audit/audit.log"
 }
