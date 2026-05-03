@@ -70,6 +70,7 @@ AGENT_BACKEND_URL=""
 INSTALL_BOOTSTRAP_URL=""
 STREAM_PROXY_ENABLED="false"
 STREAM_PROXY_TRUSTED_IPS=""
+STREAM_PROXY_BIND=""
 
 if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
   echo
@@ -108,34 +109,68 @@ if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
     y|Y|yes|YES)
       STREAM_PROXY_ENABLED="true"
       echo
+      echo "Does the upstream stream proxy run on THIS host (loopback"
+      echo "only, safest) or on a SEPARATE machine (e.g. WireGuard /"
+      echo "VPN edge router)?"
+      printf 'Stream proxy on a different host? [y/N]: '
+      read -r reply
+      case "$reply" in
+        y|Y|yes|YES)
+          STREAM_PROXY_BIND="0.0.0.0"
+          ;;
+        *)
+          STREAM_PROXY_BIND="127.0.0.1"
+          ;;
+      esac
+      echo
       echo "Enter the IP(s) or CIDR(s) of the upstream stream proxy"
       echo "that's allowed to send PROXY headers. Separate multiple"
       echo "entries with a comma. Examples:"
       echo "  10.0.0.5"
       echo "  10.0.0.0/24,192.168.10.5"
-      echo "Leave empty to trust any source (only safe on a private"
-      echo "network where 8444 is unreachable from untrusted hosts)."
+      if [ "$STREAM_PROXY_BIND" = "127.0.0.1" ]; then
+        echo "Leave empty to default to 127.0.0.1 (loopback)."
+      else
+        echo "Leave empty to fall back to 0.0.0.0/0 (only safe if you"
+        echo "firewall :10444 to the proxy host)."
+      fi
       printf 'Trusted proxy IP(s) / CIDR(s): '
       read -r STREAM_PROXY_TRUSTED_IPS
       if [ -z "$STREAM_PROXY_TRUSTED_IPS" ]; then
-        STREAM_PROXY_TRUSTED_IPS="0.0.0.0/0"
-        echo "Falling back to 0.0.0.0/0. Restrict this later in .env."
+        if [ "$STREAM_PROXY_BIND" = "127.0.0.1" ]; then
+          STREAM_PROXY_TRUSTED_IPS="127.0.0.1"
+        else
+          STREAM_PROXY_TRUSTED_IPS="0.0.0.0/0"
+          echo "Falling back to 0.0.0.0/0. Restrict this later in .env."
+        fi
       fi
       echo
       echo "Configured:"
       echo "  Stream-proxy listener: enabled on container port 8444"
-      echo "  Published on host:     127.0.0.1:10444 (loopback only)"
+      echo "  Published on host:     ${STREAM_PROXY_BIND}:10444"
       echo "  Trusted proxy IPs:     ${STREAM_PROXY_TRUSTED_IPS}"
-      echo "  Wire your host nginx as:"
-      echo "    stream {"
-      echo "      server {"
-      echo "        listen 10443;"
-      echo "        proxy_pass 127.0.0.1:10444;"
-      echo "        proxy_protocol on;"
-      echo "      }"
-      echo "    }"
-      echo "  (Set STREAM_PROXY_BIND=0.0.0.0 in .env if your stream"
-      echo "   proxy runs on a different host.)"
+      if [ "$STREAM_PROXY_BIND" = "127.0.0.1" ]; then
+        echo "  Wire your host nginx as:"
+        echo "    stream {"
+        echo "      server {"
+        echo "        listen 10443;"
+        echo "        proxy_pass 127.0.0.1:10444;"
+        echo "        proxy_protocol on;"
+        echo "      }"
+        echo "    }"
+      else
+        echo "  Wire your remote nginx (on the proxy host) as:"
+        echo "    stream {"
+        echo "      server {"
+        echo "        listen 10443;"
+        echo "        proxy_pass <certdax-host>:10444;"
+        echo "        proxy_protocol on;"
+        echo "      }"
+        echo "    }"
+        echo "  IMPORTANT: firewall :10444 on this host so only the"
+        echo "  proxy host can reach it (e.g. ufw allow from <ip> to"
+        echo "  any port 10444 proto tcp; ufw deny 10444/tcp)."
+      fi
       echo
       ;;
     *)
@@ -164,6 +199,7 @@ AGENT_BACKEND_URL_ESC=$(escape "$AGENT_BACKEND_URL")
 INSTALL_BOOTSTRAP_URL_ESC=$(escape "$INSTALL_BOOTSTRAP_URL")
 STREAM_PROXY_ENABLED_ESC=$(escape "$STREAM_PROXY_ENABLED")
 STREAM_PROXY_TRUSTED_IPS_ESC=$(escape "$STREAM_PROXY_TRUSTED_IPS")
+STREAM_PROXY_BIND_ESC=$(escape "$STREAM_PROXY_BIND")
 
 awk \
   -v sk="$SECRET_KEY_ESC" \
@@ -176,6 +212,7 @@ awk \
   -v ibu="$INSTALL_BOOTSTRAP_URL_ESC" \
   -v spe="$STREAM_PROXY_ENABLED_ESC" \
   -v spt="$STREAM_PROXY_TRUSTED_IPS_ESC" \
+  -v spb="$STREAM_PROXY_BIND_ESC" \
   '
   /^SECRET_KEY=/             { print "SECRET_KEY=" sk; next }
   /^DB_PASSWORD=/            { print "DB_PASSWORD=" dbp; next }
@@ -187,6 +224,8 @@ awk \
   /^INSTALL_BOOTSTRAP_URL=/  { print "INSTALL_BOOTSTRAP_URL=" ibu; next }
   /^STREAM_PROXY_ENABLED=/   { print "STREAM_PROXY_ENABLED=" spe; next }
   /^STREAM_PROXY_TRUSTED_IPS=/ { print "STREAM_PROXY_TRUSTED_IPS=" spt; next }
+  /^# *STREAM_PROXY_BIND=/   { if (spb != "") print "STREAM_PROXY_BIND=" spb; else print; next }
+  /^STREAM_PROXY_BIND=/      { if (spb != "") print "STREAM_PROXY_BIND=" spb; else print; next }
   { print }
   ' "$EXAMPLE" > "$TARGET"
 

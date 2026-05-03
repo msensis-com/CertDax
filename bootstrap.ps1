@@ -68,6 +68,7 @@ $agentBackendUrl    = ''
 $installBootstrapUrl = ''
 $streamProxyEnabled = 'false'
 $streamProxyTrustedIps = ''
+$streamProxyBind = ''
 
 if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
     Write-Host ''
@@ -99,33 +100,62 @@ if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
     if ($reply -match '^(y|yes)$') {
         $streamProxyEnabled = 'true'
         Write-Host ''
+        Write-Host 'Does the upstream stream proxy run on THIS host (loopback'
+        Write-Host 'only, safest) or on a SEPARATE machine (e.g. WireGuard /'
+        Write-Host 'VPN edge router)?'
+        $reply2 = Read-Host 'Stream proxy on a different host? [y/N]'
+        if ($reply2 -match '^(y|yes)$') {
+            $streamProxyBind = '0.0.0.0'
+        } else {
+            $streamProxyBind = '127.0.0.1'
+        }
+        Write-Host ''
         Write-Host 'Enter the IP(s) or CIDR(s) of the upstream stream proxy'
         Write-Host "that's allowed to send PROXY headers. Separate multiple"
         Write-Host 'entries with a comma. Examples:'
         Write-Host '  10.0.0.5'
         Write-Host '  10.0.0.0/24,192.168.10.5'
-        Write-Host 'Leave empty to trust any source (only safe on a private'
-        Write-Host 'network where 8444 is unreachable from untrusted hosts).'
+        if ($streamProxyBind -eq '127.0.0.1') {
+            Write-Host 'Leave empty to default to 127.0.0.1 (loopback).'
+        } else {
+            Write-Host 'Leave empty to fall back to 0.0.0.0/0 (only safe if you'
+            Write-Host 'firewall :10444 to the proxy host).'
+        }
         $streamProxyTrustedIps = Read-Host 'Trusted proxy IP(s) / CIDR(s)'
         if ([string]::IsNullOrWhiteSpace($streamProxyTrustedIps)) {
-            $streamProxyTrustedIps = '0.0.0.0/0'
-            Write-Host 'Falling back to 0.0.0.0/0. Restrict this later in .env.'
+            if ($streamProxyBind -eq '127.0.0.1') {
+                $streamProxyTrustedIps = '127.0.0.1'
+            } else {
+                $streamProxyTrustedIps = '0.0.0.0/0'
+                Write-Host 'Falling back to 0.0.0.0/0. Restrict this later in .env.'
+            }
         }
         Write-Host ''
         Write-Host 'Configured:'
         Write-Host '  Stream-proxy listener: enabled on container port 8444'
-        Write-Host '  Published on host:     127.0.0.1:10444 (loopback only)'
+        Write-Host "  Published on host:     $($streamProxyBind):10444"
         Write-Host "  Trusted proxy IPs:     $streamProxyTrustedIps"
-        Write-Host '  Wire your host nginx as:'
-        Write-Host '    stream {'
-        Write-Host '      server {'
-        Write-Host '        listen 10443;'
-        Write-Host '        proxy_pass 127.0.0.1:10444;'
-        Write-Host '        proxy_protocol on;'
-        Write-Host '      }'
-        Write-Host '    }'
-        Write-Host '  (Set STREAM_PROXY_BIND=0.0.0.0 in .env if your stream'
-        Write-Host '   proxy runs on a different host.)'
+        if ($streamProxyBind -eq '127.0.0.1') {
+            Write-Host '  Wire your host nginx as:'
+            Write-Host '    stream {'
+            Write-Host '      server {'
+            Write-Host '        listen 10443;'
+            Write-Host '        proxy_pass 127.0.0.1:10444;'
+            Write-Host '        proxy_protocol on;'
+            Write-Host '      }'
+            Write-Host '    }'
+        } else {
+            Write-Host '  Wire your remote nginx (on the proxy host) as:'
+            Write-Host '    stream {'
+            Write-Host '      server {'
+            Write-Host '        listen 10443;'
+            Write-Host '        proxy_pass <certdax-host>:10444;'
+            Write-Host '        proxy_protocol on;'
+            Write-Host '      }'
+            Write-Host '    }'
+            Write-Host '  IMPORTANT: firewall :10444 on this host so only the'
+            Write-Host '  proxy host can reach it.'
+        }
         Write-Host ''
     } else {
         Write-Host 'Skipping stream-proxy setup; agent mTLS stays on :8443/:10443 only.'
@@ -161,7 +191,18 @@ $out = foreach ($line in $lines) {
             break
         }
     }
-    if (-not $matched) { $line }
+    if ($matched) { continue }
+    # STREAM_PROXY_BIND lives commented-out in .env.example; uncomment
+    # and overwrite only when the interview produced a value.
+    if ($line -match '^\s*#?\s*STREAM_PROXY_BIND=') {
+        if (-not [string]::IsNullOrWhiteSpace($streamProxyBind)) {
+            "STREAM_PROXY_BIND=$streamProxyBind"
+        } else {
+            $line
+        }
+        continue
+    }
+    $line
 }
 
 # Write UTF-8 *without* BOM. docker-compose's .env parser does not strip
