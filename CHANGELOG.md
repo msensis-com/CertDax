@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.5.15 — 2026-05-03
+
+### 🐛 Fixes
+- fix(operator): send mTLS heartbeat to dedicated mTLS endpoint (31847402)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.14...v2.5.15)
+
+---
+
+
 ## v2.5.14 — 2026-05-03
 
 ### ✨ Features
