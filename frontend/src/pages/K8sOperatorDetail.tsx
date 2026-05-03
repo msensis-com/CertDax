@@ -46,6 +46,7 @@ export default function K8sOperatorDetailPage() {
   const [helmShell, setHelmShell] = useState<'bash' | 'powershell'>('bash');
   const [autoScroll, setAutoScroll] = useState(true);
   const [showSetupGuide, setShowSetupGuide] = useState<boolean | null>(null);
+  const [showUsageGuide, setShowUsageGuide] = useState(false);
   const logContainerRef = useRef<HTMLDivElement>(null);
   const prevLogCountRef = useRef(0);
 
@@ -644,7 +645,7 @@ kubectl rollout restart deployment certdax-operator -n certdax-system`,
         </div>
       )}
 
-      {/* Setup Guide - only shown when operator hasn't connected yet */}
+      {/* Install Guide - only shown when operator hasn't connected yet */}
       {!operator.last_seen && (
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 mb-6 overflow-hidden">
         <button
@@ -653,7 +654,7 @@ kubectl rollout restart deployment certdax-operator -n certdax-system`,
         >
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-indigo-500" />
-            Setup Guide
+            Install the Operator
           </h2>
           {showSetupGuide ? (
             <ChevronDown className="w-5 h-5 text-slate-400" />
@@ -727,10 +728,34 @@ helm repo update`}
               )}
             </div>
 
-            {/* Step 3 */}
+          </div>
+        )}
+      </div>
+      )}
+
+      {/* Usage Guide - always available; collapsed by default */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 mb-6 overflow-hidden">
+        <button
+          onClick={() => setShowUsageGuide(!showUsageGuide)}
+          className="w-full flex items-center justify-between px-6 py-4 text-left hover:bg-slate-50 transition-colors"
+        >
+          <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-indigo-500" />
+            Usage Guide
+            <span className="text-xs font-normal text-slate-500">— verify, deploy and inspect certificates</span>
+          </h2>
+          {showUsageGuide ? (
+            <ChevronDown className="w-5 h-5 text-slate-400" />
+          ) : (
+            <ChevronRight className="w-5 h-5 text-slate-400" />
+          )}
+        </button>
+        {showUsageGuide && (
+          <div className="px-6 pb-6 border-t border-slate-100">
+            {/* Verify */}
             <div className="mt-4">
               <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-2">
-                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">3</span>
+                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">1</span>
                 Verify the installation
               </h3>
               <div className="relative bg-slate-900 rounded-lg p-3">
@@ -750,10 +775,10 @@ kubectl logs -n certdax-system -l app.kubernetes.io/name=certdax-operator -f`}
               </div>
             </div>
 
-            {/* Step 4 */}
+            {/* Deploy */}
             <div className="mt-4">
               <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-2">
-                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">4</span>
+                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">2</span>
                 Deploy a certificate
               </h3>
               <div className="relative bg-slate-900 rounded-lg p-3">
@@ -788,10 +813,10 @@ spec:
               </p>
             </div>
 
-            {/* Step 5 */}
+            {/* Status */}
             <div className="mt-4">
               <h3 className="text-sm font-semibold text-slate-700 flex items-center gap-2 mb-2">
-                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">5</span>
+                <span className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center">3</span>
                 Check certificate status
               </h3>
               <div className="relative bg-slate-900 rounded-lg p-3">
@@ -811,7 +836,6 @@ kubectl get cdxcert`}
           </div>
         )}
       </div>
-      )}
 
       {/* Info cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
