@@ -61,6 +61,7 @@ type Config struct {
 type Result struct {
 	Certificate tls.Certificate
 	RootCAs     *x509.CertPool
+	CAPEM       []byte
 	Serial      string
 	NotAfter    time.Time
 }
@@ -90,7 +91,7 @@ func EnsureCertificate(cfg *Config) (*Result, error) {
 	if cert, notAfter, serial, ok := loadCachedCert(cfg.StateDir); ok && !expiringSoon(cert, notAfter) {
 		pool := x509.NewCertPool()
 		pool.AppendCertsFromPEM(caPEM)
-		return &Result{Certificate: cert, RootCAs: pool, Serial: serial, NotAfter: notAfter}, nil
+		return &Result{Certificate: cert, RootCAs: pool, CAPEM: caPEM, Serial: serial, NotAfter: notAfter}, nil
 	}
 
 	// Step 3: get a Vault token, then issue a fresh cert.
@@ -127,6 +128,7 @@ func EnsureCertificate(cfg *Config) (*Result, error) {
 	return &Result{
 		Certificate: tlsCert,
 		RootCAs:     pool,
+		CAPEM:       caPEM,
 		Serial:      issued.Serial,
 		NotAfter:    parsed.NotAfter,
 	}, nil
