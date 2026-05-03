@@ -183,6 +183,42 @@ backend replicas across clusters that need to share JWTs), pass
 `--set certdax.secretKey=...` or point at a pre-existing Secret with
 `--set certdax.existingSecret=my-secret`.
 
+#### Save your recovery file (Helm)
+
+The init Job writes the OpenBao Shamir shares + initial root token to
+a Kubernetes Secret named `<release>-openbao-keys` in the release
+namespace. This is the chart's equivalent of the compose
+`openbao-keys` volume — and it's just as critical: PVC backups of
+`openbao-data` are useless without it. Export it once after a
+successful install and move it off-cluster:
+
+```bash
+# Plain YAML (mode-restricted file system recommended):
+kubectl get secret certdax-openbao-keys -n certdax -o yaml \
+    > certdax-recovery.yaml
+
+# Or encrypted, never on disk in plaintext:
+kubectl get secret certdax-openbao-keys -n certdax -o yaml \
+    | gpg -e -r you@example.com > certdax-recovery.yaml.gpg
+```
+
+To restore on a fresh cluster: first restore the `openbao-data` PVC
+from your backup tooling (Velero, restic, CSI clone, ...), then
+re-apply the Secret **before** running `helm install`:
+
+```bash
+kubectl create namespace certdax
+kubectl apply -f certdax-recovery.yaml -n certdax
+helm install certdax certdax/certdax -n certdax ...
+```
+
+The init Job detects the already-initialised cluster, skips
+re-initialising, and the auto-unseal sidecar replays the shares from
+the restored Secret on every pod start. **Restoring only the Secret
+without the PVC is not safe** — OpenBao re-initialises against an
+empty data dir and the init Job overwrites your restored Secret with
+brand new keys.
+
 #### Behind a public reverse proxy (Let's Encrypt + agent mTLS)
 
 When CertDax sits behind your own nginx/HAProxy/Apache that already
