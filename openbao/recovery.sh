@@ -135,8 +135,10 @@ cmd_export() {
   log "  - keep the per-volume backups going (openbao/backup.sh)"
   log ""
   log "To restore on a fresh host:"
-  log "  ./openbao/recovery.sh restore <this-file>"
+  log "  make recovery-restore FILE=<this-file>"
   log "  docker compose up -d"
+  log ""
+  log "(or call ./openbao/recovery.sh restore <this-file> directly)"
 }
 
 # ----- restore ---------------------------------------------------------------
