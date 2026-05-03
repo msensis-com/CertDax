@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.5.13 — 2026-05-03
+
+### ✨ Features
+- feat(openbao): user-friendly CLI recovery export/restore (1f18d75b)
+
+### 🐛 Fixes
+- fix(operator): trust system CAs for OpenBao TLS (a1a10a34)
+- fix(recovery): label the keys volume so docker compose adopts it (cb584d8b)
+
+### 🔧 Other changes
+- Set version to v2.5.12 [skip ci] (fbe2116e)
+
+### 🏗️ Chores & maintenance
+- docs(recovery): point post-export hint at make recovery-restore (89ff4b64)
+- docs(readme): clone into /opt/certdax for parity with openbao docs (2a02132b)
+- docs: add openbao recovery export/restore for Helm chart (84529a77)
+- docs(readme): document recovery export/restore (8427d836)
+- docs(changelog): v2.5.12 [skip ci] (eded5421)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.12...v2.5.13)
+
+---
+
+
 ## v2.5.12 — 2026-05-03
 
 ### 🐛 Fixes
