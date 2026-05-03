@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.5.17 — 2026-05-03
+
+### 🐛 Fixes
+- fix(selfsigned): CA-rollover invalid signature on Windows agents (ba2d1a6a)
+
+### 🔧 Other changes
+- Set version to v2.5.16 [skip ci] (41b130fe)
+- Set version to v2.5.15 [skip ci] (5bfdd2c6)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.16 [skip ci] (01c258dc)
+- docs(changelog): v2.5.15 [skip ci] (63fe43ef)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.16...v2.5.17)
+
+---
+
+
 ## v2.5.16 — 2026-05-03
 
 ### ✨ Features
