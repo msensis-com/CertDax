@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.5.8 — 2026-05-03
+
+### 🐛 Fixes
+- fix(agent): trust system CAs for Vault HTTPS so bootstrap unwrap via public frontend works (b1671ceb)
+
+### 🔧 Other changes
+- Set version to v2.5.7 [skip ci] (15f54431)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.7 [skip ci] (b4248381)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.7...v2.5.8)
+
+---
+
+
 ## v2.5.7 — 2026-05-03
 
 ### 🐛 Fixes
