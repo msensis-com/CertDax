@@ -178,7 +178,16 @@ cmd_restore() {
   # or that the operator passed --force.
   if ! docker volume inspect "$KEYS_VOLUME" >/dev/null 2>&1; then
     log "creating volume $KEYS_VOLUME"
-    docker volume create "$KEYS_VOLUME" >/dev/null
+    # Apply the same labels Docker Compose uses, otherwise the next
+    # 'docker compose up' warns:
+    #   "volume <name> already exists but was not created by Docker
+    #    Compose. Use external: true ..."
+    project="$(project_name)"
+    docker volume create \
+      --label "com.docker.compose.project=${project}" \
+      --label "com.docker.compose.volume=openbao-keys" \
+      --label "com.docker.compose.version=2" \
+      "$KEYS_VOLUME" >/dev/null
   else
     if in_keys_volume 'test -s /k/init.json' >/dev/null 2>&1; then
       if [ "$force" -ne 1 ]; then
