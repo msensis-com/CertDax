@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.5.14 — 2026-05-03
+
+### ✨ Features
+- feat(frontend): split operator setup into Install + Usage guides (d6832c1e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.13...v2.5.14)
+
+---
+
+
 ## v2.5.13 — 2026-05-03
 
 ### ✨ Features
