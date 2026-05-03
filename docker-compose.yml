@@ -148,13 +148,13 @@ services:
       # Default host port is 10443 (8443 is commonly taken by mailcow,
       # other Docker stacks, etc). Override with FRONTEND_HTTPS_PORT.
       - "${FRONTEND_HTTPS_PORT:-10443}:8443"
-      # The frontend also listens on 8444 with PROXY protocol (v1/v2)
-      # for deployments behind an upstream stream proxy doing TLS
-      # pass-through. Connecting directly without a PROXY header will
-      # hang, so it's only mapped on demand. Add a line like:
-      #   - "10444:8444"
-      # and point your upstream nginx (`stream { server { proxy_pass
-      # certdax:8444; proxy_protocol on; } }`) at it.
+      # PROXY-protocol listener (TLS pass-through behind an upstream
+      # stream proxy). Bound to ${STREAM_PROXY_BIND:-127.0.0.1} so it
+      # is reachable from a host-local nginx `stream{}` block but not
+      # exposed to the public internet by default. The container port
+      # 8444 only actually listens when STREAM_PROXY_ENABLED=true; if
+      # disabled the mapping is a harmless no-op.
+      - "${STREAM_PROXY_BIND:-127.0.0.1}:${STREAM_PROXY_HOST_PORT:-10444}:8444"
     environment:
       VAULT_ADDR: http://openbao:8200
       FRONTEND_HOSTNAME: ${FRONTEND_HOSTNAME:-localhost}

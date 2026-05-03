@@ -124,11 +124,18 @@ if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
       echo
       echo "Configured:"
       echo "  Stream-proxy listener: enabled on container port 8444"
+      echo "  Published on host:     127.0.0.1:10444 (loopback only)"
       echo "  Trusted proxy IPs:     ${STREAM_PROXY_TRUSTED_IPS}"
-      echo "  Wire your upstream as:"
-      echo "    stream { server { listen 443; proxy_pass certdax:8444; proxy_protocol on; } }"
-      echo "  Add to docker-compose.yml frontend.ports:"
-      echo "    - \"10444:8444\""
+      echo "  Wire your host nginx as:"
+      echo "    stream {"
+      echo "      server {"
+      echo "        listen 10443;"
+      echo "        proxy_pass 127.0.0.1:10444;"
+      echo "        proxy_protocol on;"
+      echo "      }"
+      echo "    }"
+      echo "  (Set STREAM_PROXY_BIND=0.0.0.0 in .env if your stream"
+      echo "   proxy runs on a different host.)"
       echo
       ;;
     *)
