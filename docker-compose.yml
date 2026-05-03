@@ -19,20 +19,45 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # OpenBao runs in dev-mode for the docker-compose deployment shape:
-  # auto-unsealed, in-memory storage, root token known to the bootstrap
-  # job. This is appropriate for self-hosted single-node installs and
-  # for local development. Production deployments should use the Helm
-  # chart (HA Raft + auto-unseal).
+  # OpenBao runs in file-storage mode with a Shamir-split unseal key
+  # for the docker-compose deployment shape. Persistent across
+  # container recreates, host reboots and image upgrades — unlike
+  # the earlier `-dev` startup that kept the master key in RAM and
+  # silently invalidated every transit-encrypted CA/AppRole secret
+  # the moment the container restarted.
+  #
+  # The init/unseal lifecycle is handled by the sibling
+  # `openbao-init` one-shot container (below):
+  #   * first run on a fresh volume → operator init (1/1 shares)
+  #   * subsequent starts             → automatic unseal
+  #
+  # Storage layout (named volumes, NOT bind-mounted to the host):
+  #   openbao-data    Raft/file backend; contains the encrypted state.
+  #   openbao-keys    Unseal key + root token (init.json). ONLY the
+  #                   openbao-init one-shot mounts this — never the
+  #                   backend or frontend, so a backend exploit cannot
+  #                   read the unseal material. Back this volume up
+  #                   separately with `openbao/backup.sh`.
+  #   openbao-audit   Audit log file; auto-enabled on first boot.
+  #
+  # Production / multi-node deployments should use the Helm chart
+  # (HA Raft + auto-unseal via cloud KMS); see
+  # docs/rfcs/0001-openbao-integration.md.
   openbao:
     image: openbao/openbao:latest
     restart: unless-stopped
-    command: server -dev -dev-listen-address=0.0.0.0:8200 -dev-root-token-id=${VAULT_DEV_ROOT_TOKEN:?VAULT_DEV_ROOT_TOKEN is required in .env}
+    command: server -config=/openbao/config/server.hcl
     environment:
-      BAO_DEV_ROOT_TOKEN_ID: ${VAULT_DEV_ROOT_TOKEN}
       BAO_ADDR: http://0.0.0.0:8200
     cap_add:
       - IPC_LOCK
+    # Drop everything the openbao binary doesn't need at runtime. We
+    # keep IPC_LOCK (above) for mlock; the rest of the default
+    # capability set is unnecessary for a single-purpose process.
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
     ports:
       - "127.0.0.1:8200:8200"
       # Extra binding so non-loopback callers (e.g. pods in a local
@@ -43,11 +68,58 @@ services:
       - "8201:8200"
     expose:
       - "8200"
+    volumes:
+      - openbao-data:/openbao/data
+      - openbao-audit:/openbao/audit
+      - ./openbao/server.hcl:/openbao/config/server.hcl:ro
     healthcheck:
-      test: ["CMD", "bao", "status"]
-      interval: 10s
+      # Sealed (rc=2) counts as healthy here so the openbao-init
+      # one-shot can run and unseal it. Only "running but completely
+      # unreachable" (rc=1) should keep dependents waiting.
+      test:
+        - "CMD-SHELL"
+        - 'rc=0; bao status >/dev/null 2>&1 || rc=$$?; [ "$$rc" = "0" ] || [ "$$rc" = "2" ]'
+      interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 30
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # One-shot init/unseal helper. Initialises openbao on first boot
+  # (writes the unseal key + root token to the openbao-keys volume,
+  # enables the file audit device) and unseals on every restart.
+  # Idempotent. See openbao/init-and-unseal.sh.
+  #
+  # The root token is handed off to openbao-bootstrap via a tiny,
+  # short-lived file in the shared vault-bootstrap volume. The unseal
+  # key never leaves openbao-keys.
+  openbao-init:
+    image: openbao/openbao:latest
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/openbao/scripts/init-and-unseal.sh"]
+    environment:
+      VAULT_ADDR: http://openbao:8200
+      BAO_ADDR: http://openbao:8200
+    volumes:
+      - openbao-keys:/openbao/keys
+      - vault-bootstrap:/vault-bootstrap
+      - ./openbao/init-and-unseal.sh:/openbao/scripts/init-and-unseal.sh:ro
+    depends_on:
+      openbao:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
     logging:
       driver: json-file
       options:
@@ -68,10 +140,15 @@ services:
     # credential files 0o444 so the non-root backend can read them
     # via its read-only mount.
     user: "0:0"
-    command: ["python", "-m", "app.bootstrap.vault"]
+    # Read the root token written by openbao-init from the shared
+    # volume (instead of plumbing it through an env var that would
+    # have to live in .env and be regenerated on first boot).
+    command:
+      - "sh"
+      - "-c"
+      - 'export VAULT_TOKEN="$$(cat /vault-bootstrap/root_token)"; exec python -m app.bootstrap.vault'
     environment:
       VAULT_ADDR: http://openbao:8200
-      VAULT_TOKEN: ${VAULT_DEV_ROOT_TOKEN}
       BOOTSTRAP_OUTPUT_DIR: /vault-bootstrap
       # Forwarded so the PKI "frontend" role's allowed_domains
       # includes the operator's chosen hostname(s). Without these
@@ -86,6 +163,8 @@ services:
     depends_on:
       openbao:
         condition: service_healthy
+      openbao-init:
+        condition: service_completed_successfully
     logging:
       driver: json-file
       options:
@@ -199,3 +278,6 @@ volumes:
   db-data:
   backend-data:
   vault-bootstrap:
+  openbao-data:
+  openbao-keys:
+  openbao-audit:
