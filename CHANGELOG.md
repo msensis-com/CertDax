@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.5.10 — 2026-05-03
+
+### 🏗️ Chores & maintenance
+- ci: rebase-and-retry on push rejection in tag pipeline (057fba80)
+- ci: use --password-stdin for docker login (silence warning) (0e71a3cd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.9...v2.5.10)
+
+---
+
+
 ## v2.5.8 — 2026-05-03
 
 ### 🐛 Fixes
