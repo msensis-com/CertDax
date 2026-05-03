@@ -50,10 +50,19 @@ services:
     environment:
       BAO_ADDR: http://0.0.0.0:8200
     cap_add:
+      # IPC_LOCK: mlock so secret material does not get swapped to disk.
+      # SETUID/SETGID/DAC_OVERRIDE/CHOWN/FOWNER: the openbao image's
+      # entrypoint starts as root and uses su-exec to drop to the
+      # unprivileged "openbao" user, which requires these caps. They
+      # are NOT held by the long-running server process itself.
       - IPC_LOCK
-    # Drop everything the openbao binary doesn't need at runtime. We
-    # keep IPC_LOCK (above) for mlock; the rest of the default
-    # capability set is unnecessary for a single-purpose process.
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
+    # Drop everything else: the long-running server only ever needs
+    # the caps listed above plus mlock.
     cap_drop:
       - ALL
     security_opt:
@@ -116,6 +125,15 @@ services:
     depends_on:
       openbao:
         condition: service_healthy
+    # openbao-init runs as root by design (user: "0:0" above) so it
+    # can chmod/chown the keys volume; we still drop everything that
+    # is not needed by the entrypoint + bao CLI.
+    cap_add:
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
     cap_drop:
       - ALL
     security_opt:
