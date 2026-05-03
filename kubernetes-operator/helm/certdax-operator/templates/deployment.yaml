@@ -34,6 +34,10 @@ spec:
           env:
             - name: CERTDAX_API_URL
               value: {{ required "certdax.apiUrl is required" .Values.certdax.apiUrl | quote }}
+            {{- if .Values.certdax.mtlsApiUrl }}
+            - name: CERTDAX_MTLS_API_URL
+              value: {{ .Values.certdax.mtlsApiUrl | quote }}
+            {{- end }}
             - name: CERTDAX_API_KEY
               valueFrom:
                 secretKeyRef:

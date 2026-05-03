@@ -12,8 +12,22 @@ fullnameOverride: ""
 
 # CertDax API connection
 certdax:
-  # URL of the CertDax backend API (required)
+  # URL of the CertDax backend API (required).
+  # This is the public ingress, used for cert-fetching with the API key.
   apiUrl: ""
+  # URL of the CertDax backend mTLS endpoint, used for the operator
+  # heartbeat when ``vault.enabled=true``. The mTLS listener does NOT
+  # go through the public Let's Encrypt ingress (which would strip the
+  # client cert) — point this at the dedicated mTLS port:
+  #
+  #   * docker-compose stack:  https://<host>:10443/api
+  #   * Helm chart on a cluster: https://<host>:30444/api  (NodePort)
+  #   * external nginx stream pass-through: same hostname/port that
+  #     your stream {} block forwards to the mTLS listener.
+  #
+  # Leave empty to fall back to ``apiUrl`` for backwards compatibility
+  # with single-ingress deployments.
+  mtlsApiUrl: ""
   # API key for authentication (required)
   # You can also reference an existing secret with existingSecret
   apiKey: ""
