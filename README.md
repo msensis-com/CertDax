@@ -113,6 +113,32 @@ docker compose pull
 docker compose up -d
 ```
 
+#### Save your recovery file (do this once, right after first install)
+
+OpenBao auto-unseals from the `openbao-keys` Docker volume. If you ever
+lose this host's disk, the per-volume backups are useless without the
+unseal shares. Export them once and move the file off-host:
+
+```bash
+make recovery-export FILE=~/certdax-recovery.json
+# or, encrypted with GPG so the plaintext never hits disk:
+./openbao/recovery.sh export - | gpg -e -r you@example.com \
+    > certdax-recovery.json.gpg
+```
+
+Store the result in your password manager / GPG vault / hardware token.
+To restore on a fresh host later:
+
+```bash
+git clone <repo> /opt/certdax && cd /opt/certdax
+make recovery-restore FILE=~/certdax-recovery.json
+docker compose up -d
+# openbao-init reads the shares from the file and unseals automatically
+```
+
+See [openbao/README-PROD.md](openbao/README-PROD.md) for backup cron,
+offsite replication, and optional manual-share hardening.
+
 #### Upgrading
 
 ```bash
