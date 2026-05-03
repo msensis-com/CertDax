@@ -5,6 +5,25 @@
 ### 🐛 Fixes
 - fix(agent): route binary download + vault_addr via bootstrap URL, not mTLS port (cbfd3852)
 
+### 🔧 Other changes
+- Set version to v2.5.7 [skip ci] (3623b44c)
+
+### 🏗️ Chores & maintenance
+- ci: drop alpine/helm image, install helm on demand for shell executor (a18c755f)
+- docs(changelog): v2.5.7 [skip ci] (5372edf3)
+- ci: hard-reset local default branch to origin in all jobs (e65bc5e0)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.6...v2.5.7)
+
+---
+
+
+## v2.5.7 — 2026-05-03
+
+### 🐛 Fixes
+- fix(agent): route binary download + vault_addr via bootstrap URL, not mTLS port (cbfd3852)
+
 ### 🏗️ Chores & maintenance
 - ci: hard-reset local default branch to origin in all jobs (e65bc5e0)
 
