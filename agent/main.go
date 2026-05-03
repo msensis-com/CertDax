@@ -451,6 +451,22 @@ func writeFile(path, content string, perm os.FileMode) error {
 	return os.WriteFile(path, []byte(content), perm)
 }
 
+// splitPEMBlocks splits a concatenated PEM bundle into individual
+// "-----BEGIN ... -----END..." blocks. Whitespace between blocks is
+// tolerated. Empty input yields an empty slice.
+func splitPEMBlocks(pem string) []string {
+	const end = "-----END CERTIFICATE-----"
+	var out []string
+	for _, part := range strings.Split(pem, end) {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		out = append(out, part+"\n"+end+"\n")
+	}
+	return out
+}
+
 // runScript writes a script to a temp file and executes it.
 // On Linux/macOS, it runs with sh. On Windows, it runs with powershell.exe.
 func runScript(label string, id int, script string) error {
@@ -652,6 +668,19 @@ func (a *Agent) deployCertificate(deploymentID int) {
 				storeName = "Trusted Root Certification Authorities"
 			}
 			log.Printf("[INFO] Deployment %d: certificate installed in Windows cert store: %s", deploymentID, storeName)
+		}
+
+		// Also install issuer chain into Trusted Root so signature verification
+		// succeeds after a CA-rollover. certutil -addstore is idempotent and
+		// additive: existing CA entries are kept, new ones are appended.
+		if !certData.IsCA && certData.ChainPEM != "" {
+			for _, pem := range splitPEMBlocks(certData.ChainPEM) {
+				if err := deployToWindowsStore(pem, true); err != nil {
+					log.Printf("[WARN] Deployment %d: chain install into Root failed: %v", deploymentID, err)
+				} else {
+					log.Printf("[INFO] Deployment %d: issuer cert installed in Trusted Root store", deploymentID)
+				}
+			}
 		}
 	}
 

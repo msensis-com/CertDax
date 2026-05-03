@@ -759,6 +759,19 @@ export default function SelfSignedDetail() {
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
             />
             <p className="text-xs text-slate-500 mt-1">Between 1 and 3650 days</p>
+            {cert?.signed_by_ca_expires_at && (() => {
+              const caExpiry = new Date(cert.signed_by_ca_expires_at);
+              const requested = new Date(Date.now() + renewDays * 86400000);
+              if (requested > caExpiry) {
+                return (
+                  <div className="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                    <strong>Note:</strong> validity will be capped at the issuing CA's expiry: {caExpiry.toLocaleDateString()}.
+                    Renew the CA first to extend leaf validity beyond that date.
+                  </div>
+                );
+              }
+              return null;
+            })()}
             {cert?.is_ca && (
               <div className="flex items-center gap-3 mt-4">
                 <label className="relative inline-flex items-center cursor-pointer">

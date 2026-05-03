@@ -37,6 +37,7 @@ class SelfSignedResponse(BaseModel):
     is_ca: bool
     signed_by_ca_id: int | None = None
     signed_by_ca_name: str | None = None
+    signed_by_ca_expires_at: datetime | None = None
     auto_renew: bool
     renewal_threshold_days: int | None = None
     custom_oids: str | None = None
@@ -49,7 +50,7 @@ class SelfSignedResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
-    @field_validator("issued_at", "expires_at", "created_at", "updated_at", mode="before")
+    @field_validator("issued_at", "expires_at", "signed_by_ca_expires_at", "created_at", "updated_at", mode="before")
     @classmethod
     def ensure_utc(cls, v: datetime | None) -> datetime | None:
         if v is not None and isinstance(v, datetime) and v.tzinfo is None:

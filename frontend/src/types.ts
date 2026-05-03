@@ -186,6 +186,7 @@ export interface SelfSignedCertificate {
   is_ca: boolean;
   signed_by_ca_id: number | null;
   signed_by_ca_name: string | null;
+  signed_by_ca_expires_at: string | null;
   auto_renew: boolean;
   renewal_threshold_days: number | null;
   custom_oids: string | null;
