@@ -71,6 +71,7 @@ export default function K8sOperatorDetailPage() {
         wrap_token?: string;
         common_name?: string;
         ca_chain_pem?: string;
+        backend_url?: string;
         error?: string;
       };
     } | null) ?? {}
@@ -84,6 +85,7 @@ export default function K8sOperatorDetailPage() {
       wrap_token?: string;
       common_name?: string;
       ca_chain_pem?: string;
+      backend_url?: string;
       error?: string;
     };
   }>(initialCredentials.current);
@@ -153,6 +155,19 @@ export default function K8sOperatorDetailPage() {
     const wrapToken = enr!.wrap_token || '';
     const commonName = enr!.common_name || '';
     const caPem = (enr!.ca_chain_pem || '').trimEnd();
+    // Backend's AGENT_BACKEND_URL is the mTLS endpoint the heartbeat
+    // must hit (e.g. https://host:10443). The /api suffix is the same
+    // path layout as apiUrl, so we just append it.
+    let mtlsApiUrl = (enr!.backend_url || '').replace(/\/+$/, '');
+    if (mtlsApiUrl) {
+      mtlsApiUrl = `${mtlsApiUrl}/api`;
+      if (isLocal) {
+        mtlsApiUrl = mtlsApiUrl.replace(
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i,
+          'https://frontend.certdax.internal:8443',
+        );
+      }
+    }
 
     // Dev-only `--set` lines: pull the operator image from the host's local
     // store (loaded via `kind load docker-image`) and resolve the made-up
@@ -179,6 +194,7 @@ export default function K8sOperatorDetailPage() {
         `helm install certdax-operator ${chartRef} ${esc}`,
         `  --namespace certdax-system --create-namespace ${esc}`,
         `  --set certdax.apiUrl=${apiUrl} ${esc}`,
+        ...(mtlsApiUrl ? [`  --set certdax.mtlsApiUrl=${mtlsApiUrl} ${esc}`] : []),
         `  --set certdax.apiKey=${apiKey} ${esc}`,
         `  --set clusterName=${cluster} ${esc}`,
         `  --set vault.enabled=true ${esc}`,
@@ -198,7 +214,8 @@ export default function K8sOperatorDetailPage() {
     // uses [Environment]::CurrentDirectory, NOT $PWD — so we explicitly
     // resolve against $PWD to match helm's `./ca.pem` lookup.
     const caB64 = btoa(caPem + '\n');
-    return `[IO.File]::WriteAllBytes((Join-Path $PWD 'ca.pem'),[Convert]::FromBase64String("${caB64}"));helm install certdax-operator ${chartRef} --namespace certdax-system --create-namespace --set certdax.apiUrl=${apiUrl} --set certdax.apiKey=${apiKey} --set clusterName=${cluster} --set vault.enabled=true --set vault.addr=${vaultAddr} --set vault.roleId=${roleId} --set vault.wrapToken=${wrapToken} --set vault.commonName=${commonName}${devExtraPwsh} --set-file certdax.caBundle=./ca.pem`;
+    const pwshMtls = mtlsApiUrl ? ` --set certdax.mtlsApiUrl=${mtlsApiUrl}` : '';
+    return `[IO.File]::WriteAllBytes((Join-Path $PWD 'ca.pem'),[Convert]::FromBase64String("${caB64}"));helm install certdax-operator ${chartRef} --namespace certdax-system --create-namespace --set certdax.apiUrl=${apiUrl}${pwshMtls} --set certdax.apiKey=${apiKey} --set clusterName=${cluster} --set vault.enabled=true --set vault.addr=${vaultAddr} --set vault.roleId=${roleId} --set vault.wrapToken=${wrapToken} --set vault.commonName=${commonName}${devExtraPwsh} --set-file certdax.caBundle=./ca.pem`;
   }, [helmShell, credentials.apiKey, credentials.operatorToken, credentials.enrolment, operator?.cluster_name]);
 
   const fetchOperator = async () => {
