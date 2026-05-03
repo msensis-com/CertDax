@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.5.7 — 2026-05-03
+
+### 🐛 Fixes
+- fix(agent): route binary download + vault_addr via bootstrap URL, not mTLS port (cbfd3852)
+
+### 🏗️ Chores & maintenance
+- ci: hard-reset local default branch to origin in all jobs (e65bc5e0)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.6...v2.5.7)
+
+---
+
+
 ## v2.5.5 — 2026-05-02
 
 ### 🐛 Fixes
