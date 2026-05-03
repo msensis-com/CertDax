@@ -1,5 +1,31 @@
 # Changelog
 
+## v2.5.12 — 2026-05-03
+
+### 🐛 Fixes
+- fix(openbao): audit stanza takes two labels (type, path) (50125028)
+- fix(openbao): nest audit file_path under options block (cc0b8ff9)
+- fix(openbao): add path to audit stanza (a50d2298)
+- fix(openbao): add explicit type to audit stanza (a4f82a30)
+- fix(openbao): declare file audit device in server.hcl (1098b033)
+- fix(openbao): chown data/audit volumes from openbao-init (a869bad5)
+- fix(openbao-init): probe seal-status via HTTP, not bao CLI (4ebfa6c2)
+- fix(openbao-init): capture real bao exit code in wait_for_api (0dc99573)
+- fix(openbao): allow setuid/setgid caps so su-exec entrypoint works (f9e9eda2)
+
+### 🔧 Other changes
+- Set version to v2.5.11 [skip ci] (04af90e3)
+
+### 🏗️ Chores & maintenance
+- chore(openbao-init): surface real bao error when audit enable fails (81591dc0)
+- docs(changelog): v2.5.11 [skip ci] (17395a93)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.11...v2.5.12)
+
+---
+
+
 ## v2.5.11 — 2026-05-03
 
 ### ✨ Features
