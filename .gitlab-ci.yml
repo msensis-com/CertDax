@@ -50,7 +50,7 @@ mirror-base-images:
     - if: $MIRROR_BASE_IMAGES == "true"
   before_script:
     # Authenticate to the destination registry (ghcr.certdax.com).
-    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
     # Optionally authenticate to Docker Hub if creds are set; this lifts
     # the anonymous pull rate limit during the mirror copy.
     - |
@@ -164,7 +164,7 @@ update-version-and-build:
     # local default branch diverged from origin after a previous tag.
     - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
     # Login to GitLab container registry (push destination)
-    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
     # Login to Docker Hub (pull source) — lifts anonymous rate limit
     # and unbreaks buildx's manifest digest reads on busy runners.
     - |
