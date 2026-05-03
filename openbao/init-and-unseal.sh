@@ -48,6 +48,24 @@ KEY_THRESHOLD="${OPENBAO_KEY_THRESHOLD:-3}"
 mkdir -p "$KEYS_DIR"
 chmod 700 "$KEYS_DIR"
 
+# Fix ownership on the openbao-managed volumes. Fresh named volumes
+# inherit root:root ownership from the host, but the openbao server
+# inside the openbao container drops privileges to the unprivileged
+# 'openbao' user before touching them. Without this chown the very
+# first 'operator init' fails with:
+#     mkdir /openbao/data/core: permission denied
+#
+# We mount the same openbao-data + openbao-audit volumes here purely
+# so this one-shot can normalise their ownership; the server has
+# them mounted continuously and re-reads the directory on demand.
+if id openbao >/dev/null 2>&1; then
+  for d in /openbao/data /openbao/audit /openbao/keys; do
+    if [ -d "$d" ]; then
+      chown -R openbao:openbao "$d" 2>/dev/null || true
+    fi
+  done
+fi
+
 log() { echo "[openbao-init] $*" >&2; }
 
 # Pick a working HTTP client. The openbao image only ships wget

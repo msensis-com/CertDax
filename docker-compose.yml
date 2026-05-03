@@ -120,6 +120,8 @@ services:
       BAO_ADDR: http://openbao:8200
     volumes:
       - openbao-keys:/openbao/keys
+      - openbao-data:/openbao/data
+      - openbao-audit:/openbao/audit
       - vault-bootstrap:/vault-bootstrap
       - ./openbao/init-and-unseal.sh:/openbao/scripts/init-and-unseal.sh:ro
     depends_on:
