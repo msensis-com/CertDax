@@ -1,5 +1,27 @@
 # Changelog
 
+## v2.5.16 — 2026-05-03
+
+### ✨ Features
+- feat(frontend): pre-fill --set certdax.mtlsApiUrl in operator install command (ad6177db)
+
+### 🐛 Fixes
+- fix(operator): send mTLS heartbeat to dedicated mTLS endpoint (4bbe2565)
+
+### 🔧 Other changes
+- Set version to v2.5.14 [skip ci] (e7380035)
+- Set version to v2.5.13 [skip ci] (3b368941)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.14 [skip ci] (44b6474d)
+- docs(changelog): v2.5.13 [skip ci] (8af42917)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.15...v2.5.16)
+
+---
+
+
 ## v2.5.15 — 2026-05-03
 
 ### 🐛 Fixes
