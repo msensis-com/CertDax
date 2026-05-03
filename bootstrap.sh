@@ -231,4 +231,9 @@ awk \
 chmod 600 "$TARGET"
 
 echo "Generated $TARGET with random secrets (mode 0600)."
-echo "Next: docker compose up -d"
+echo
+echo "Next:"
+echo "  1. docker compose up -d"
+echo "  2. ./openbao/recovery.sh export ~/certdax-recovery.json"
+echo "     (move that file to your password manager / GPG vault —"
+echo "      it is your only way back if this host is destroyed)"

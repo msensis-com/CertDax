@@ -213,4 +213,10 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllLines((Resolve-Path -LiteralPath '.').Path + "\$Target", $out, $utf8NoBom)
 
 Write-Host "Generated $Target with random secrets."
-Write-Host "Next: docker compose up -d"
+Write-Host ""
+Write-Host "Next:"
+Write-Host "  1. docker compose up -d"
+Write-Host "  2. .\openbao\recovery.sh export $HOME\certdax-recovery.json"
+Write-Host "     (run from WSL or git-bash; move the file to your"
+Write-Host "      password manager — it is your only way back if"
+Write-Host "      this host is destroyed)"

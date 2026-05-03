@@ -20,8 +20,39 @@ chart in `helm/certdax/` instead.
 `openbao-init` writes the freshly generated unseal shares + root token
 to `openbao-keys/init.json` so the host can auto-unseal across reboots.
 This is the same trust model as cloud auto-unseal: anyone with `root`
-on the host (or who exfiltrates the volume) can unseal. To raise the
-bar, do **one** of these the moment you finish the first deploy:
+on the host (or who exfiltrates the volume) can unseal.
+
+### Step 1 — Always: export the recovery file (one command)
+
+The first thing to do after `docker compose up -d` succeeds:
+
+```bash
+make recovery-export FILE=~/certdax-recovery.json
+# or, piping straight into GPG so it's never written in plain text:
+./openbao/recovery.sh export - | gpg -e -r you@example.com \
+    > certdax-recovery.json.gpg
+```
+
+Move the resulting file off this host (password manager, GPG vault,
+hardware token). Without it, a disk loss costs you every CA private
+key CertDax has issued.
+
+To restore on a fresh box later:
+
+```bash
+git clone <repo> /opt/certdax && cd /opt/certdax
+make recovery-restore FILE=~/certdax-recovery.json
+docker compose up -d
+# openbao-init reads the shares from the file and unseals automatically
+```
+
+### Step 2 — Optionally: raise the bar further
+
+The recovery file alone is enough operational safety for most
+self-hosted deployments. If you also want to make sure the host can
+*not* unseal on its own (so a stolen disk image is useless without
+your manual input), do **one** of the following. Both rely on having
+exported the recovery file in step 1.
 
 ### Option A — Manual share for the last unseal step (recommended)
 
