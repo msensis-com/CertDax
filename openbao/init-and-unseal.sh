@@ -201,9 +201,14 @@ case "$audit_list" in
     ;;
   *)
     log "enabling file audit device at $AUDIT_LOG_PATH"
-    if ! bao audit enable -path="$AUDIT_DEVICE_NAME" file \
-         file_path="$AUDIT_LOG_PATH" >/dev/null 2>&1; then
+    audit_err="$(bao audit enable -path="$AUDIT_DEVICE_NAME" file \
+         file_path="$AUDIT_LOG_PATH" 2>&1 >/dev/null)" || true
+    if bao audit list -format=json 2>/dev/null \
+         | grep -q "\"$AUDIT_DEVICE_NAME/\""; then
+      log "audit device enabled"
+    else
       log "WARNING: failed to enable audit device — continuing without it"
+      [ -n "$audit_err" ] && log "  bao said: $audit_err"
     fi
     ;;
 esac
