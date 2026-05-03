@@ -38,9 +38,8 @@ ui = false
 // 'type' field selects the backend. The file lives on a dedicated
 // openbao-audit volume that is chowned to the openbao user by
 // the openbao-init one-shot before the server is initialised.
-audit "file" {
-  type = "file"
-  path = "file/"
+audit "file" "audit-log" {
+  description = "File audit device for the docker-compose deployment"
   options = {
     file_path = "/openbao/audit/audit.log"
   }

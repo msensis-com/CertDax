@@ -40,7 +40,7 @@ KEYS_DIR="/openbao/keys"
 INIT_FILE="$KEYS_DIR/init.json"
 ROOT_TOKEN_FILE="/vault-bootstrap/root_token"
 AUDIT_LOG_PATH="/openbao/audit/audit.log"
-AUDIT_DEVICE_NAME="file"
+AUDIT_DEVICE_NAME="audit-log"
 
 KEY_SHARES="${OPENBAO_KEY_SHARES:-5}"
 KEY_THRESHOLD="${OPENBAO_KEY_THRESHOLD:-3}"
