@@ -193,23 +193,17 @@ fi
 export BAO_TOKEN="$root_token"
 export VAULT_TOKEN="$root_token"
 
-# Enable the file audit device (idempotent).
+# Audit device is now configured declaratively in openbao/server.hcl
+# ('audit "file" { file_path = ... }'). OpenBao 2.5+ disabled the API
+# 'audit enable' path. We just confirm it shows up in the listing.
 audit_list="$(bao audit list -format=json 2>/dev/null || echo '{}')"
 case "$audit_list" in
   *"$AUDIT_DEVICE_NAME/"*)
-    log "audit device $AUDIT_DEVICE_NAME/ already enabled"
+    log "audit device $AUDIT_DEVICE_NAME/ active"
     ;;
   *)
-    log "enabling file audit device at $AUDIT_LOG_PATH"
-    audit_err="$(bao audit enable -path="$AUDIT_DEVICE_NAME" file \
-         file_path="$AUDIT_LOG_PATH" 2>&1 >/dev/null)" || true
-    if bao audit list -format=json 2>/dev/null \
-         | grep -q "\"$AUDIT_DEVICE_NAME/\""; then
-      log "audit device enabled"
-    else
-      log "WARNING: failed to enable audit device — continuing without it"
-      [ -n "$audit_err" ] && log "  bao said: $audit_err"
-    fi
+    log "WARNING: audit device $AUDIT_DEVICE_NAME/ not active"
+    log "  expected via 'audit \"file\"' stanza in openbao/server.hcl"
     ;;
 esac
 

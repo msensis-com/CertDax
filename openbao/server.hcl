@@ -32,3 +32,11 @@ api_addr     = "http://openbao:8200"
 cluster_addr = "http://openbao:8201"
 
 ui = false
+
+// Audit device: declarative since OpenBao 2.5 disabled enabling
+// audit devices over the API. The file path lives on a dedicated
+// openbao-audit volume that is chowned to the openbao user by
+// the openbao-init one-shot before the server is initialised.
+audit "file" {
+  file_path = "/openbao/audit/audit.log"
+}
