@@ -281,7 +281,22 @@ update-version-and-build:
         echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
       else
         git commit -m "Set version to ${CI_COMMIT_TAG} [skip ci]"
-        git push origin "$CI_DEFAULT_BRANCH"
+        # A parallel pipeline (e.g. on the same branch) may have advanced
+        # origin/$CI_DEFAULT_BRANCH while this multi-arch build was running.
+        # Rebase on top and retry a few times before giving up.
+        for attempt in 1 2 3 4 5; do
+          if git push origin "$CI_DEFAULT_BRANCH"; then
+            break
+          fi
+          echo "Push rejected (attempt $attempt); rebasing on latest origin/$CI_DEFAULT_BRANCH and retrying..."
+          git fetch origin "$CI_DEFAULT_BRANCH"
+          git rebase "origin/$CI_DEFAULT_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+          if [ "$attempt" = "5" ]; then
+            echo "Failed to push version bump after 5 attempts." >&2
+            exit 1
+          fi
+          sleep 3
+        done
       fi
 
 # Packages both Helm charts and uploads them to the GitLab Helm package
@@ -502,5 +517,17 @@ create-release:
         echo "CHANGELOG.md unchanged; skipping commit."
       else
         git commit -m "docs(changelog): ${TAG} [skip ci]"
-        git push origin "$CI_DEFAULT_BRANCH"
+        for attempt in 1 2 3 4 5; do
+          if git push origin "$CI_DEFAULT_BRANCH"; then
+            break
+          fi
+          echo "Push rejected (attempt $attempt); rebasing on latest origin/$CI_DEFAULT_BRANCH and retrying..."
+          git fetch origin "$CI_DEFAULT_BRANCH"
+          git rebase "origin/$CI_DEFAULT_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+          if [ "$attempt" = "5" ]; then
+            echo "Failed to push CHANGELOG after 5 attempts." >&2
+            exit 1
+          fi
+          sleep 3
+        done
       fi
