@@ -50,23 +50,33 @@ chmod 700 "$KEYS_DIR"
 
 log() { echo "[openbao-init] $*" >&2; }
 
+# Pick a working HTTP client. The openbao image only ships wget
+# (busybox), but be defensive about that.
+if command -v wget >/dev/null 2>&1; then
+  http_get() { wget -q -O- "$1"; }
+elif command -v curl >/dev/null 2>&1; then
+  http_get() { curl -fsS "$1"; }
+else
+  echo "[openbao-init] FATAL: neither wget nor curl available" >&2
+  exit 1
+fi
+
+# Hit /v1/sys/seal-status to learn whether the api is up. Output
+# (when reachable) is JSON like {"initialized":false,"sealed":true,...}.
+seal_status_body() {
+  http_get "$VAULT_ADDR/v1/sys/seal-status" 2>/dev/null || true
+}
+
 wait_for_api() {
   i=0
   while :; do
-    # Capture bao's real exit code (without `!` negation rewriting $?).
-    if bao status -format=json >/dev/null 2>&1; then
-      return 0
-    fi
-    rc=$?
-    # Exit 2 = reachable but sealed/uninitialised — exactly the state
-    # we care about, since this script's whole purpose is to drive it
-    # forward from there.
-    if [ "$rc" = "2" ]; then
-      return 0
-    fi
+    body="$(seal_status_body)"
+    case "$body" in
+      *'"sealed"'*) return 0 ;;
+    esac
     i=$((i + 1))
     if [ "$i" -gt 60 ]; then
-      log "timed out waiting for openbao at $VAULT_ADDR (last rc=$rc)"
+      log "timed out waiting for openbao at $VAULT_ADDR"
       exit 1
     fi
     sleep 1
@@ -93,14 +103,14 @@ json_unseal_keys() {
 }
 
 current_sealed() {
-  bao status -format=json 2>/dev/null \
+  seal_status_body \
     | tr -d '\n' \
     | sed -n 's/.*"sealed":\s*\(true\|false\).*/\1/p'
 }
 
 wait_for_api
 
-initialised="$(bao status -format=json 2>/dev/null \
+initialised="$(seal_status_body \
   | tr -d '\n' \
   | sed -n 's/.*"initialized":\s*\(true\|false\).*/\1/p' || true)"
 
