@@ -741,17 +741,15 @@ cve-scan:
           if [ "$c" -eq 0 ] && [ "$h" -eq 0 ]; then
             echo "    <p class=\"ok\">No HIGH or CRITICAL fixed vulnerabilities found.</p>"
           else
-            cat <<TABLE_HEAD
-            <table>
-              <tr>
-                <th>Severity</th>
-                <th>CVE</th>
-                <th>Package</th>
-                <th>Installed</th>
-                <th>Fixed in</th>
-                <th>Title</th>
-              </tr>
-TABLE_HEAD
+            echo "    <table>"
+            echo "      <tr>"
+            echo "        <th>Severity</th>"
+            echo "        <th>CVE</th>"
+            echo "        <th>Package</th>"
+            echo "        <th>Installed</th>"
+            echo "        <th>Fixed in</th>"
+            echo "        <th>Title</th>"
+            echo "      </tr>"
             # Render one row per vulnerability, deduplicated on (CVE, pkg, version).
             jq -r '
               [ .Results[]?.Vulnerabilities[]?
