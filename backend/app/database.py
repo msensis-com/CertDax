@@ -411,6 +411,14 @@ def _migrate_db():
                 conn.execute(text("ALTER TABLE certificates ADD COLUMN organization VARCHAR(200)"))
             if "organizational_unit" not in cert_columns:
                 conn.execute(text("ALTER TABLE certificates ADD COLUMN organizational_unit VARCHAR(200)"))
+            if "key_algorithm" not in cert_columns:
+                # Existing rows pre-date the column; they were issued
+                # with RSA-4096 (the previous hardcoded default), so
+                # backfill with 'rsa-4096' to keep renewals stable.
+                # New rows default to 'ecdsa' via the SQLAlchemy model.
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN key_algorithm VARCHAR(20) NOT NULL DEFAULT 'rsa-4096'"
+                ))
 
     # --- Email template recipient routing ---
     if "email_templates" in existing_tables:

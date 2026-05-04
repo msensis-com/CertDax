@@ -32,6 +32,32 @@ def generate_rsa_key(key_size: int = 4096) -> rsa.RSAPrivateKey:
     return rsa.generate_private_key(public_exponent=65537, key_size=key_size)
 
 
+def generate_certificate_key(algorithm: str | None):
+    """Generate a leaf-certificate keypair.
+
+    ``algorithm`` accepts:
+      - ``"ecdsa"`` / ``"ec"`` / ``"ec-p256"`` → ECDSA P-256 (default,
+        smaller + faster handshakes; supported by Let's Encrypt and
+        every modern client)
+      - ``"ec-p384"`` → ECDSA P-384
+      - ``"rsa"`` / ``"rsa-2048"`` → RSA 2048
+      - ``"rsa-4096"`` → RSA 4096
+      - ``None`` or empty → ECDSA P-256
+    """
+    key = (algorithm or "ecdsa").strip().lower()
+    if key in ("ecdsa", "ec", "ec-p256", "p256", "ecdsa-p256"):
+        return ec.generate_private_key(ec.SECP256R1())
+    if key in ("ec-p384", "p384", "ecdsa-p384"):
+        return ec.generate_private_key(ec.SECP384R1())
+    if key in ("rsa", "rsa-2048"):
+        return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    if key == "rsa-4096":
+        return rsa.generate_private_key(public_exponent=65537, key_size=4096)
+    # Unknown — fall back to the secure default rather than raising so
+    # an old DB row with a stale value doesn't break renewals.
+    return ec.generate_private_key(ec.SECP256R1())
+
+
 def serialize_private_key(key) -> str:
     return key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -97,7 +123,7 @@ def sign_jws(
 
 
 def create_csr(
-    private_key: rsa.RSAPrivateKey,
+    private_key: rsa.RSAPrivateKey | ec.EllipticCurvePrivateKey,
     domains: list[str],
     custom_oids: list[dict] | None = None,
     country: str | None = None,
@@ -143,8 +169,22 @@ def create_csr(
                 x509.ExtendedKeyUsage(eku_list), critical=False
             )
 
-    csr = builder.sign(private_key, hashes.SHA256())
+    csr = builder.sign(private_key, _csr_hash_for_key(private_key))
     return csr.public_bytes(serialization.Encoding.DER)
+
+
+def _csr_hash_for_key(private_key) -> hashes.HashAlgorithm:
+    """Pick a sensible hash for the CSR signature based on the key.
+
+    ECDSA keys must be signed with a hash whose digest is at least the
+    curve size (RFC 5480 / SEC1). For RSA we keep SHA-256 — every CA in
+    the wild accepts that, while SHA-1 is dead.
+    """
+    if isinstance(private_key, ec.EllipticCurvePrivateKey):
+        bits = private_key.curve.key_size
+        if bits >= 384:
+            return hashes.SHA384()
+    return hashes.SHA256()
 
 
 def parse_certificate_dates(pem_data: str) -> tuple:

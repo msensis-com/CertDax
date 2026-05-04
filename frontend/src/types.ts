@@ -17,6 +17,7 @@ export interface Certificate {
   locality: string | null;
   organization: string | null;
   organizational_unit: string | null;
+  key_algorithm?: string | null;
   error_message: string | null;
   created_by_username: string | null;
   modified_by_username: string | null;

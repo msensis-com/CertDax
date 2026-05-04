@@ -22,6 +22,11 @@ class CertificateRequest(BaseModel):
     locality: str | None = None
     organization: str | None = None
     organizational_unit: str | None = None
+    # ECDSA (P-256) by default — smaller certs, faster handshakes,
+    # supported by Let's Encrypt and every other modern ACME CA. Set to
+    # "rsa" or "rsa-2048" / "rsa-4096" if a downstream client cannot
+    # do ECDSA (almost never the case in 2026).
+    key_algorithm: str = "ecdsa"
 
 
 class CertificateResponse(BaseModel):
@@ -43,6 +48,7 @@ class CertificateResponse(BaseModel):
     locality: str | None = None
     organization: str | None = None
     organizational_unit: str | None = None
+    key_algorithm: str | None = None
     error_message: str | None = None
     created_by_username: str | None = None
     modified_by_username: str | None = None

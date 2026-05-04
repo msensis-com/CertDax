@@ -8,8 +8,7 @@ import httpx
 from app.utils.crypto import (
     base64url_encode,
     create_csr,
-    generate_ec_key,
-    generate_rsa_key,
+    generate_certificate_key,
     get_jwk,
     jwk_thumbprint,
     load_private_key,
@@ -260,6 +259,7 @@ class AcmeClient:
         locality: str | None = None,
         organization: str | None = None,
         organizational_unit: str | None = None,
+        key_algorithm: str | None = "ecdsa",
     ) -> tuple[str, str, str]:
         if not self.directory:
             await self.fetch_directory()
@@ -297,7 +297,11 @@ class AcmeClient:
                 except Exception as e:
                     logger.warning(f"Failed to cleanup DNS record: {e}")
 
-        private_key = generate_rsa_key()
+        # Default to ECDSA P-256 — Let's Encrypt and every other ACME CA
+        # in production support it, handshakes are ~10x cheaper, and the
+        # cert is ~5x smaller. RSA stays available as an opt-in fallback
+        # for clients still stuck on RSA-only TLS stacks.
+        private_key = generate_certificate_key(key_algorithm)
         csr_der = create_csr(
             private_key, domains, custom_oids=custom_oids,
             country=country, state=state, locality=locality, organization=organization,

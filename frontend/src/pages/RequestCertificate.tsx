@@ -25,6 +25,10 @@ export default function RequestCertificate() {
   const [dnsProviderId, setDnsProviderId] = useState<number | ''>('');
   const [autoRenew, setAutoRenew] = useState(true);
   const [renewalThresholdDays, setRenewalThresholdDays] = useState('');
+  // Default ECDSA P-256: smaller cert, faster handshake, supported by
+  // Let's Encrypt and every other modern ACME CA. Falls back to RSA-2048
+  // if the user explicitly asks for it.
+  const [keyAlgorithm, setKeyAlgorithm] = useState('ecdsa');
   const [customOids, setCustomOids] = useState<OidEntry[]>([]);
   const [showOids, setShowOids] = useState(false);
   const [showSubject, setShowSubject] = useState(false);
@@ -97,6 +101,7 @@ export default function RequestCertificate() {
       dns_provider_id: challengeType === 'dns-01' ? dnsProviderId || null : null,
       auto_renew: autoRenew,
       renewal_threshold_days: autoRenew && renewalThresholdDays ? parseInt(renewalThresholdDays) : null,
+      key_algorithm: keyAlgorithm,
       custom_oids: validOids.length > 0 ? validOids : null,
       country: country.trim() || null,
       state: stateProvince.trim() || null,
@@ -391,6 +396,26 @@ export default function RequestCertificate() {
                   <span className="text-sm">HTTP-01</span>
                 </label>
               </div>
+            </div>
+
+            {/* Key algorithm */}
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-2">
+                Key algorithm
+              </label>
+              <select
+                value={keyAlgorithm}
+                onChange={(e) => setKeyAlgorithm(e.target.value)}
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white"
+              >
+                <option value="ecdsa">ECDSA P-256 (recommended)</option>
+                <option value="ec-p384">ECDSA P-384</option>
+                <option value="rsa-2048">RSA 2048</option>
+                <option value="rsa-4096">RSA 4096</option>
+              </select>
+              <p className="mt-1 text-xs text-slate-400">
+                ECDSA produces smaller certificates and faster TLS handshakes. Use RSA only if a downstream client cannot validate ECDSA.
+              </p>
             </div>
 
             {/* DNS Provider */}

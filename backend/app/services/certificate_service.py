@@ -164,6 +164,7 @@ async def process_certificate_request(cert_id: int):
                 locality=cert.locality,
                 organization=cert.organization,
                 organizational_unit=cert.organizational_unit,
+                key_algorithm=cert.key_algorithm,
             )
 
             issued_at, expires_at = parse_certificate_dates(cert_pem)
