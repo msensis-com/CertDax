@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.7.0 — 2026-05-04
+
+### ✨ Features
+- feat(certs): add ECDSA support to ACME issuance with RSA fallback (d9f541de)
+
+### 🔧 Other changes
+- Set version to v2.6.0 [skip ci] (58129184)
+- Set version to v2.6.0 [skip ci] (b80b0771)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.6.0 [skip ci] (55bc47f8)
+- docs(changelog): v2.6.0 [skip ci] (5a0aaed9)
+- ci: install latest stable Go on shell runner for go-deps job (b2dc87ff)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.6.0...v2.7.0)
+
+---
+
+
 ## v2.6.0 — 2026-05-04
 
 ### ✨ Features
