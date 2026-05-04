@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.7.4 — 2026-05-04
+
+### 🐛 Fixes
+- fix(self-signed): default to ECDSA P-256 instead of P-384 (7c3660662)
+
+### 🔧 Other changes
+- Set version to v2.7.3 [skip ci] (f6c100829)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.7.3 [skip ci] (7aae047e3)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.7.3...v2.7.4)
+
+---
+
+
 ## v2.7.3 — 2026-05-04
 
 ### ✨ Features
