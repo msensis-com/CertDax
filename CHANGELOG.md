@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.7.2 — 2026-05-04
+
+### 🐛 Fixes
+- fix(agent): route Windows chain certs to correct store (5a7c85056)
+
+### 🔧 Other changes
+- Set version to v2.7.1 [skip ci] (aa6901e3d)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.7.1 [skip ci] (fdec062be)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.7.1...v2.7.2)
+
+---
+
+
 ## v2.7.1 — 2026-05-04
 
 ### ✨ Features
