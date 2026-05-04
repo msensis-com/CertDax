@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.5.21 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.20 [skip ci] (eea63a04)
+
+### 🏗️ Chores & maintenance
+- ci(cve-scan): publish badge + report to dedicated 'badges' branch for inline rendering (ed33de55)
+- docs(changelog): v2.5.20 [skip ci] (b1020490)
+- ci(cve-scan): generate HTML report and host on Generic Package Registry (069b1b29)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.20...v2.5.21)
+
+---
+
+
 ## v2.5.20 — 2026-05-04
 
 ### 🔧 Other changes
