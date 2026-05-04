@@ -11,7 +11,7 @@
 # Windows users without ``make``: see setup.cmd, or run
 # ``.\bootstrap.ps1; docker compose up -d`` manually.
 
-.PHONY: help setup up down clean logs ps restart pull rebuild upgrade
+.PHONY: help setup up down clean logs ps restart pull rebuild upgrade recovery-export recovery-restore
 
 help:
 	@echo "CertDax targets:"
@@ -25,6 +25,17 @@ help:
 	@echo "  make pull      - docker compose pull"
 	@echo "  make rebuild   - docker compose up -d --build"
 	@echo "  make upgrade   - pull latest images and restart containers"
+	@echo ""
+	@echo "  make recovery-export FILE=<path>"
+	@echo "                 - export the openbao recovery file (unseal"
+	@echo "                   shares + root token) so you can restore the"
+	@echo "                   stack after a disk loss. Default path:"
+	@echo "                   certdax-recovery-<UTC-timestamp>.json"
+	@echo "  make recovery-restore FILE=<path>"
+	@echo "                 - restore a recovery file into a fresh"
+	@echo "                   openbao-keys volume on this host. Use '-'"
+	@echo "                   for FILE to read from stdin (e.g. piped"
+	@echo "                   through gpg -d)."
 
 # bootstrap.sh is idempotent — second run is a no-op unless --force.
 setup:
@@ -57,3 +68,13 @@ rebuild:
 upgrade:
 	docker compose pull
 	docker compose up -d
+
+recovery-export:
+	@./openbao/recovery.sh export $(FILE)
+
+recovery-restore:
+	@if [ -z "$(FILE)" ]; then \
+		echo "FILE=<path> is required (use FILE=- to read from stdin)"; \
+		exit 1; \
+	fi
+	@./openbao/recovery.sh restore $(FILE) $(if $(FORCE),--force,)

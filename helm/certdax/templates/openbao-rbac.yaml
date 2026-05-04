@@ -50,6 +50,7 @@ rules:
     resources: ["secrets"]
     resourceNames:
       - {{ include "certdax.openbaoKeysSecretName" . }}
+      - {{ include "certdax.fullname" . }}-frontend-bootstrap
     verbs: ["get", "patch", "update"]
   - apiGroups: [""]
     resources: ["secrets"]
@@ -69,6 +70,30 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: {{ include "certdax.openbaoBootstrapSAName" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "certdax.openbaoBootstrapSAName" . }}
+    namespace: {{ .Release.Namespace }}
+---
+# Historically the bootstrap Job wrote its own SA JWT into Vault as
+# ``token_reviewer_jwt``, which required this ClusterRoleBinding for
+# the kubernetes auth method to work. As of v2.5.3 the bootstrap
+# explicitly clears ``token_reviewer_jwt`` so OpenBao uses its own
+# pod ServiceAccount token (which is continuously rotated by kubelet
+# and never expires from under us). The binding is kept for
+# defence-in-depth: if a future bootstrap reverts that decision it
+# still works without manual RBAC fixes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "certdax.openbaoBootstrapSAName" . }}-auth-delegator
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openbao-bootstrap
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
 subjects:
   - kind: ServiceAccount
     name: {{ include "certdax.openbaoBootstrapSAName" . }}

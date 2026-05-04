@@ -40,9 +40,18 @@ func newVaultClient(addr string, caPEM []byte) *vaultClient {
 		// transport defaults are sane for short-lived API calls.
 		ResponseHeaderTimeout: 15 * time.Second,
 	}
-	if strings.HasPrefix(addr, "https://") && len(caPEM) > 0 {
-		pool := x509.NewCertPool()
-		pool.AppendCertsFromPEM(caPEM)
+	if strings.HasPrefix(addr, "https://") {
+		// Start from the system trust store so public CAs (e.g. Let's
+		// Encrypt) protecting the bootstrap URL are accepted, then add
+		// the operator-supplied CA chain (used for the internal mTLS
+		// endpoint).
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if len(caPEM) > 0 {
+			pool.AppendCertsFromPEM(caPEM)
+		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
 	return &vaultClient{

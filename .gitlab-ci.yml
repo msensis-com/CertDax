@@ -2,19 +2,13 @@ stages:
   - update-deps
   - sync
   - build
+  - scan
   - release
 
 # ---------------------------------------------------------------------------
 # Reusable snippet: install (or update) the latest stable Go release into
 # $HOME/.local/go for the gitlab-runner shell user. Idempotent — only
 # downloads when a newer version is available on go.dev.
-#
-# Usage in a job:
-#   before_script:
-#     - !reference [.install-latest-go, before_script]
-#   script:
-#     - go version
-#     - ...
 # ---------------------------------------------------------------------------
 .install-latest-go:
   before_script:
@@ -23,7 +17,6 @@ stages:
       GO_ROOT="$HOME/.local/go"
       mkdir -p "$HOME/.local"
 
-      # Detect host arch (amd64 / arm64) for the Go tarball.
       case "$(uname -m)" in
         x86_64|amd64) GO_ARCH=amd64 ;;
         aarch64|arm64) GO_ARCH=arm64 ;;
@@ -31,9 +24,7 @@ stages:
       esac
 
       LATEST=$(curl -fsSL "https://go.dev/VERSION?m=text" | head -n1)
-      if [ -z "$LATEST" ]; then
-        echo "Could not fetch latest Go version from go.dev"; exit 1
-      fi
+      [ -n "$LATEST" ] || { echo "Could not fetch latest Go version"; exit 1; }
       echo "Latest upstream Go: $LATEST"
 
       CURRENT=""
@@ -44,17 +35,14 @@ stages:
 
       if [ "$CURRENT" != "$LATEST" ]; then
         echo "Installing $LATEST into $GO_ROOT ..."
-        TARBALL="${LATEST}.linux-${GO_ARCH}.tar.gz"
         TMP=$(mktemp -d)
-        curl -fsSL "https://go.dev/dl/${TARBALL}" -o "$TMP/go.tgz"
+        curl -fsSL "https://go.dev/dl/${LATEST}.linux-${GO_ARCH}.tar.gz" -o "$TMP/go.tgz"
         rm -rf "$GO_ROOT"
         tar -C "$HOME/.local" -xzf "$TMP/go.tgz"
         rm -rf "$TMP"
       else
         echo "Go is already at the latest version."
       fi
-    # Persist Go in PATH for subsequent script lines (each line is a fresh
-    # shell, so we write a small env file the script: section sources).
     - |
       cat > "$CI_PROJECT_DIR/.go-env.sh" <<'EOF'
       export PATH="$HOME/.local/go/bin:$HOME/go/bin:$PATH"
@@ -68,9 +56,9 @@ stages:
 # variable UPDATE_GO_DEPS=true, running weekly or monthly.
 #
 # NOTE: this runner uses the *shell* executor, so the `image:` directive is
-# ignored. Instead we install the latest stable Go release into
-# $HOME/.local/go on each run (idempotent — only re-downloads when a newer
-# version is published upstream).
+# ignored. We install the latest stable Go release into $HOME/.local/go on
+# each run (idempotent — only re-downloads when a newer upstream version
+# is published).
 update-go-dependencies:
   stage: update-deps
   rules:
@@ -80,29 +68,171 @@ update-go-dependencies:
     - git config user.name "CertDax CI"
     - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git fetch origin
-    - git checkout "$CI_DEFAULT_BRANCH"
-    - git pull origin "$CI_DEFAULT_BRANCH"
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
     - !reference [.install-latest-go, before_script]
   script:
     - . "$CI_PROJECT_DIR/.go-env.sh"
     - cd kubernetes-operator
     - go get -u ./...
     - go mod tidy
+    - |
+      # Run govulncheck against the (now updated) module to ensure the new
+      # dependency set is free of known Go vulnerabilities. Fails the job
+      # if any are found — operator should not be released with known CVEs.
+      go install golang.org/x/vuln/cmd/govulncheck@latest
+      "$HOME/go/bin/govulncheck" ./...
+    - |
+      # Keep the operator builder image in sync with go.mod's Go version.
+      GO_MM=$(awk '/^go /{print $2; exit}' go.mod | cut -d. -f1,2)
+      sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" Dockerfile
+      echo "Dockerfile pinned to golang:${GO_MM}-alpine"
     - cd ..
     - |
-      if git diff --quiet kubernetes-operator/go.mod kubernetes-operator/go.sum; then
+      if git diff --quiet kubernetes-operator/go.mod kubernetes-operator/go.sum kubernetes-operator/Dockerfile; then
         echo "No dependency updates available."
       else
-        git add kubernetes-operator/go.mod kubernetes-operator/go.sum
-        git commit -m "chore(operator): update Go dependencies [skip ci]"
+        git add kubernetes-operator/go.mod kubernetes-operator/go.sum kubernetes-operator/Dockerfile
+        git commit -m "chore(operator): update Go dependencies + sync builder image [skip ci]"
         git push origin "$CI_DEFAULT_BRANCH"
         echo "Dependency updates committed and pushed."
       fi
 
-# Mirrors upstream base images into ghcr.certdax.com/library so CI builds
-# do not depend on Docker Hub's anonymous pull rate limit. Schedule this
-# alongside update-go-dependencies (Settings → CI/CD → Schedules) with
-# variable MIRROR_BASE_IMAGES=true running weekly.
+# Runs on a schedule to update Python (pip) dependencies for the backend.
+# Set up a pipeline schedule with variable UPDATE_PY_DEPS=true.
+update-python-dependencies:
+  stage: update-deps
+  rules:
+    - if: $UPDATE_PY_DEPS == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      command -v python3 >/dev/null || { echo "python3 not installed on runner"; exit 1; }
+      cd backend
+      python3 -m venv .venv-update
+      # shellcheck disable=SC1091
+      . .venv-update/bin/activate
+      pip install --quiet --upgrade pip pip-tools
+      # If requirements.txt was hand-written (no pip-compile header), we
+      # only bump unpinned ranges. With pip-tools we re-resolve to the
+      # latest compatible versions.
+      if head -n5 requirements.txt | grep -q 'pip-compile'; then
+        if [ -f requirements.in ]; then
+          pip-compile --upgrade --quiet --output-file requirements.txt requirements.in
+        else
+          pip-compile --upgrade --quiet requirements.txt
+        fi
+      else
+        # Strategy: install fresh, then freeze the latest matching versions.
+        pip install --quiet --upgrade -r requirements.txt
+        pip freeze --exclude pip --exclude pip-tools --exclude setuptools --exclude wheel \
+          | sort -f > requirements.txt.new
+        mv requirements.txt.new requirements.txt
+      fi
+      deactivate
+      rm -rf .venv-update
+      cd ..
+    - |
+      if git diff --quiet backend/requirements.txt; then
+        echo "No Python dependency updates available."
+      else
+        git add backend/requirements.txt
+        git commit -m "chore(backend): update Python dependencies [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+        echo "Python dependency updates committed and pushed."
+      fi
+
+# Runs on a schedule to update Node (npm) dependencies for the frontend.
+# Set up a pipeline schedule with variable UPDATE_NODE_DEPS=true.
+update-node-dependencies:
+  stage: update-deps
+  rules:
+    - if: $UPDATE_NODE_DEPS == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      command -v npm >/dev/null || { echo "npm not installed on runner"; exit 1; }
+      cd frontend
+      # `npm update` respects semver ranges in package.json; for a more
+      # aggressive bump use `npx -y npm-check-updates -u && npm install`.
+      if [ "${NPM_AGGRESSIVE_UPDATE:-false}" = "true" ]; then
+        npx -y npm-check-updates -u
+        npm install --no-audit --no-fund
+      else
+        npm update --no-audit --no-fund
+      fi
+      # Surface advisories in the job log; do not fail the job — the CVE
+      # scan job is the gating mechanism.
+      npm audit --omit=dev || true
+      cd ..
+    - |
+      if git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
+        echo "No Node dependency updates available."
+      else
+        git add frontend/package.json frontend/package-lock.json 2>/dev/null || git add frontend/package.json
+        git commit -m "chore(frontend): update Node dependencies [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+        echo "Node dependency updates committed and pushed."
+      fi
+
+# Scheduled job that bumps the patch version and pushes a new release
+# tag. The tag-pipeline (update-version-and-build) builds with --pull,
+# refreshing all base image layers and picking up upstream OS security
+# patches (apt-get upgrade / apk upgrade run as part of each Dockerfile).
+#
+# Set up a pipeline schedule with variable REBUILD_IMAGES=true running
+# weekly. Combined with apt/apk upgrade in the Dockerfiles this keeps
+# the published images patched against the latest known CVEs without
+# requiring code changes.
+rebuild-images:
+  stage: update-deps
+  rules:
+    - if: $REBUILD_IMAGES == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin --tags --prune
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+      if [ -z "$LATEST" ]; then
+        echo "No existing semver tags found — aborting."
+        exit 1
+      fi
+      echo "Latest tag: $LATEST"
+
+      MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+      MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+      PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+      NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+      echo "New tag: $NEW"
+
+      git tag -a "$NEW" -m "Scheduled rebuild for CVE patches"
+      git push origin "$NEW"
+      echo "Pushed $NEW — tag pipeline will rebuild images with --pull (fresh base layers + apt/apk upgrade)."
+
+# Mirrors upstream base images into ghcr.certdax.com/certdax/certdax/library
+# so CI builds do not depend on Docker Hub's anonymous pull rate limit.
+# The path is nested under the existing GitLab project because GitLab's
+# Container Registry only accepts pushes to paths that match a real
+# project (top-level "library/" / "distroless/" would 401 with
+# insufficient_scope). Schedule this alongside update-go-dependencies
+# (Settings → CI/CD → Schedules) with variable MIRROR_BASE_IMAGES=true
+# running weekly.
 #
 # Uses `docker buildx imagetools create` which copies the multi-arch
 # manifest list directly registry-to-registry — no local pulls, no QEMU.
@@ -112,7 +242,7 @@ mirror-base-images:
     - if: $MIRROR_BASE_IMAGES == "true"
   before_script:
     # Authenticate to the destination registry (ghcr.certdax.com).
-    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
     # Optionally authenticate to Docker Hub if creds are set; this lifts
     # the anonymous pull rate limit during the mirror copy.
     - |
@@ -126,12 +256,12 @@ mirror-base-images:
       # Source → destination mirror table. Edit this list when bumping
       # base image versions in any Dockerfile across the repo.
       MIRRORS=(
-        "docker.io/library/golang:1.23-alpine|ghcr.certdax.com/library/golang:1.23-alpine"
-        "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/library/golang:1.24-alpine"
-        "docker.io/library/node:24-alpine|ghcr.certdax.com/library/node:24-alpine"
-        "docker.io/library/python:3.13-slim|ghcr.certdax.com/library/python:3.13-slim"
-        "docker.io/library/nginx:alpine|ghcr.certdax.com/library/nginx:alpine"
-        "gcr.io/distroless/static:nonroot|ghcr.certdax.com/distroless/static:nonroot"
+        "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.24-alpine"
+        "docker.io/library/golang:1.26-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.26-alpine"
+        "docker.io/library/node:24-alpine|ghcr.certdax.com/certdax/certdax/library/node:24-alpine"
+        "docker.io/library/python:3.13-slim|ghcr.certdax.com/certdax/certdax/library/python:3.13-slim"
+        "docker.io/library/nginx:alpine|ghcr.certdax.com/certdax/certdax/library/nginx:alpine"
+        "gcr.io/distroless/static:nonroot|ghcr.certdax.com/certdax/certdax/distroless/static:nonroot"
       )
 
       FAIL=0
@@ -189,8 +319,12 @@ sync-to-default-branch:
       TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
       DEFAULT="$CI_DEFAULT_BRANCH"
 
-      git checkout "$DEFAULT"
-      git pull --ff-only origin "$DEFAULT"
+      # Discard any persistent-runner state on the local default branch
+      # (shell executors keep a workdir between jobs, so an older bump
+      # commit from a previous tag build can leave the local branch
+      # diverged from origin). We always trust origin as the source of
+      # truth, then fast-forward / merge the tag on top of that.
+      git checkout -B "$DEFAULT" "origin/$DEFAULT"
 
       if git merge-base --is-ancestor "$TAG_SHA" "HEAD"; then
         echo "Tag ${CI_COMMIT_TAG} (${TAG_SHA}) is already contained in ${DEFAULT}; nothing to do."
@@ -217,10 +351,18 @@ update-version-and-build:
     - git config user.name "CertDax CI"
     - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git fetch origin
-    - git checkout "$CI_DEFAULT_BRANCH"
-    - git pull origin "$CI_DEFAULT_BRANCH"
-    # Login to container registry
-    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    # Always trust origin as the source of truth — shell-executor
+    # runners keep workdir state between jobs, which can leave the
+    # local default branch diverged from origin after a previous tag.
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    # Login to GitLab container registry (push destination)
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    # Login to Docker Hub (pull source) — lifts anonymous rate limit
+    # and unbreaks buildx's manifest digest reads on busy runners.
+    - |
+      if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+      fi
     # Set up buildx for multi-arch builds (amd64 + arm64)
     - docker run --privileged --rm tonistiigi/binfmt --install all
     - docker buildx rm multiarch 2>/dev/null || true
@@ -229,6 +371,50 @@ update-version-and-build:
   script:
     # Update version string in the backend FastAPI app
     - sed -i "s/version=\"[0-9]*\.[0-9]*\.[0-9]*\"/version=\"${CI_COMMIT_TAG#v}\"/" backend/app/main.py
+
+    # Auto-bump Helm chart `version:` (patch) when chart contents changed
+    # since the previous tag. The chart `appVersion` always tracks the
+    # release tag below, but the chart `version` is independent semver
+    # and only needs to move when the chart itself changes. GitLab's
+    # Helm package registry rejects re-uploads of an existing version
+    # silently (last write wins), so this guard prevents lost history.
+    - |
+      set -eu
+      git fetch --tags --prune --quiet
+      PREV_TAG=$(git describe --tags --abbrev=0 "${CI_COMMIT_TAG}^" 2>/dev/null || true)
+
+      bump_chart_version() {
+        local chart_yaml="$1"
+        local chart_dir
+        chart_dir="$(dirname "$chart_yaml")"
+        local current
+        current=$(yq e '.version' "$chart_yaml")
+
+        if [ -z "$PREV_TAG" ]; then
+          echo "[$chart_dir] no previous tag — keeping version $current"
+          return 0
+        fi
+
+        if git diff --quiet "${PREV_TAG}..HEAD" -- "$chart_dir"; then
+          echo "[$chart_dir] unchanged since ${PREV_TAG} — keeping version $current"
+          return 0
+        fi
+
+        # Bump patch (e.g. 0.8.5 -> 0.8.6). If patch overflows 99 we
+        # wrap into minor; admins can edit Chart.yaml by hand for major bumps.
+        local major minor patch new
+        major="${current%%.*}"
+        local rest="${current#*.}"
+        minor="${rest%%.*}"
+        patch="${rest#*.}"
+        patch=$((patch + 1))
+        new="${major}.${minor}.${patch}"
+        echo "[$chart_dir] changes detected since ${PREV_TAG}: $current -> $new"
+        yq e -i ".version = \"${new}\"" "$chart_yaml"
+      }
+
+      bump_chart_version helm/certdax/Chart.yaml
+      bump_chart_version kubernetes-operator/helm/certdax-operator/Chart.yaml
 
     # Update appVersion in the operator Helm chart
     - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
@@ -240,6 +426,7 @@ update-version-and-build:
     - |
       VERSION="${CI_COMMIT_TAG#v}"
       docker buildx build \
+        --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
@@ -252,6 +439,7 @@ update-version-and-build:
       BACKEND_PID=$!
 
       docker buildx build \
+        --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
@@ -263,6 +451,7 @@ update-version-and-build:
       FRONTEND_PID=$!
 
       docker buildx build \
+        --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
@@ -287,8 +476,435 @@ update-version-and-build:
         echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
       else
         git commit -m "Set version to ${CI_COMMIT_TAG} [skip ci]"
-        git push origin "$CI_DEFAULT_BRANCH"
+        # A parallel pipeline (e.g. on the same branch) may have advanced
+        # origin/$CI_DEFAULT_BRANCH while this multi-arch build was running.
+        # Rebase on top and retry a few times before giving up.
+        for attempt in 1 2 3 4 5; do
+          if git push origin "$CI_DEFAULT_BRANCH"; then
+            break
+          fi
+          echo "Push rejected (attempt $attempt); rebasing on latest origin/$CI_DEFAULT_BRANCH and retrying..."
+          git fetch origin "$CI_DEFAULT_BRANCH"
+          git rebase "origin/$CI_DEFAULT_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+          if [ "$attempt" = "5" ]; then
+            echo "Failed to push version bump after 5 attempts." >&2
+            exit 1
+          fi
+          sleep 3
+        done
       fi
+
+# Packages both Helm charts and uploads them to the GitLab Helm package
+# registry (channel: stable). End-users add the repo via:
+#   helm repo add certdax https://charts.certdax.com
+# which is fronted by an nginx proxy_pass to this registry — see
+# CertDax-Site/charts.certdax.com.nginx.conf.
+publish-helm-charts:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: update-version-and-build
+      artifacts: false
+  before_script:
+    # Required tools (helm, curl, git) must be preinstalled on the
+    # runner host. The shell executor ignores `image:` so we cannot
+    # rely on alpine/helm here. Auto-install helm to a per-job dir
+    # if it's missing — keeps the runner host minimal.
+    - |
+      for t in curl git; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t — install it on the runner host"; exit 1; }
+      done
+      if ! command -v helm >/dev/null 2>&1; then
+        echo "helm not found on runner host — installing to \$CI_PROJECT_DIR/.bin"
+        mkdir -p "$CI_PROJECT_DIR/.bin"
+        HELM_VERSION="${HELM_VERSION:-v3.16.4}"
+        curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
+          | tar -xz -C /tmp
+        mv /tmp/linux-amd64/helm "$CI_PROJECT_DIR/.bin/helm"
+        chmod +x "$CI_PROJECT_DIR/.bin/helm"
+      fi
+    - export PATH="$CI_PROJECT_DIR/.bin:$PATH"
+    - helm version --short
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    # update-version-and-build pushes the auto-bumped chart `version` and
+    # `appVersion` to the default branch. Check that branch out so the
+    # packaged charts contain the canonical Chart.yaml values.
+    - git fetch origin "$CI_DEFAULT_BRANCH"
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      mkdir -p /tmp/charts
+      helm package helm/certdax -d /tmp/charts
+      helm package kubernetes-operator/helm/certdax-operator -d /tmp/charts
+
+      for tgz in /tmp/charts/*.tgz; do
+        echo "Uploading $(basename "$tgz") to GitLab Helm registry (channel: stable)..."
+        # CI_JOB_TOKEN is automatically scoped to the current project's
+        # Packages API and requires no extra configuration.
+        curl --fail --show-error --silent \
+          --request POST \
+          --user "gitlab-ci-token:${CI_JOB_TOKEN}" \
+          --form "chart=@${tgz}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/helm/api/stable/charts"
+        echo
+      done
+
+# ---------------------------------------------------------------------------
+# Reusable snippet: install (or update) the latest Trivy release into
+# $HOME/.local/bin for the gitlab-runner shell user. Idempotent.
+# ---------------------------------------------------------------------------
+.install-trivy:
+  before_script:
+    - |
+      set -eu
+      mkdir -p "$HOME/.local/bin"
+      TRIVY_BIN="$HOME/.local/bin/trivy"
+
+      case "$(uname -m)" in
+        x86_64|amd64) ARCH=64bit ;;
+        aarch64|arm64) ARCH=ARM64 ;;
+        *) echo "Unsupported arch: $(uname -m)"; exit 1 ;;
+      esac
+
+      RELEASE_JSON=$(curl -fsSL https://api.github.com/repos/aquasecurity/trivy/releases/latest)
+      LATEST=$(printf '%s\n' "$RELEASE_JSON" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -n1)
+      [ -n "$LATEST" ] || { echo "Could not resolve trivy latest tag"; exit 1; }
+
+      INSTALLED=""
+      if [ -x "$TRIVY_BIN" ]; then
+        INSTALLED=$("$TRIVY_BIN" --version 2>/dev/null | head -n1 | awk '{print $2}')
+      fi
+      echo "trivy upstream=$LATEST installed=${INSTALLED:-<none>}"
+
+      if [ "$INSTALLED" != "$LATEST" ]; then
+        TMP=$(mktemp -d)
+        curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${LATEST}/trivy_${LATEST}_Linux-${ARCH}.tar.gz" -o "$TMP/trivy.tgz"
+        tar -C "$TMP" -xzf "$TMP/trivy.tgz" trivy
+        mv "$TMP/trivy" "$TRIVY_BIN"
+        chmod +x "$TRIVY_BIN"
+        rm -rf "$TMP"
+      fi
+      export PATH="$HOME/.local/bin:$PATH"
+      trivy --version
+
+# Scans the three published images for known CVEs and uploads a status
+# badge (SVG) to the project's Generic Package Registry so it can be
+# referenced from Project → Settings → Badges.
+#
+# To wire the badge into the UI:
+#   Settings → Badges → Add badge
+#     Name:      CVE status
+#     Link URL:  https://gitlab.certdax.com/%{project_path}/-/jobs/artifacts/%{default_branch}/file/public/cve-report.html?job=pages
+#     Image URL: https://gitlab.certdax.com/%{project_path}/-/jobs/artifacts/%{default_branch}/file/public/cve-badge.svg?job=pages
+#
+#   Or, after GitLab Pages is enabled for the project:
+#     Link URL:  ${CI_PAGES_URL}/cve-report.html
+#     Image URL: ${CI_PAGES_URL}/cve-badge.svg
+#
+# Plain `/-/raw/...` URLs are served by GitLab as `text/plain` (XSS
+# hardening) and cannot be used to render the HTML report inline. The
+# `pages` job below republishes the artifacts via GitLab Pages, which
+# *does* serve them with the correct MIME types (text/html, image/svg+xml).
+#
+# The job continues on HIGH/CRITICAL findings (it still uploads the badge
+# so the project page reflects current status), but the artifacts contain
+# full reports for review.
+cve-scan:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - update-version-and-build
+  before_script:
+    - !reference [.install-trivy, before_script]
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      IMAGES=(
+        "${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+        "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+        "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+      )
+
+      mkdir -p reports
+      TOTAL_CRIT=0
+      TOTAL_HIGH=0
+      PER_IMAGE=""
+
+      for IMG in "${IMAGES[@]}"; do
+        SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|')
+        echo ""
+        echo "=== Scanning $IMG ==="
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format json \
+          --output "reports/${SHORT}.json" \
+          "$IMG"
+
+        # Also produce a human-readable table for the job log + artifact.
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format table \
+          --output "reports/${SHORT}.txt" \
+          "$IMG" || true
+        cat "reports/${SHORT}.txt"
+
+        C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "reports/${SHORT}.json")
+        H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' "reports/${SHORT}.json")
+        echo "${SHORT}: critical=${C} high=${H}"
+        TOTAL_CRIT=$((TOTAL_CRIT + C))
+        TOTAL_HIGH=$((TOTAL_HIGH + H))
+        PER_IMAGE="${PER_IMAGE}${IMG}|${C}|${H}|${SHORT}"$'\n'
+      done
+
+      echo ""
+      echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH}"
+
+      # Pick a colour for the badge.
+      if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
+      elif [ "$TOTAL_HIGH" -gt 0 ]; then COLOR=orange; ROW_COLOR="#fd7e14"
+      else                                COLOR=brightgreen; ROW_COLOR="#28a745"
+      fi
+
+      MSG="${TOTAL_CRIT}%20critical%20%2F%20${TOTAL_HIGH}%20high"
+      curl -fsSL "https://img.shields.io/badge/CVEs-${MSG}-${COLOR}.svg" -o cve-badge.svg
+      echo "Generated cve-badge.svg (color=${COLOR})"
+
+      # Build a self-contained HTML report combining all images.
+      SCAN_DATE=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+      {
+        cat <<HTMLHEAD
+      <!doctype html>
+      <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <title>CertDax CVE report — ${CI_COMMIT_TAG}</title>
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                 max-width: 1100px; margin: 2em auto; padding: 0 1em; color: #222; }
+          h1 { border-bottom: 3px solid ${ROW_COLOR}; padding-bottom: .3em; }
+          .meta { color: #666; font-size: .9em; margin-bottom: 1.5em; }
+          .summary { display: inline-block; padding: .5em 1em; border-radius: 6px;
+                     background: ${ROW_COLOR}; color: white; font-weight: 600; }
+          table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+          th, td { border: 1px solid #ddd; padding: .5em .75em; text-align: left; }
+          th { background: #f5f5f5; }
+          .crit { color: #dc3545; font-weight: 600; }
+          .high { color: #fd7e14; font-weight: 600; }
+          .ok { color: #28a745; font-weight: 600; }
+          details { margin: 1em 0; border: 1px solid #ddd; border-radius: 4px; padding: .5em 1em; }
+          details summary { cursor: pointer; font-weight: 600; }
+          details table { font-size: .9em; }
+          details td code { background: #f5f5f5; padding: 1px 4px; border-radius: 3px;
+                            font-size: .85em; }
+          pre { background: #1e1e1e; color: #eee; padding: 1em; overflow-x: auto;
+                border-radius: 4px; font-size: .85em; line-height: 1.4; }
+          a { color: #0366d6; }
+          .footer { margin-top: 3em; font-size: .85em; color: #888;
+                    border-top: 1px solid #eee; padding-top: 1em; }
+        </style>
+      </head>
+      <body>
+        <h1>CertDax CVE report</h1>
+        <div class="meta">
+          Tag: <strong>${CI_COMMIT_TAG}</strong> &middot;
+          Pipeline: <a href="${CI_PIPELINE_URL}">#${CI_PIPELINE_ID}</a> &middot;
+          Scanned: ${SCAN_DATE}
+        </div>
+        <p class="summary">Total: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high (fixed CVEs only)</p>
+        <h2>Per-image summary</h2>
+        <table>
+          <tr><th>Image</th><th>Critical</th><th>High</th></tr>
+      HTMLHEAD
+
+        printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
+          [ -z "$img" ] && continue
+          if [ "$c" -gt 0 ]; then C_CLASS=crit; else C_CLASS=ok; fi
+          if [ "$h" -gt 0 ]; then H_CLASS=high; else H_CLASS=ok; fi
+          printf '    <tr><td><code>%s</code></td><td class="%s">%s</td><td class="%s">%s</td></tr>\n' \
+            "$img" "$C_CLASS" "$c" "$H_CLASS" "$h"
+        done
+
+        echo "  </table>"
+        echo "  <h2>Detailed findings</h2>"
+
+        printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
+          [ -z "$img" ] && continue
+          OPEN_ATTR=""
+          if [ "$c" -gt 0 ] || [ "$h" -gt 0 ]; then OPEN_ATTR=" open"; fi
+          echo "  <details${OPEN_ATTR}>"
+          printf '    <summary>%s &mdash; <span class="crit">%s critical</span> / <span class="high">%s high</span></summary>\n' \
+            "$img" "$c" "$h"
+
+          if [ "$c" -eq 0 ] && [ "$h" -eq 0 ]; then
+            echo "    <p class=\"ok\">No HIGH or CRITICAL fixed vulnerabilities found.</p>"
+          else
+            echo "    <table>"
+            echo "      <tr>"
+            echo "        <th>Severity</th>"
+            echo "        <th>CVE</th>"
+            echo "        <th>Package</th>"
+            echo "        <th>Installed</th>"
+            echo "        <th>Fixed in</th>"
+            echo "        <th>Title</th>"
+            echo "      </tr>"
+            # Render one row per vulnerability, deduplicated on (CVE, pkg, version).
+            jq -r '
+              [ .Results[]?.Vulnerabilities[]?
+                | select(.Severity == "CRITICAL" or .Severity == "HIGH")
+                | {
+                    sev: .Severity,
+                    id:  .VulnerabilityID,
+                    pkg: .PkgName,
+                    ver: (.InstalledVersion // ""),
+                    fix: (.FixedVersion // ""),
+                    url: (.PrimaryURL // ""),
+                    title: ((.Title // .Description // "") | gsub("[\r\n]+"; " ") | .[0:160])
+                  }
+              ]
+              | unique_by([.id, .pkg, .ver])
+              | sort_by((if .sev == "CRITICAL" then 0 else 1 end), .pkg, .id)
+              | .[]
+              | "\(.sev)\t\(.id)\t\(.url)\t\(.pkg)\t\(.ver)\t\(.fix)\t\(.title)"
+            ' "reports/${short}.json" \
+            | awk -F'\t' '
+                function esc(s) {
+                  gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s);
+                  return s;
+                }
+                {
+                  sev = $1; id = $2; url = $3; pkg = $4; ver = $5; fix = $6; title = $7;
+                  cls = (sev == "CRITICAL") ? "crit" : "high";
+                  printf "          <tr>\n";
+                  printf "            <td class=\"%s\">%s</td>\n", cls, esc(sev);
+                  if (url != "") {
+                    printf "            <td><a href=\"%s\" target=\"_blank\" rel=\"noopener\"><code>%s</code></a></td>\n", esc(url), esc(id);
+                  } else {
+                    printf "            <td><code>%s</code></td>\n", esc(id);
+                  }
+                  printf "            <td><code>%s</code></td>\n", esc(pkg);
+                  printf "            <td><code>%s</code></td>\n", esc(ver);
+                  printf "            <td><code>%s</code></td>\n", esc(fix);
+                  printf "            <td>%s</td>\n", esc(title);
+                  printf "          </tr>\n";
+                }
+              '
+            echo "        </table>"
+          fi
+          echo "  </details>"
+        done
+
+        cat <<HTMLFOOT
+        <div class="footer">
+          Generated by Trivy &middot;
+          Scope: HIGH and CRITICAL severity, fixed vulnerabilities only.<br>
+          Raw JSON/text reports are attached as job artifacts (90-day retention).
+        </div>
+      </body>
+      </html>
+      HTMLFOOT
+      } > cve-report.html
+
+      echo "Generated cve-report.html"
+
+      # Publish badge + report to a dedicated `badges` branch so they can
+      # be served by GitLab raw URLs with the correct Content-Type
+      # (image/svg+xml, text/html). The Generic Package Registry forces
+      # `application/octet-stream` + `Content-Disposition: attachment`,
+      # which prevents inline rendering as a project badge.
+      TMP_BADGES=$(mktemp -d)
+      AUTH_REMOTE="https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      if git ls-remote --exit-code --heads "$AUTH_REMOTE" badges >/dev/null 2>&1; then
+        git clone --quiet --branch badges --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+      else
+        git clone --quiet --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+        ( cd "$TMP_BADGES" && git checkout --orphan badges && git rm -rf . >/dev/null 2>&1 || true )
+      fi
+      cp cve-badge.svg cve-report.html "$TMP_BADGES/"
+      (
+        cd "$TMP_BADGES"
+        git -c user.email="ci@certdax" -c user.name="CertDax CI" add cve-badge.svg cve-report.html
+        if git -c user.email="ci@certdax" -c user.name="CertDax CI" diff --cached --quiet; then
+          echo "No badge changes to publish."
+        else
+          git -c user.email="ci@certdax" -c user.name="CertDax CI" \
+            commit -m "ci(badges): update CVE badge for ${CI_COMMIT_TAG} [skip ci]"
+          git push origin badges
+        fi
+      )
+      rm -rf "$TMP_BADGES"
+
+      echo ""
+      echo "Badge:  https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-badge.svg"
+      echo "Report: https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-report.html"
+
+      # ---------------------------------------------------------------
+      # Upsert a tracking issue when there are unresolved findings.
+      # Reuses a single issue (identified by the `cve-tracker` label)
+      # so we never spam the issue tracker; the body is rewritten on
+      # each run with the latest counts and a link to the full report.
+      # ---------------------------------------------------------------
+      if [ -z "${GITLAB_TOKEN:-}" ]; then
+        echo "GITLAB_TOKEN not set — skipping CVE issue management."
+      elif [ "$TOTAL_CRIT" -eq 0 ] && [ "$TOTAL_HIGH" -eq 0 ]; then
+        # Auto-close the tracker issue if it exists and there are no findings.
+        EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=cve-tracker&state=opened" \
+          | jq -r '.[0].iid // empty')
+        if [ -n "$EXISTING" ]; then
+          curl -fsSL --request PUT \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            --data "state_event=close" \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+          echo "Closed tracker issue #${EXISTING} — no findings."
+        fi
+      else
+        REPORT_URL="https://cve.certdax.com/"
+        TITLE="CVE tracker: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high"
+        BODY=$(printf '## CVE scan summary — %s\n\n- **Tag scanned:** %s\n- **Pipeline:** %s\n- **Critical (fixed):** %s\n- **High (fixed):** %s\n\n[Full report](%s) (badge branch, always current)\n\nThis issue is automatically updated by the `cve-scan` job. It will be closed when no HIGH or CRITICAL findings remain.' \
+          "$SCAN_DATE" "$CI_COMMIT_TAG" "$CI_PIPELINE_URL" "$TOTAL_CRIT" "$TOTAL_HIGH" "$REPORT_URL")
+
+        EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=cve-tracker&state=opened" \
+          | jq -r '.[0].iid // empty')
+
+        if [ -n "$EXISTING" ]; then
+          jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, description:$d}' > /tmp/issue.json
+          curl -fsSL --request PUT \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data @/tmp/issue.json \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+          echo "Updated tracker issue #${EXISTING}"
+        else
+          jq -n --arg t "$TITLE" --arg d "$BODY" \
+            '{title:$t, description:$d, labels:"cve-tracker,security"}' > /tmp/issue.json
+          NEW_IID=$(curl -fsSL --request POST \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data @/tmp/issue.json \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues" | jq -r '.iid')
+          echo "Created tracker issue #${NEW_IID}"
+        fi
+      fi
+  artifacts:
+    when: always
+    paths:
+      - cve-badge.svg
+      - cve-report.html
+      - reports/
+    expire_in: 90 days
 
 create-release:
   stage: release
@@ -402,16 +1018,42 @@ create-release:
         '{name: $name, tag_name: $tag, description: $desc}' \
         > /tmp/release_payload.json
 
-      curl --fail --show-error --silent \
+      # Idempotent release upsert: POST first, fall back to PUT (update)
+      # if the release already exists for this tag (HTTP 409 from a
+      # previous pipeline on the same tag, e.g. after re-tagging).
+      HTTP_CODE=$(curl --silent --show-error --output /tmp/release_response.json --write-out '%{http_code}' \
         --request POST \
         --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
         --header "Content-Type: application/json" \
         --data @/tmp/release_payload.json \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases")
+
+      if [ "$HTTP_CODE" = "201" ]; then
+        echo "Created release ${TAG}."
+      elif [ "$HTTP_CODE" = "409" ]; then
+        echo "Release ${TAG} already exists — updating description."
+        # The update endpoint accepts only name + description (tag_name is in the URL).
+        jq -n \
+          --arg name "CertDax ${TAG}" \
+          --rawfile desc /tmp/release_notes.md \
+          '{name: $name, description: $desc}' \
+          > /tmp/release_update.json
+        curl --fail --show-error --silent \
+          --request PUT \
+          --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          --header "Content-Type: application/json" \
+          --data @/tmp/release_update.json \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${TAG}" >/dev/null
+        echo "Updated release ${TAG}."
+      else
+        echo "Release API returned HTTP ${HTTP_CODE}:"
+        cat /tmp/release_response.json
+        exit 1
+      fi
 
       # --- Prepend the generated notes to CHANGELOG.md and commit back to the default branch ---
-      git checkout "$CI_DEFAULT_BRANCH"
-      git pull origin "$CI_DEFAULT_BRANCH"
+      git fetch origin "$CI_DEFAULT_BRANCH"
+      git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
 
       DATE=$(date -u +%Y-%m-%d)
       NEW_ENTRY=$(mktemp)
@@ -449,5 +1091,17 @@ create-release:
         echo "CHANGELOG.md unchanged; skipping commit."
       else
         git commit -m "docs(changelog): ${TAG} [skip ci]"
-        git push origin "$CI_DEFAULT_BRANCH"
+        for attempt in 1 2 3 4 5; do
+          if git push origin "$CI_DEFAULT_BRANCH"; then
+            break
+          fi
+          echo "Push rejected (attempt $attempt); rebasing on latest origin/$CI_DEFAULT_BRANCH and retrying..."
+          git fetch origin "$CI_DEFAULT_BRANCH"
+          git rebase "origin/$CI_DEFAULT_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+          if [ "$attempt" = "5" ]; then
+            echo "Failed to push CHANGELOG after 5 attempts." >&2
+            exit 1
+          fi
+          sleep 3
+        done
       fi

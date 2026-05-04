@@ -54,4 +54,17 @@ spec:
               value: {{ include "certdax.serviceAccountName" . | quote }}
             - name: BOOTSTRAP_K8S_BACKEND_ROLE
               value: {{ .Values.vault.k8sRole | quote }}
+            # Name of the Secret the bootstrap creates with the
+            # frontend's AppRole creds + internal CA. The frontend
+            # Deployment mounts this at /vault-bootstrap/frontend/.
+            - name: BOOTSTRAP_K8S_FRONTEND_SECRET
+              value: {{ include "certdax.fullname" . }}-frontend-bootstrap
+            # Forwarded so the PKI ``frontend`` role's allowed_domains
+            # whitelist covers the same names the frontend pod will
+            # ask for at startup. Without this, the issue request
+            # comes back HTTP 400 for any non-default hostname.
+            - name: FRONTEND_HOSTNAME
+              value: {{ .Values.ingress.host | default "localhost" | quote }}
+            - name: FRONTEND_ALT_NAMES
+              value: "frontend,frontend.certdax.internal,localhost,{{ .Values.ingress.host | default "localhost" }}"
 {{- end }}

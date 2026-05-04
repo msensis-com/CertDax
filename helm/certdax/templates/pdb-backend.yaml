@@ -1,0 +1,15 @@
+{{- $pdb := .Values.backend.podDisruptionBudget | default dict }}
+{{- if and $pdb.enabled (or (gt (int .Values.backend.replicaCount) 1) .Values.backend.autoscaling.enabled) }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "certdax.fullname" . }}-backend
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  maxUnavailable: {{ $pdb.maxUnavailable | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "certdax.backendSelectorLabels" . | nindent 6 }}
+{{- end }}

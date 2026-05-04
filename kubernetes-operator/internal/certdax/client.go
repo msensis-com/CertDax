@@ -43,15 +43,23 @@ func NewClient(baseURL, apiKey string) *Client {
 	}
 }
 
-// NewClientWithCA is like NewClient but trusts “rootCAs“ (in
-// addition to the system store) when verifying the backend's TLS
-// certificate. This is required when the CertDax frontend is served
-// with a cert from an internal CA — the same CA that the operator's
-// Vault enrolment uses (RFC 0001 §6.3).
-func NewClientWithCA(baseURL, apiKey string, rootCAs *x509.CertPool) *Client {
+// NewClientWithCA is like NewClient but additionally trusts the PEM-encoded
+// CA chain in `extraCAPEM` when verifying the backend's TLS certificate.
+// The trust pool is the union of the host's system roots and `extraCAPEM` —
+// the cert-fetch endpoint usually lives on the public ingress (e.g. behind a
+// Let's Encrypt cert), but the same client should still verify a backend
+// fronted with an internal CA.
+func NewClientWithCA(baseURL, apiKey string, extraCAPEM []byte) *Client {
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if len(extraCAPEM) > 0 {
+		pool.AppendCertsFromPEM(extraCAPEM)
+	}
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{
-			RootCAs:    rootCAs,
+			RootCAs:    pool,
 			MinVersion: tls.VersionTLS12,
 		},
 		ResponseHeaderTimeout: 30 * time.Second,

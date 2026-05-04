@@ -53,6 +53,24 @@ def _resolve_vault_addr(backend_url: str) -> str:
     explicit = settings.VAULT_AGENT_ADDR.strip()
     if explicit:
         return explicit
+    # OpenBao traffic uses AppRole auth (role_id + secret_id), NOT
+    # client mTLS, so it must NOT be routed through the agent backend
+    # mTLS pass-through port. Prefer the regular HTTPS frontend.
+    bootstrap = (settings.INSTALL_BOOTSTRAP_URL or "").strip()
+    if not bootstrap:
+        bootstrap = (settings.API_BASE_URL or "").strip()
+    if not bootstrap:
+        try:
+            from app.database import SessionLocal
+            from app.models.app_settings import AppSettings
+            with SessionLocal() as db:
+                row = db.query(AppSettings).first()
+                if row and row.api_base_url:
+                    bootstrap = row.api_base_url.strip()
+        except Exception:
+            pass
+    if bootstrap:
+        return bootstrap.rstrip("/") + "/openbao"
     if backend_url:
         return backend_url.rstrip("/") + "/openbao"
     return settings.VAULT_ADDR

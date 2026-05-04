@@ -28,9 +28,18 @@ type Client struct {
 
 func New(addr string, caPEM []byte) *Client {
 	tr := &http.Transport{ResponseHeaderTimeout: 15 * time.Second}
-	if strings.HasPrefix(addr, "https://") && len(caPEM) > 0 {
-		pool := x509.NewCertPool()
-		pool.AppendCertsFromPEM(caPEM)
+	if strings.HasPrefix(addr, "https://") {
+		// Start from the system trust store so public CAs (e.g. Let's
+		// Encrypt) protecting an externally-published OpenBao endpoint
+		// are accepted, then append the operator-supplied CA chain
+		// (used for the internal mTLS endpoint). Mirrors agent/vault.go.
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if len(caPEM) > 0 {
+			pool.AppendCertsFromPEM(caPEM)
+		}
 		tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
 	}
 	return &Client{

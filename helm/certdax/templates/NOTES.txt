@@ -54,3 +54,45 @@ Data is persisted on a {{ .Values.postgresql.storage.size }} PVC.
 
 Using external database: {{ .Values.certdax.externalDatabaseUrl }}
 {{- end }}
+
+================================================================
+SECURITY ACTION REQUIRED — export your OpenBao recovery file
+================================================================
+
+The init Job has written the Shamir unseal shares + initial root
+token to:
+
+  Secret/{{ include "certdax.openbaoKeysSecretName" . }} (namespace: {{ .Release.Namespace }})
+
+Without this Secret you cannot unseal OpenBao on a fresh cluster,
+which means PVC backups of openbao-data are useless on their own.
+Export it once, right now, and move the result off-cluster
+(password manager / GPG vault / hardware token):
+
+  kubectl get secret {{ include "certdax.openbaoKeysSecretName" . }} \
+    -n {{ .Release.Namespace }} -o yaml \
+    | kubectl neat 2>/dev/null \
+    | tee certdax-recovery.yaml
+
+  # or encrypt straight away (recommended):
+  kubectl get secret {{ include "certdax.openbaoKeysSecretName" . }} \
+    -n {{ .Release.Namespace }} -o yaml \
+    | gpg -e -r you@example.com > certdax-recovery.yaml.gpg
+
+To restore on a fresh cluster:
+
+  # 1. Restore the openbao-data PVC from your backup tooling
+  #    (Velero, restic, etcd snapshot + CSI clone, ...). The
+  #    Secret alone is NOT enough — without the storage backend
+  #    OpenBao re-initialises and the init Job overwrites your
+  #    restored Secret with brand new keys.
+  # 2. Re-create the keys Secret BEFORE installing the chart:
+  kubectl create namespace {{ .Release.Namespace }}
+  kubectl apply -f certdax-recovery.yaml -n {{ .Release.Namespace }}
+  # 3. Install / upgrade the chart pointing at the restored PVC:
+  helm install certdax certdax/certdax -n {{ .Release.Namespace }} ...
+
+The init Job detects an already-initialised cluster, skips
+re-initialising, and the auto-unseal sidecar replays the shares
+from the restored Secret on every pod start.
+

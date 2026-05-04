@@ -169,12 +169,13 @@ func main() {
 	// Start heartbeat goroutine
 	operatorToken := os.Getenv("CERTDAX_OPERATOR_TOKEN")
 	heartbeatClient, mtlsResult, mtlsErr := buildHeartbeatClient(apiURL, operatorToken, setupLog)
-	// If Vault enrolment provided a CA pool that signs the backend
+	// If Vault enrolment provided a CA chain that signs the backend
 	// frontend certificate, also use it to verify the regular
-	// cert-fetching client. Otherwise that client falls back to the
-	// system trust store.
-	if mtlsResult != nil && mtlsResult.RootCAs != nil {
-		certdaxClient = certdax.NewClientWithCA(apiURL, apiKey, mtlsResult.RootCAs)
+	// cert-fetching client. The cert-fetch path goes over the public
+	// ingress (typically port 443, fronted by a public CA), so the
+	// trust pool is the system store + the internal CA on top.
+	if mtlsResult != nil && len(mtlsResult.CAPEM) > 0 {
+		certdaxClient = certdax.NewClientWithCA(apiURL, apiKey, mtlsResult.CAPEM)
 	}
 
 	// Set up the controller
@@ -252,12 +253,24 @@ func buildHeartbeatClient(apiURL, operatorToken string, log logr.Logger) (*certd
 		if err != nil {
 			return nil, nil, fmt.Errorf("vault enrolment: %w", err)
 		}
+		// The mTLS heartbeat does not go through the public Let's
+		// Encrypt ingress — that ingress terminates TLS and would
+		// strip the client cert. Instead we hit the dedicated mTLS
+		// listener (port 10443 on docker-compose, NodePort 30444 in
+		// the Helm chart). CERTDAX_MTLS_API_URL points at it; if
+		// unset we fall back to apiURL for backwards compatibility
+		// with installs that publish a single ingress for both.
+		mtlsURL := strings.TrimSpace(os.Getenv("CERTDAX_MTLS_API_URL"))
+		if mtlsURL == "" {
+			mtlsURL = apiURL
+		}
 		log.Info("Vault enrolment succeeded; using mTLS for heartbeat",
 			"commonName", cfg.CommonName,
+			"mtlsURL", mtlsURL,
 			"serial", res.Serial,
 			"notAfter", res.NotAfter.Format(time.RFC3339),
 		)
-		return certdax.NewMTLSClient(apiURL, res.Certificate, res.RootCAs), res, nil
+		return certdax.NewMTLSClient(mtlsURL, res.Certificate, res.RootCAs), res, nil
 	}
 	if operatorToken != "" {
 		log.Info("Using legacy bearer-token heartbeat (no VAULT_ADDR set)")

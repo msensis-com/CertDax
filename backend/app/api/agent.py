@@ -264,12 +264,26 @@ def agent_get_certificate(
         if ss_cert.private_key_pem_encrypted and not (ss_cert.is_ca or deploy_format == "ca-cert"):
             private_key_pem = secret_store.decrypt_private_key(ss_cert.private_key_pem_encrypted)
 
+        # Build the issuer chain for CA-signed leaves. Without this the
+        # agent has no way to install the (possibly rotated) CA cert into
+        # the Windows Trusted Root store, which causes "invalid digital
+        # signature" after a CA rollover.
+        chain_pem = ""
+        if ss_cert.signed_by_ca_id and not ss_cert.is_ca:
+            ca_record = (
+                db.query(SelfSignedCertificate)
+                .filter(SelfSignedCertificate.id == ss_cert.signed_by_ca_id)
+                .first()
+            )
+            if ca_record and ca_record.certificate_pem:
+                chain_pem = ca_record.certificate_pem
+
         result = {
             "common_name": ss_cert.common_name,
             "certificate_pem": ss_cert.certificate_pem,
             "private_key_pem": private_key_pem,
-            "chain_pem": "",
-            "fullchain_pem": ss_cert.certificate_pem or "",
+            "chain_pem": chain_pem,
+            "fullchain_pem": (ss_cert.certificate_pem or "") + chain_pem,
             "deploy_path": target.deploy_path,
             "reload_command": target.reload_command,
             "pre_deploy_script": target.pre_deploy_script,
@@ -290,11 +304,20 @@ def agent_get_certificate(
             priv_key = load_pem_private_key(private_key_pem.encode(), password=None)
             cert_obj = cx509.load_pem_x509_certificate(ss_cert.certificate_pem.encode())
 
+            cas = None
+            if chain_pem.strip():
+                cas = []
+                for pem_block in chain_pem.strip().split("-----END CERTIFICATE-----"):
+                    pem_block = pem_block.strip()
+                    if pem_block:
+                        pem_block += "\n-----END CERTIFICATE-----\n"
+                        cas.append(cx509.load_pem_x509_certificate(pem_block.encode()))
+
             pfx_bytes = pkcs12.serialize_key_and_certificates(
                 name=(ss_cert.common_name or "cert").encode(),
                 key=priv_key,
                 cert=cert_obj,
-                cas=None,
+                cas=cas,
                 encryption_algorithm=serialization.NoEncryption(),
             )
             result["pfx_data"] = base64.b64encode(pfx_bytes).decode()

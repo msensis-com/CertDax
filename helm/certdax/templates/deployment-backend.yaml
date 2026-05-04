@@ -44,11 +44,19 @@ spec:
             - sh
             - -c
             - |
-              echo "Waiting for OpenBao at {{ include "certdax.openbaoFullname" . }}:{{ .Values.openbao.service.port }} ..."
-              until nc -z {{ include "certdax.openbaoFullname" . }} {{ .Values.openbao.service.port }}; do
-                sleep 2
+              HOST={{ include "certdax.openbaoFullname" . }}
+              PORT={{ .Values.openbao.service.port }}
+              echo "Waiting for OpenBao at $HOST:$PORT (TCP, then initialized & unsealed) ..."
+              until nc -z "$HOST" "$PORT"; do sleep 2; done
+              echo "OpenBao TCP open; waiting for initialized=true and sealed=false"
+              # busybox wget exits 0 even on HTTP 503; parse JSON body instead.
+              while :; do
+                BODY=$(wget -q -O- "http://$HOST:$PORT/v1/sys/seal-status" 2>/dev/null || true)
+                echo "$BODY" | grep -q '"initialized":true' && \
+                  echo "$BODY" | grep -q '"sealed":false' && break
+                sleep 3
               done
-              echo "OpenBao is reachable"
+              echo "OpenBao is initialized and unsealed"
         {{- end }}
       {{- else if .Values.openbao.enabled }}
       initContainers:
@@ -58,11 +66,18 @@ spec:
             - sh
             - -c
             - |
-              echo "Waiting for OpenBao at {{ include "certdax.openbaoFullname" . }}:{{ .Values.openbao.service.port }} ..."
-              until nc -z {{ include "certdax.openbaoFullname" . }} {{ .Values.openbao.service.port }}; do
-                sleep 2
+              HOST={{ include "certdax.openbaoFullname" . }}
+              PORT={{ .Values.openbao.service.port }}
+              echo "Waiting for OpenBao at $HOST:$PORT (TCP, then initialized & unsealed) ..."
+              until nc -z "$HOST" "$PORT"; do sleep 2; done
+              echo "OpenBao TCP open; waiting for initialized=true and sealed=false"
+              while :; do
+                BODY=$(wget -q -O- "http://$HOST:$PORT/v1/sys/seal-status" 2>/dev/null || true)
+                echo "$BODY" | grep -q '"initialized":true' && \
+                  echo "$BODY" | grep -q '"sealed":false' && break
+                sleep 3
               done
-              echo "OpenBao is reachable"
+              echo "OpenBao is initialized and unsealed"
       {{- end }}
       containers:
         - name: backend
@@ -117,6 +132,12 @@ spec:
               value: {{ .Values.vault.transitMount | quote }}
             - name: VAULT_PKI_MOUNT
               value: {{ .Values.vault.pkiMount | quote }}
+            {{- with .Values.backend.extraEnv }}
+            # Extra env from values.yaml backend.extraEnv (e.g.
+            # AGENT_BACKEND_URL, INSTALL_BOOTSTRAP_URL, API_BASE_URL
+            # for reverse-proxy / split-network setups).
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /health

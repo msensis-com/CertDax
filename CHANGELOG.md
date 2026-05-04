@@ -1,5 +1,761 @@
 # Changelog
 
+## v2.5.22 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.22 [skip ci] (65c14f9b)
+- Set version to v2.5.22 [skip ci] (b98cc773)
+- Set version to v2.5.21 [skip ci] (360562f4)
+
+### 🏗️ Chores & maintenance
+- ci: trigger pipeline for v2.5.22 (09839bdc)
+- docs(changelog): v2.5.22 [skip ci] (78faf4da)
+- ci(pages): publish cve-badge.svg + cve-report.html via GitLab Pages for proper MIME types (1ca0073e)
+- docs(changelog): v2.5.22 [skip ci] (829f7e15)
+- ci(release): make create-release idempotent (POST then PUT on 409) (8637dd2d)
+- ci(cve-scan): replace heredoc with echo to fix YAML parse error (ff84f69e)
+- ci(security): apt/apk upgrade, scheduled rebuild, dep updates, tracker issue, clean CVE table; bump agent-builder to go1.26 and purge build deps (3f314f00)
+- docs(changelog): v2.5.21 [skip ci] (a62b3c16)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.21...v2.5.22)
+
+---
+
+
+## v2.5.22 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.21 [skip ci] (360562f4)
+
+### 🏗️ Chores & maintenance
+- ci(pages): publish cve-badge.svg + cve-report.html via GitLab Pages for proper MIME types (1ca0073e)
+- ci(release): make create-release idempotent (POST then PUT on 409) (8637dd2d)
+- ci(cve-scan): replace heredoc with echo to fix YAML parse error (ff84f69e)
+- ci(security): apt/apk upgrade, scheduled rebuild, dep updates, tracker issue, clean CVE table; bump agent-builder to go1.26 and purge build deps (3f314f00)
+- docs(changelog): v2.5.21 [skip ci] (a62b3c16)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.21...v2.5.22)
+
+---
+
+
+## v2.5.22 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.21 [skip ci] (360562f4)
+
+### 🏗️ Chores & maintenance
+- ci(release): make create-release idempotent (POST then PUT on 409) (8637dd2d)
+- ci(cve-scan): replace heredoc with echo to fix YAML parse error (ff84f69e)
+- ci(security): apt/apk upgrade, scheduled rebuild, dep updates, tracker issue, clean CVE table; bump agent-builder to go1.26 and purge build deps (3f314f00)
+- docs(changelog): v2.5.21 [skip ci] (a62b3c16)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.21...v2.5.22)
+
+---
+
+
+## v2.5.21 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.20 [skip ci] (eea63a04)
+
+### 🏗️ Chores & maintenance
+- ci(cve-scan): publish badge + report to dedicated 'badges' branch for inline rendering (ed33de55)
+- docs(changelog): v2.5.20 [skip ci] (b1020490)
+- ci(cve-scan): generate HTML report and host on Generic Package Registry (069b1b29)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.20...v2.5.21)
+
+---
+
+
+## v2.5.20 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.19 [skip ci] (8e1dc122)
+
+### 🏗️ Chores & maintenance
+- ci(cve-scan): avoid SIGPIPE when resolving latest trivy version (319ca98d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.19...v2.5.20)
+
+---
+
+
+## v2.5.18 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.17 [skip ci] (203d5dc5)
+
+### 🏗️ Chores & maintenance
+- ci(go-deps): install latest Go + auto-sync operator Dockerfile to go.mod version (435473a4)
+- build(operator): bump builder image to golang:1.26-alpine (f9d19ac6)
+- chore(operator): update Go dependencies [skip ci] (2fa4f5ec)
+- docs(changelog): v2.5.17 [skip ci] (5a2e0463)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.17...v2.5.18)
+
+---
+
+
+## v2.5.17 — 2026-05-03
+
+### 🐛 Fixes
+- fix(selfsigned): CA-rollover invalid signature on Windows agents (ba2d1a6a)
+
+### 🔧 Other changes
+- Set version to v2.5.16 [skip ci] (41b130fe)
+- Set version to v2.5.15 [skip ci] (5bfdd2c6)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.16 [skip ci] (01c258dc)
+- docs(changelog): v2.5.15 [skip ci] (63fe43ef)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.16...v2.5.17)
+
+---
+
+
+## v2.5.16 — 2026-05-03
+
+### ✨ Features
+- feat(frontend): pre-fill --set certdax.mtlsApiUrl in operator install command (ad6177db)
+
+### 🐛 Fixes
+- fix(operator): send mTLS heartbeat to dedicated mTLS endpoint (4bbe2565)
+
+### 🔧 Other changes
+- Set version to v2.5.14 [skip ci] (e7380035)
+- Set version to v2.5.13 [skip ci] (3b368941)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.14 [skip ci] (44b6474d)
+- docs(changelog): v2.5.13 [skip ci] (8af42917)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.15...v2.5.16)
+
+---
+
+
+## v2.5.15 — 2026-05-03
+
+### 🐛 Fixes
+- fix(operator): send mTLS heartbeat to dedicated mTLS endpoint (31847402)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.14...v2.5.15)
+
+---
+
+
+## v2.5.14 — 2026-05-03
+
+### ✨ Features
+- feat(frontend): split operator setup into Install + Usage guides (d6832c1e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.13...v2.5.14)
+
+---
+
+
+## v2.5.13 — 2026-05-03
+
+### ✨ Features
+- feat(openbao): user-friendly CLI recovery export/restore (1f18d75b)
+
+### 🐛 Fixes
+- fix(operator): trust system CAs for OpenBao TLS (a1a10a34)
+- fix(recovery): label the keys volume so docker compose adopts it (cb584d8b)
+
+### 🔧 Other changes
+- Set version to v2.5.12 [skip ci] (fbe2116e)
+
+### 🏗️ Chores & maintenance
+- docs(recovery): point post-export hint at make recovery-restore (89ff4b64)
+- docs(readme): clone into /opt/certdax for parity with openbao docs (2a02132b)
+- docs: add openbao recovery export/restore for Helm chart (84529a77)
+- docs(readme): document recovery export/restore (8427d836)
+- docs(changelog): v2.5.12 [skip ci] (eded5421)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.12...v2.5.13)
+
+---
+
+
+## v2.5.12 — 2026-05-03
+
+### 🐛 Fixes
+- fix(openbao): audit stanza takes two labels (type, path) (50125028)
+- fix(openbao): nest audit file_path under options block (cc0b8ff9)
+- fix(openbao): add path to audit stanza (a50d2298)
+- fix(openbao): add explicit type to audit stanza (a4f82a30)
+- fix(openbao): declare file audit device in server.hcl (1098b033)
+- fix(openbao): chown data/audit volumes from openbao-init (a869bad5)
+- fix(openbao-init): probe seal-status via HTTP, not bao CLI (4ebfa6c2)
+- fix(openbao-init): capture real bao exit code in wait_for_api (0dc99573)
+- fix(openbao): allow setuid/setgid caps so su-exec entrypoint works (f9e9eda2)
+
+### 🔧 Other changes
+- Set version to v2.5.11 [skip ci] (04af90e3)
+
+### 🏗️ Chores & maintenance
+- chore(openbao-init): surface real bao error when audit enable fails (81591dc0)
+- docs(changelog): v2.5.11 [skip ci] (17395a93)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.11...v2.5.12)
+
+---
+
+
+## v2.5.11 — 2026-05-03
+
+### ✨ Features
+- feat(openbao)!: switch from dev-mode to file-storage with persistent unseal (7a5bee6a)
+
+### 🔧 Other changes
+- bootstrap: ask if stream proxy is on a separate host; set STREAM_PROXY_BIND (3c41f3b3)
+- Set version to v2.5.10 [skip ci] (dcaf37a5)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.10 [skip ci] (a2c66503)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.10...v2.5.11)
+
+---
+
+
+## v2.5.10 — 2026-05-03
+
+### 🏗️ Chores & maintenance
+- ci: rebase-and-retry on push rejection in tag pipeline (057fba80)
+- ci: use --password-stdin for docker login (silence warning) (0e71a3cd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.9...v2.5.10)
+
+---
+
+
+## v2.5.8 — 2026-05-03
+
+### 🐛 Fixes
+- fix(agent): trust system CAs for Vault HTTPS so bootstrap unwrap via public frontend works (b1671ceb)
+
+### 🔧 Other changes
+- Set version to v2.5.7 [skip ci] (15f54431)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.5.7 [skip ci] (b4248381)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.7...v2.5.8)
+
+---
+
+
+## v2.5.7 — 2026-05-03
+
+### 🐛 Fixes
+- fix(agent): route binary download + vault_addr via bootstrap URL, not mTLS port (cbfd3852)
+
+### 🔧 Other changes
+- Set version to v2.5.7 [skip ci] (3623b44c)
+
+### 🏗️ Chores & maintenance
+- ci: drop alpine/helm image, install helm on demand for shell executor (a18c755f)
+- docs(changelog): v2.5.7 [skip ci] (5372edf3)
+- ci: hard-reset local default branch to origin in all jobs (e65bc5e0)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.6...v2.5.7)
+
+---
+
+
+## v2.5.7 — 2026-05-03
+
+### 🐛 Fixes
+- fix(agent): route binary download + vault_addr via bootstrap URL, not mTLS port (cbfd3852)
+
+### 🏗️ Chores & maintenance
+- ci: hard-reset local default branch to origin in all jobs (e65bc5e0)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.6...v2.5.7)
+
+---
+
+
+## v2.5.5 — 2026-05-02
+
+### 🐛 Fixes
+- fix(ci): pull base images directly from docker.io with auth (973dda1e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.4...v2.5.5)
+
+---
+
+
+## v2.5.1 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): CERTDAX_GROUPS for inventory-driven group membership (48637667)
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (ca1fafd4)
+- feat: reverse-proxy mode with ACME-friendly TLS termination (9a279a9b)
+
+### 🐛 Fixes
+- fix(nginx): use http2 on directive (deprecation warning) (b033d902)
+- fix(nginx): repeat security headers in location / and /assets/ (d1f065bc)
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (feaa2f93)
+
+### 🔧 Other changes
+- security: lock down port 10443 surface (v2.5.1) (3adee2ba)
+- Release v2.4.0 — Windows OS version detection + Ansible bootstrap installers (4484fb82)
+- Release v2.3.0 — k8s operator CA trust-anchor distribution (3da82543)
+- Release v2.2.0 — ca-cert deploy format (fd60a1cd)
+- Release v2.1.9 — refuse to deploy CA certs to agents (3d8ace71)
+- Release v2.1.8 — Windows installer uses certutil for CA install (24826c18)
+- release: v2.1.7 - uninstaller wipes state dir + windows admin check (205747d1)
+- release: v2.1.6 (79ede596)
+- release: v2.1.5 (f48b452a)
+- release: v2.1.4 (ca26c504)
+- Bootstrap: chmod AppRole credential files 0o444 (was 0o400) (9ad4280f)
+- Include FRONTEND_HOSTNAME/ALT_NAMES in PKI frontend role allowed_domains (8c5c5315)
+- Default mTLS host port to 10443 (was 8443) (c087a5eb)
+
+### 🏗️ Chores & maintenance
+- docs: explain why exposing port 10443 is safe (c27f21f4)
+- docs: document Ansible bootstrap installers in README + docs.html (2362f445)
+- docs: clarify agent cert rotation + Tamper Protection compatibility (8a8c3577)
+- ci: bump Go image to 1.26 for dependency update job (76fbf19a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.3...v2.5.1)
+
+---
+
+
+## v2.5.1 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): CERTDAX_GROUPS for inventory-driven group membership (48637667)
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (ca1fafd4)
+- feat: reverse-proxy mode with ACME-friendly TLS termination (9a279a9b)
+
+### 🐛 Fixes
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (feaa2f93)
+
+### 🔧 Other changes
+- security: lock down port 10443 surface (v2.5.1) (3adee2ba)
+- Release v2.4.0 — Windows OS version detection + Ansible bootstrap installers (4484fb82)
+- Release v2.3.0 — k8s operator CA trust-anchor distribution (3da82543)
+- Release v2.2.0 — ca-cert deploy format (fd60a1cd)
+- Release v2.1.9 — refuse to deploy CA certs to agents (3d8ace71)
+- Release v2.1.8 — Windows installer uses certutil for CA install (24826c18)
+- release: v2.1.7 - uninstaller wipes state dir + windows admin check (205747d1)
+- release: v2.1.6 (79ede596)
+- release: v2.1.5 (f48b452a)
+- release: v2.1.4 (ca26c504)
+- Bootstrap: chmod AppRole credential files 0o444 (was 0o400) (9ad4280f)
+- Include FRONTEND_HOSTNAME/ALT_NAMES in PKI frontend role allowed_domains (8c5c5315)
+- Default mTLS host port to 10443 (was 8443) (c087a5eb)
+
+### 🏗️ Chores & maintenance
+- docs: explain why exposing port 10443 is safe (c27f21f4)
+- docs: document Ansible bootstrap installers in README + docs.html (2362f445)
+- docs: clarify agent cert rotation + Tamper Protection compatibility (8a8c3577)
+- ci: bump Go image to 1.26 for dependency update job (76fbf19a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.3...v2.5.1)
+
+---
+
+
+## v2.5.0 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): CERTDAX_GROUPS for inventory-driven group membership (48637667)
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (100eec97)
+
+### 🔧 Other changes
+- Set version to v2.4.1 [skip ci] (eb603877)
+- Set version to v2.4.0 [skip ci] (e5bd697b)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.4.1 [skip ci] (74e7a230)
+- docs: document Ansible bootstrap installers in README + docs.html (1860ea33)
+- docs(changelog): v2.4.0 [skip ci] (6f484c50)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.4.1...v2.5.0)
+
+---
+
+
+## v2.4.1 — 2026-05-02
+
+### ✨ Features
+- feat(ansible): uninstaller scripts + auth-gate bootstrap endpoints (ca1fafd4)
+
+### 🏗️ Chores & maintenance
+- docs: document Ansible bootstrap installers in README + docs.html (2362f445)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.4.0...v2.4.1)
+
+---
+
+
+## v2.4.0 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.4.0 — Windows OS version detection + Ansible bootstrap installers (4484fb82)
+- Set version to v2.3.0 [skip ci] (17ced096)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.3.0 [skip ci] (e638e492)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.3.0...v2.4.0)
+
+---
+
+
+## v2.3.0 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.3.0 — k8s operator CA trust-anchor distribution (3da82543)
+- Set version to v2.2.0 [skip ci] (ec3db502)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.2.0 [skip ci] (a0729b7b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.2.0...v2.3.0)
+
+---
+
+
+## v2.2.0 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.2.0 — ca-cert deploy format (fd60a1cd)
+- Set version to v2.1.9 [skip ci] (9f74c31b)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.9 [skip ci] (13dbfef7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.9...v2.2.0)
+
+---
+
+
+## v2.1.9 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.1.9 — refuse to deploy CA certs to agents (3d8ace71)
+- Set version to v2.1.8 [skip ci] (de2558e1)
+
+### 🏗️ Chores & maintenance
+- docs: clarify agent cert rotation + Tamper Protection compatibility (8a8c3577)
+- docs(changelog): v2.1.8 [skip ci] (e4aa99c4)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.8...v2.1.9)
+
+---
+
+
+## v2.1.8 — 2026-05-02
+
+### 🔧 Other changes
+- Release v2.1.8 — Windows installer uses certutil for CA install (24826c18)
+- Set version to v2.1.7 [skip ci] (180c7967)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.7 [skip ci] (bf9944a5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.7...v2.1.8)
+
+---
+
+
+## v2.1.7 — 2026-05-02
+
+### 🔧 Other changes
+- release: v2.1.7 - uninstaller wipes state dir + windows admin check (205747d1)
+- Set version to v2.1.6 [skip ci] (83916645)
+
+### 🏗️ Chores & maintenance
+- ci: bump Go image to 1.26 for dependency update job (76fbf19a)
+- docs(changelog): v2.1.6 [skip ci] (2e6c4ad9)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.6...v2.1.7)
+
+---
+
+
+## v2.1.6 — 2026-05-02
+
+### 🔧 Other changes
+- release: v2.1.6 (79ede596)
+- Set version to v2.1.5 [skip ci] (1ba63c5e)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.5 [skip ci] (2de673f8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.5...v2.1.6)
+
+---
+
+
+## v2.1.5 — 2026-05-02
+
+### 🐛 Fixes
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (feaa2f9)
+- fix: AGENT_BACKEND_URL takes priority over DB api_base_url in install scripts (136d2d5)
+
+### 🔧 Other changes
+- release: v2.1.5 (f48b452)
+- Set version to v2.1.4 [skip ci] (4a33159)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.4 [skip ci] (099e7a1)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.4...v2.1.5)
+
+---
+
+
+## v2.1.4 — 2026-05-01
+
+### ✨ Features
+- feat: reverse-proxy mode with ACME-friendly TLS termination (9a279a9)
+
+### 🔧 Other changes
+- release: v2.1.4 (ca26c50)
+- Bootstrap: chmod AppRole credential files 0o444 (was 0o400) (9ad4280)
+- Include FRONTEND_HOSTNAME/ALT_NAMES in PKI frontend role allowed_domains (8c5c531)
+- Default mTLS host port to 10443 (was 8443) (c087a5e)
+- Set version to v2.1.3 [skip ci] (a5bc970)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.1.3 [skip ci] (49b7986)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.1.3...v2.1.4)
+
+---
+
+
+## v2.1.3 — 2026-05-01
+
+### ✨ Features
+- feat(operator+ui): Phase 6 - Vault-enrolled K8s operator + /openbao reverse-proxy (44eedf3)
+- feat(setup): add 'Public URL' as wizard Step 2 (16936ec)
+- feat(setup): drop ACME/CORS/URL fields from .env in favour of Setup Wizard (bc719dd)
+- feat(setup): zero-config helm install + make/setup.cmd wrappers (5d2006c)
+- feat(setup): bootstrap.sh + bootstrap.ps1 to auto-generate .env (6c78921)
+
+### 🐛 Fixes
+- fix(bootstrap): probe PKI issuer via list_issuers, not read_ca_certificate (0bac182)
+- fix(backend): drop stale crypto imports + serialize init_db across workers (d132c22)
+
+### 🔧 Other changes
+- release: v2.1.3 (7d6df28)
+- OpenBao Phase 5c + finalisation: raft HA, schema migration, changelog (84bba50)
+- OpenBao Phase 5: in-cluster OpenBao + auto-init + Vault K8s auth (a5f02cf)
+- OpenBao Phase 4e: Vault-backed install-token signing (Ed25519 Transit) (468720f)
+- OpenBao Phase 4d: drop legacy bearer auth, mTLS-only agent identity (ff71837)
+- agent: ignore built binaries (agent.exe was accidentally committed) (c4ecfb4)
+- agent: gofmt + comment cleanup (formatter) (3d9d11e)
+- OpenBao Phase 4c: Go agent rewrite for mTLS via Vault PKI (44becfc)
+- OpenBao Phase 4b: agent enrolment via Vault AppRole + wrapped secret_id (a4afa61)
+- OpenBao Phase 4a: Vault helpers for agent enrolment (4eb1b54)
+- OpenBao Phase 3: customer cert keys + EAB via Transit (ea8d14e)
+- Set version to v1.3.2 [skip ci] (fe8940d)
+- OpenBao Phase 2: app secrets to KV (OIDC, SMTP, providers, ACME, TOTP) (a07ea9e)
+- OpenBao Phase 1: Vault client, bootstrap CLI, compose integration (1c05f4b)
+- RFC 0001: OpenBao integration design (294d362)
+- Set version to v1.3.1 [skip ci] (402adb5)
+- Set version to v1.3.0 [skip ci] (ecad9cf)
+- Set version to v1.2.2 [skip ci] (e5199bf)
+- Set version to v1.2.1 [skip ci] (96fe5f6)
+- Set version to v1.2.0 [skip ci] (5d6c199)
+- Set version to v1.1.5 [skip ci] (7660554)
+- Set version to v1.1.4 [skip ci] (a5888d2)
+- Set version to v1.1.3 [skip ci] (007508e)
+- Set version to v1.1.2 [skip ci] (dc00eef)
+- Set version to v1.1.1 [skip ci] (7ff9c26)
+- Set version to v1.1.0 [skip ci] (2d2a009)
+- Set version to v1.0.7 [skip ci] (5829fe6)
+- Set version to v1.0.6 [skip ci] (98d28ee)
+- Set version to v1.0.5 [skip ci] (ebe529c)
+- Set version to v1.0.4 [skip ci] (ce9e580)
+- Set version to v1.0.3 [skip ci] (47ba003)
+- Set version to v1.0.2 [skip ci] (f023fa9)
+- Set version to v5.2.5 [skip ci] (ba8a256)
+- Set version to v5.2.4 [skip ci] (1ff514f)
+- Set version to v5.2.3 [skip ci] (58af978)
+- Set version to v5.2.1 [skip ci] (ca4bf12)
+- Set version to v5.2.0 [skip ci] (f7a325f)
+- Set version to v5.1.30 [skip ci] (c79abab)
+- Set version to v5.1.29 [skip ci] (934087b)
+- Set version to v5.1.28 [skip ci] (cf86d84)
+- Set version to v5.1.27 [skip ci] (d2aa042)
+- Set version to v5.1.26 [skip ci] (94f0c3c)
+- Set version to v5.1.25 [skip ci] (876a594)
+- Set version to v5.1.24 [skip ci] (286458f)
+- Set version to v5.1.23 [skip ci] (e0c08c5)
+- Set version to v5.1.22 [skip ci] (1e8afe2)
+- Set version to v5.1.21 [skip ci] (bc3f0ac)
+- Set version to v5.1.20 [skip ci] (36c92ed)
+- Set version to v5.1.19 [skip ci] (bb7e168)
+- Set version to v5.1.18 [skip ci] (48e9967)
+- Set version to v5.1.17 [skip ci] (2c230d4)
+- Set version to v5.1.16 [skip ci] (d3c70b6)
+
+### 🏗️ Chores & maintenance
+- chore(release): pin compose images to :latest, document v6.0.0 (972d935)
+- ci: build :openbao-beta images on every push to feature/openbao (c52f881)
+- docs(changelog): add 'Action Required' upgrade notes for v6.0.0 (e4adc7c)
+- docs(changelog): v1.3.2 [skip ci] (ae99cd8)
+- docs(changelog): v1.3.1 [skip ci] (3bb7f40)
+- docs(changelog): v1.3.0 [skip ci] (075b857)
+- docs(changelog): v1.2.2 [skip ci] (07d3d66)
+- docs(changelog): v1.2.1 [skip ci] (ab3f88d)
+- docs(changelog): v1.2.0 [skip ci] (ce46082)
+- docs(changelog): v1.1.5 [skip ci] (c1d6c68)
+- docs(changelog): v1.1.4 [skip ci] (7c353f1)
+- docs(changelog): v1.1.3 [skip ci] (0a1e819)
+- docs(changelog): v1.1.2 [skip ci] (0034d21)
+- docs(changelog): v1.1.1 [skip ci] (e92dd68)
+- docs(changelog): v1.1.0 [skip ci] (05b9576)
+- docs(changelog): v1.0.7 [skip ci] (39d7abe)
+- docs(changelog): v1.0.6 [skip ci] (7641886)
+- docs(changelog): v1.0.5 [skip ci] (8ee1e5a)
+- docs(changelog): v1.0.4 [skip ci] (afb5e32)
+- docs(changelog): v1.0.3 [skip ci] (5580d10)
+- docs(changelog): v1.0.2 [skip ci] (f9cdf12)
+- docs(changelog): v5.2.5 [skip ci] (44e0eb9)
+- docs(changelog): v5.2.4 [skip ci] (1108a90)
+- docs(changelog): v5.2.3 [skip ci] (6248692)
+- docs(changelog): v5.2.1 [skip ci] (b2f735a)
+- docs(changelog): v5.2.0 [skip ci] (2754b58)
+- docs(changelog): v5.1.30 [skip ci] (5c9d9b1)
+- docs(changelog): v5.1.29 [skip ci] (cfeeb4f)
+- docs(changelog): v5.1.28 [skip ci] (15fca97)
+- docs(changelog): v5.1.27 [skip ci] (2cc03c4)
+- docs(changelog): v5.1.26 [skip ci] (ec788b1)
+- docs(changelog): v5.1.25 [skip ci] (c1d73ac)
+- docs(changelog): v5.1.24 [skip ci] (2e7dcb6)
+- docs(changelog): v5.1.23 [skip ci] (1bd797d)
+- docs(changelog): v5.1.22 [skip ci] (f158302)
+- docs(changelog): v5.1.21 [skip ci] (686e3d2)
+- docs(changelog): v5.1.20 [skip ci] (cf344d7)
+- docs(changelog): v5.1.19 [skip ci] (92c5655)
+- docs(changelog): v5.1.18 [skip ci] (d8bd3fa)
+- docs(changelog): v5.1.17 [skip ci] (cf5edfe)
+- docs(changelog): v5.1.16 [skip ci] (2683282)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.3.2...v2.1.3)
+
+---
+
+
+
+## v2.5.5 — 2026-05-03
+
+### 🛠️ CI fix — drop GitLab CR base image mirror
+- The mirror approach (copying upstream base images into
+  `ghcr.certdax.com/certdax/certdax/{library,distroless}/*`)
+  produced "Invalid tag: missing manifest digest" errors during
+  release builds because GitLab Container Registry returned manifest
+  responses without the expected digest field for OCI manifest
+  lists copied via `docker buildx imagetools create`.
+- Dockerfiles now pull directly from `docker.io/library` and
+  `gcr.io/distroless` again. The release build job logs in to
+  Docker Hub up-front using the existing `DOCKERHUB_USER` /
+  `DOCKERHUB_TOKEN` CI variables so anonymous rate limits no longer
+  apply. The weekly mirror schedule still exists but is now a
+  belt-and-braces measure rather than a hard dependency.
+
+
+## v2.5.4 — 2026-05-03
+
+### 🛠️ CI fix — base image mirror path
+- Mirrored base images are now pushed under
+  `ghcr.certdax.com/certdax/certdax/library/*` and
+  `ghcr.certdax.com/certdax/certdax/distroless/*`. The GitLab
+  Container Registry only accepts pushes to paths that resolve to a
+  real GitLab project, so the previous top-level `library/` and
+  `distroless/` paths returned `insufficient_scope`. `BASE_REGISTRY`
+  / `DISTROLESS_REGISTRY` defaults in all four Dockerfiles
+  (backend, frontend, agent, kubernetes-operator) updated to match.
+
+
+## v2.5.3 — 2026-05-02
+
+### 🚀 High-availability hardening (Helm chart)
+- **Backend PodDisruptionBudget.** `pdb-backend.yaml` keeps voluntary
+  disruptions (node drains, autoscaler evictions) from taking down
+  more than one backend replica at a time.
+- **OpenBao auto-unseal sidecar.** New busybox sidecar in the
+  `certdax-openbao` StatefulSet replays the unseal key from the
+  `certdax-openbao-keys` Secret every 10s, so the pod recovers on
+  its own from any restart without manual `bao operator unseal`.
+- **`wait-for-vault` init container hardened.** Now polls
+  `/v1/sys/seal-status` for `initialized=true && sealed=false`
+  instead of just probing the TCP port, so backend pods no longer
+  crash-loop when Vault is reachable-but-sealed (e.g. just after a
+  restore or reconcile).
+- **OpenBao PDB** added so single-replica file-storage deployments
+  can never be evicted out from under the auto-unseal sidecar.
+
+### 🐛 Fixes
+- **Audit-log preview / export no longer 502s on large logs.** Three
+  independent issues compounded into a generic
+  `Could not generate audit log preview` in the UI:
+  1. Frontend axios had a 10s global timeout — PDF generation for
+     a few thousand rows easily exceeds that, so the browser aborted
+     with `NS_BINDING_ABORTED` before any backend response. The
+     audit-log export, monthly-report download and report preview
+     now use a 300s per-call timeout.
+  2. Backend memory limit (`512Mi`) was too tight for reportlab to
+     render larger PDFs, so the worker was OOM-killed (exit 137)
+     mid-stream and nginx returned 502
+     (`upstream prematurely closed connection`). Default backend
+     limits raised to `1Gi` memory / `1000m` CPU (request: `256Mi`).
+  3. The `kubernetes` auth method in OpenBao was configured with
+     the bootstrap Job's own short-lived projected ServiceAccount
+     token as `token_reviewer_jwt`. After ~1h that token expired,
+     OpenBao could no longer call TokenReview, every backend login
+     started returning `403 permission denied`, and pods crashed at
+     startup. The bootstrap now configures kubernetes auth without
+     a `token_reviewer_jwt`, letting OpenBao use its own continuously
+     rotated pod ServiceAccount token via `disable_local_ca_jwt=false`.
+
 
 ## v2.5.2 — 2026-05-02
 

@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 import zipfile
 from datetime import datetime, timedelta, timezone
 from typing import cast
@@ -27,6 +28,8 @@ from app.schemas.selfsigned import (
 from app.services import secret_store
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 
 def _get_username(db: Session, user_id: int | None) -> str | None:
@@ -377,6 +380,7 @@ def list_self_signed(
         if cert.signed_by_ca_id:
             ca = db.query(SelfSignedCertificate).filter(SelfSignedCertificate.id == cert.signed_by_ca_id).first()
             resp.signed_by_ca_name = ca.common_name if ca else None
+            resp.signed_by_ca_expires_at = ca.expires_at if ca else None
         result.append(resp)
     return result
 
@@ -397,6 +401,7 @@ def get_self_signed(
     if cert.signed_by_ca_id:
         ca = db.query(SelfSignedCertificate).filter(SelfSignedCertificate.id == cert.signed_by_ca_id).first()
         resp.signed_by_ca_name = ca.common_name if ca else None
+        resp.signed_by_ca_expires_at = ca.expires_at if ca else None
     return resp
 
 
@@ -493,6 +498,7 @@ def create_self_signed(
     resp.created_by_username = user.display_name or user.username
     if ca_record:
         resp.signed_by_ca_name = ca_record.common_name
+        resp.signed_by_ca_expires_at = ca_record.expires_at
     return resp
 
 
@@ -703,6 +709,67 @@ def renew_self_signed(
     # Auto-deploy to all assigned agents
     _create_pending_deployments_self_signed(db, cert_id)
 
+    # CA rollover: when a CA cert is renewed CertDax generates a new
+    # keypair, so every leaf previously signed by this CA still carries
+    # a signature made by the *old* CA private key. After the agent
+    # picks up the new CA cert (via chain_pem in the leaf payload), the
+    # old leaf would fail signature verification on Windows
+    # ("invalid digital signature"). Cascade-renew every direct child
+    # leaf so the leaves are re-signed with the new CA key and pushed
+    # to their assigned agents alongside the new CA.
+    cascade_renewed: list[int] = []
+    if cert.is_ca and cert.certificate_pem and cert.private_key_pem_encrypted:
+        leaves = (
+            db.query(SelfSignedCertificate)
+            .filter(SelfSignedCertificate.signed_by_ca_id == cert.id)
+            .all()
+        )
+        if leaves:
+            new_ca_key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
+            for leaf in leaves:
+                leaf_san = json.loads(leaf.san_domains) if leaf.san_domains else None
+                leaf_oids = [OidEntry(**o) for o in json.loads(leaf.custom_oids)] if leaf.custom_oids else None
+                leaf_req = SelfSignedRequest(
+                    common_name=leaf.common_name,
+                    san_domains=leaf_san,
+                    organization=leaf.organization,
+                    organizational_unit=leaf.organizational_unit,
+                    country=leaf.country,
+                    state=leaf.state,
+                    locality=leaf.locality,
+                    key_type=leaf.key_type,
+                    key_size=leaf.key_size,
+                    validity_days=leaf.validity_days,
+                    is_ca=leaf.is_ca,
+                    custom_oids=leaf_oids,
+                )
+                try:
+                    leaf_cert_pem, leaf_key_pem = _generate_ca_signed(
+                        leaf_req, cert.certificate_pem, new_ca_key_pem  # type: ignore[arg-type]
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(
+                        "Cascade re-sign of leaf %s (id=%s) after CA renewal failed: %s",
+                        leaf.common_name, leaf.id, exc,
+                    )
+                    continue
+                leaf.certificate_pem = leaf_cert_pem
+                leaf.private_key_pem_encrypted = secret_store.encrypt_private_key(leaf_key_pem)
+                leaf.issued_at = now
+                # _generate_ca_signed caps the leaf's not_after at the CA's
+                # expiry; mirror that into validity_days so the DB matches
+                # what the cert actually carries.
+                effective_leaf_days = min(leaf.validity_days, max(1, (cert.expires_at - now).days)) if cert.expires_at else leaf.validity_days
+                leaf.validity_days = effective_leaf_days
+                leaf.expires_at = now + timedelta(days=effective_leaf_days)
+                leaf.updated_at = now
+                leaf.last_renewal_attempt = now
+                leaf.modified_by_user_id = user.id
+                cascade_renewed.append(leaf.id)
+            db.commit()
+            for leaf_id in cascade_renewed:
+                _create_pending_deployments_self_signed(db, leaf_id)
+
     from app.services.email_service import notify_selfsigned_renewed
     from app.services.notification_service import create_notification
     from app.utils.time import format_now
@@ -719,7 +786,10 @@ def renew_self_signed(
         resource_type="self_signed",
         resource_id=cert.id,
         title=f"Self-signed certificate renewed: {cert.common_name}",
-        message=f"Self-signed certificate {cert.common_name} was renewed by {user.display_name or user.username}.",
+        message=(
+            f"Self-signed certificate {cert.common_name} was renewed by {user.display_name or user.username}."
+            + (f" {len(cascade_renewed)} child certificate(s) were re-signed with the new CA key." if cascade_renewed else "")
+        ),
         actor=user.display_name or user.username,
         db=db,
     )
