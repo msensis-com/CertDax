@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.6.0 — 2026-05-04
+
+### ✨ Features
+- feat(frontend)!: harden 10443 mTLS listener — default to ssl_verify_client on, drop dashboard paths (44a64ac3)
+
+### 🔧 Other changes
+- Set version to v2.5.22 [skip ci] (de1e3fe8)
+
+### 🏗️ Chores & maintenance
+- ci(cve-scan): rename badges branch to cve-report for clarity (945cc93e)
+- ci(cve-scan): point tracker issue REPORT_URL to https://cve.certdax.com/ (0a9c9a69)
+- docs(changelog): v2.5.22 [skip ci] (52ab866d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.22...v2.6.0)
+
+---
+
+
 ## v2.5.22 — 2026-05-04
 
 ### 🔧 Other changes
