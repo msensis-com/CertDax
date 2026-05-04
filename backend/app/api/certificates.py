@@ -748,6 +748,7 @@ def request_certificate(
         locality=req.locality,
         organization=req.organization,
         organizational_unit=req.organizational_unit,
+        key_algorithm=(req.key_algorithm or "ecdsa"),
         status="pending",
         group_id=user.group_id,
         created_by_user_id=user.id,

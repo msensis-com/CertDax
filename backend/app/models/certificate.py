@@ -48,6 +48,13 @@ class Certificate(Base):
     )
     challenge_type: Mapped[str] = mapped_column(String(20), default="dns-01")
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # Public-key algorithm of the leaf cert. Default ECDSA (P-256) since
+    # it produces smaller certs and faster TLS handshakes; ``rsa`` /
+    # ``rsa-2048`` / ``rsa-4096`` / ``ec-p384`` are also accepted by
+    # ``utils.crypto.generate_certificate_key``. The ACME CA must support
+    # the algorithm — every modern public CA (Let's Encrypt, ZeroSSL,
+    # Buypass, Sectigo, etc.) supports both ECDSA P-256 and RSA.
+    key_algorithm: Mapped[str] = mapped_column(String(20), default="ecdsa")
     certificate_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
     private_key_pem_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     chain_pem: Mapped[str | None] = mapped_column(Text, nullable=True)
