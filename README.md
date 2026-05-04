@@ -65,7 +65,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 
 - **Dashboard** — Overview of all certificates with status, expiry timeline, and statistics
 - **ACME Protocol** — Request certificates from Let's Encrypt and other ACME-compatible CAs (DNS-01 and HTTP-01 challenges); choose between ECDSA (P-256/P-384, default) and RSA (2048/4096) per certificate
-- **Self-Signed & CA Signing** — Generate self-signed certificates, create internal CAs, and sign certificates with your own CA (ECDSA P-384 by default, RSA available)
+- **Self-Signed & CA Signing** — Generate self-signed certificates, create internal CAs, and sign certificates with your own CA (ECDSA P-256 by default; P-384 and RSA available)
 - **Auto-Renewal** — Automatic certificate renewal with configurable per-certificate thresholds
 - **Deploy Agents** — Lightweight Go agents for automated certificate deployment to servers (amd64, arm64, arm, 386); agents self-update automatically when a new version is available
 - **Kubernetes Operator** — Helm-based operator that syncs certificates to TLS secrets, supports Traefik IngressRoute & Nginx Ingress, and can request new certificates directly from YAML CRDs
@@ -1033,7 +1033,7 @@ curl -X POST https://certdax.example.com/api/self-signed \
     "organization": "MyCompany",
     "country": "NL",
     "key_type": "ec",
-    "key_size": 384,
+    "key_size": 256,
     "validity_days": 365
   }'
 ```
@@ -1049,7 +1049,7 @@ curl -X POST https://certdax.example.com/api/self-signed \
     "organization": "MyCompany",
     "country": "NL",
     "key_type": "ec",
-    "key_size": 384,
+    "key_size": 256,
     "validity_days": 3650,
     "is_ca": true
   }'
@@ -1066,7 +1066,7 @@ curl -X POST https://certdax.example.com/api/self-signed \
     "san_domains": ["app.internal", "api.internal"],
     "organization": "MyCompany",
     "key_type": "ec",
-    "key_size": 384,
+    "key_size": 256,
     "validity_days": 365,
     "ca_id": 1
   }'

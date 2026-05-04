@@ -48,12 +48,12 @@ export default function SelfSigned() {
     country: '',
     state: '',
     locality: '',
-    // Default to ECDSA P-384 — NSA CNSA / Top Secret-grade, 192-bit
-    // security level, smaller certs and faster handshakes than RSA.
-    // RSA remains available for legacy clients that cannot validate
-    // ECDSA (rare in 2026).
+    // Default to ECDSA P-256 — 128-bit security level, very fast
+    // handshakes, smaller certs than RSA, and universally supported.
+    // P-384 is also offered for stricter policy environments. RSA
+    // remains available for legacy clients that cannot validate ECDSA.
     key_type: 'ec',
-    key_size: 384,
+    key_size: 256,
     validity_days: 365,
     is_ca: false,
     ca_id: caParam || '',
@@ -157,7 +157,7 @@ export default function SelfSigned() {
         state: '',
         locality: '',
         key_type: 'ec',
-        key_size: 384,
+        key_size: 256,
         validity_days: 365,
         is_ca: false,
         ca_id: '',
@@ -369,7 +369,7 @@ export default function SelfSigned() {
                     setForm({
                       ...form,
                       key_type: kt,
-                      key_size: kt === 'ec' ? 384 : 4096,
+                      key_size: kt === 'ec' ? 256 : 4096,
                     });
                   }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
@@ -394,8 +394,8 @@ export default function SelfSigned() {
                     </>
                   ) : (
                     <>
-                      <option value={384}>P-384 (recommended)</option>
-                      <option value={256}>P-256</option>
+                      <option value={256}>P-256 (recommended)</option>
+                      <option value={384}>P-384</option>
                     </>
                   )}
                 </select>
