@@ -64,8 +64,8 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 ## Features
 
 - **Dashboard** — Overview of all certificates with status, expiry timeline, and statistics
-- **ACME Protocol** — Request certificates from Let's Encrypt and other ACME-compatible CAs (DNS-01 and HTTP-01 challenges)
-- **Self-Signed & CA Signing** — Generate self-signed certificates, create internal CAs, and sign certificates with your own CA
+- **ACME Protocol** — Request certificates from Let's Encrypt and other ACME-compatible CAs (DNS-01 and HTTP-01 challenges); choose between ECDSA (P-256/P-384, default) and RSA (2048/4096) per certificate
+- **Self-Signed & CA Signing** — Generate self-signed certificates, create internal CAs, and sign certificates with your own CA (ECDSA P-384 by default, RSA available)
 - **Auto-Renewal** — Automatic certificate renewal with configurable per-certificate thresholds
 - **Deploy Agents** — Lightweight Go agents for automated certificate deployment to servers (amd64, arm64, arm, 386); agents self-update automatically when a new version is available
 - **Kubernetes Operator** — Helm-based operator that syncs certificates to TLS secrets, supports Traefik IngressRoute & Nginx Ingress, and can request new certificates directly from YAML CRDs
@@ -87,7 +87,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 | **Database** | PostgreSQL (production) / SQLite (development) |
 | **Agent** | Go (statically linked, zero dependencies) |
 | **K8s Operator** | Go, controller-runtime, Helm |
-| **Infrastructure** | Docker, Docker Compose, Nginx |
+| **Infrastructure** | Docker, Docker Compose, Kubernetes, Helm, Nginx, OpenBao |
 
 ## Quick Start
 
@@ -1032,8 +1032,8 @@ curl -X POST https://certdax.example.com/api/self-signed \
     "san_domains": ["*.myserver.local"],
     "organization": "MyCompany",
     "country": "NL",
-    "key_type": "rsa",
-    "key_size": 4096,
+    "key_type": "ec",
+    "key_size": 384,
     "validity_days": 365
   }'
 ```
@@ -1048,8 +1048,8 @@ curl -X POST https://certdax.example.com/api/self-signed \
     "common_name": "My Internal CA",
     "organization": "MyCompany",
     "country": "NL",
-    "key_type": "rsa",
-    "key_size": 4096,
+    "key_type": "ec",
+    "key_size": 384,
     "validity_days": 3650,
     "is_ca": true
   }'
@@ -1065,8 +1065,8 @@ curl -X POST https://certdax.example.com/api/self-signed \
     "common_name": "app.internal",
     "san_domains": ["app.internal", "api.internal"],
     "organization": "MyCompany",
-    "key_type": "rsa",
-    "key_size": 4096,
+    "key_type": "ec",
+    "key_size": 384,
     "validity_days": 365,
     "ca_id": 1
   }'
