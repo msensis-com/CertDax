@@ -4,12 +4,62 @@ stages:
   - build
   - release
 
+# ---------------------------------------------------------------------------
+# Reusable snippet: install (or update) the latest stable Go release into
+# $HOME/.local/go for the gitlab-runner shell user. Idempotent — only
+# downloads when a newer version is available on go.dev.
+# ---------------------------------------------------------------------------
+.install-latest-go:
+  before_script:
+    - |
+      set -eu
+      GO_ROOT="$HOME/.local/go"
+      mkdir -p "$HOME/.local"
+
+      case "$(uname -m)" in
+        x86_64|amd64) GO_ARCH=amd64 ;;
+        aarch64|arm64) GO_ARCH=arm64 ;;
+        *) echo "Unsupported architecture: $(uname -m)"; exit 1 ;;
+      esac
+
+      LATEST=$(curl -fsSL "https://go.dev/VERSION?m=text" | head -n1)
+      [ -n "$LATEST" ] || { echo "Could not fetch latest Go version"; exit 1; }
+      echo "Latest upstream Go: $LATEST"
+
+      CURRENT=""
+      if [ -x "$GO_ROOT/bin/go" ]; then
+        CURRENT=$("$GO_ROOT/bin/go" version | awk '{print $3}')
+      fi
+      echo "Currently installed: ${CURRENT:-<none>}"
+
+      if [ "$CURRENT" != "$LATEST" ]; then
+        echo "Installing $LATEST into $GO_ROOT ..."
+        TMP=$(mktemp -d)
+        curl -fsSL "https://go.dev/dl/${LATEST}.linux-${GO_ARCH}.tar.gz" -o "$TMP/go.tgz"
+        rm -rf "$GO_ROOT"
+        tar -C "$HOME/.local" -xzf "$TMP/go.tgz"
+        rm -rf "$TMP"
+      else
+        echo "Go is already at the latest version."
+      fi
+    - |
+      cat > "$CI_PROJECT_DIR/.go-env.sh" <<'EOF'
+      export PATH="$HOME/.local/go/bin:$HOME/go/bin:$PATH"
+      export GOTOOLCHAIN=auto
+      EOF
+    - . "$CI_PROJECT_DIR/.go-env.sh"
+    - go version
+
 # Runs on a schedule to update Go module dependencies in kubernetes-operator.
 # Set up a pipeline schedule in GitLab (Settings → CI/CD → Schedules) with
 # variable UPDATE_GO_DEPS=true, running weekly or monthly.
+#
+# NOTE: this runner uses the *shell* executor, so the `image:` directive is
+# ignored. We install the latest stable Go release into $HOME/.local/go on
+# each run (idempotent — only re-downloads when a newer upstream version
+# is published).
 update-go-dependencies:
   stage: update-deps
-  image: golang:1.26
   rules:
     - if: $UPDATE_GO_DEPS == "true"
   before_script:
@@ -18,17 +68,24 @@ update-go-dependencies:
     - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git fetch origin
     - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    - !reference [.install-latest-go, before_script]
   script:
+    - . "$CI_PROJECT_DIR/.go-env.sh"
     - cd kubernetes-operator
     - go get -u ./...
     - go mod tidy
+    - |
+      # Keep the operator builder image in sync with go.mod's Go version.
+      GO_MM=$(awk '/^go /{print $2; exit}' go.mod | cut -d. -f1,2)
+      sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" Dockerfile
+      echo "Dockerfile pinned to golang:${GO_MM}-alpine"
     - cd ..
     - |
-      if git diff --quiet kubernetes-operator/go.mod kubernetes-operator/go.sum; then
+      if git diff --quiet kubernetes-operator/go.mod kubernetes-operator/go.sum kubernetes-operator/Dockerfile; then
         echo "No dependency updates available."
       else
-        git add kubernetes-operator/go.mod kubernetes-operator/go.sum
-        git commit -m "chore(operator): update Go dependencies [skip ci]"
+        git add kubernetes-operator/go.mod kubernetes-operator/go.sum kubernetes-operator/Dockerfile
+        git commit -m "chore(operator): update Go dependencies + sync builder image [skip ci]"
         git push origin "$CI_DEFAULT_BRANCH"
         echo "Dependency updates committed and pushed."
       fi
