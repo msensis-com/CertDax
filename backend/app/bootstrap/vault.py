@@ -301,11 +301,25 @@ def _setup_pki(client: hvac.Client) -> None:
             has_ca = False
 
     if not has_ca:
-        logger.info("Generating internal root CA")
+        logger.info("Generating internal root CA (ECDSA P-384)")
+        # ECDSA P-384 — NSA CNSA / "Top Secret"-grade. All issuing
+        # roles (backend / agent / operator / frontend) already use
+        # ec/P-256 leaf keys, so a P-384 root keeps the chain pure
+        # ECDSA and avoids the historical RSA-4096 root signing EC
+        # leaves (which works, but mixes algorithms unnecessarily).
+        # NOTE: this branch only runs on a fresh OpenBao mount.
+        # Existing deployments keep their RSA-4096 root \u2014 rotating
+        # the root revokes every issued mTLS cert, so that has to be
+        # a deliberate, documented operation, not an upgrade
+        # side-effect.
         client.secrets.pki.generate_root(
             type="internal",
             common_name=INTERNAL_CA_COMMON_NAME,
-            extra_params={"ttl": "87600h", "key_bits": 4096},
+            extra_params={
+                "ttl": "87600h",
+                "key_type": "ec",
+                "key_bits": 384,
+            },
             mount_point=PKI_MOUNT,
         )
 
