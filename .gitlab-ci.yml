@@ -467,10 +467,8 @@ publish-helm-charts:
 # To wire the badge into the UI:
 #   Settings → Badges → Add badge
 #     Name:      CVE status
-#     Link URL:  %{project_url}/-/pipelines?scope=tags
-#     Image URL: %{project_url}/-/jobs/artifacts/%{default_branch}/raw/cve-badge.svg?job=cve-scan
-#       — or, for the always-latest copy from the package registry:
-#       %{project_url}/-/package_files/<file_id>/download
+#     Link URL:  https://gitlab.certdax.com/api/v4/projects/%{project_id}/packages/generic/badges/latest/cve-report.html
+#     Image URL: https://gitlab.certdax.com/api/v4/projects/%{project_id}/packages/generic/badges/latest/cve-badge.svg
 #
 # The job continues on HIGH/CRITICAL findings (it still uploads the badge
 # so the project page reflects current status), but the artifacts contain
@@ -498,6 +496,7 @@ cve-scan:
       mkdir -p reports
       TOTAL_CRIT=0
       TOTAL_HIGH=0
+      PER_IMAGE=""
 
       for IMG in "${IMAGES[@]}"; do
         SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|')
@@ -526,33 +525,116 @@ cve-scan:
         echo "${SHORT}: critical=${C} high=${H}"
         TOTAL_CRIT=$((TOTAL_CRIT + C))
         TOTAL_HIGH=$((TOTAL_HIGH + H))
+        PER_IMAGE="${PER_IMAGE}${IMG}|${C}|${H}|${SHORT}"$'\n'
       done
 
       echo ""
       echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH}"
 
       # Pick a colour for the badge.
-      if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red
-      elif [ "$TOTAL_HIGH" -gt 0 ]; then COLOR=orange
-      else                                COLOR=brightgreen
+      if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
+      elif [ "$TOTAL_HIGH" -gt 0 ]; then COLOR=orange; ROW_COLOR="#fd7e14"
+      else                                COLOR=brightgreen; ROW_COLOR="#28a745"
       fi
 
       MSG="${TOTAL_CRIT}%20critical%20%2F%20${TOTAL_HIGH}%20high"
       curl -fsSL "https://img.shields.io/badge/CVEs-${MSG}-${COLOR}.svg" -o cve-badge.svg
       echo "Generated cve-badge.svg (color=${COLOR})"
 
-      # Upload to the project's Generic Package Registry under a stable
-      # path so the project badge can reference it directly.
-      curl --fail --silent --show-error \
-        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        --upload-file cve-badge.svg \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/cve-badge.svg"
-      echo ""
-      echo "Badge uploaded to: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/cve-badge.svg"
+      # Build a self-contained HTML report combining all images.
+      SCAN_DATE=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+      {
+        cat <<HTMLHEAD
+      <!doctype html>
+      <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <title>CertDax CVE report — ${CI_COMMIT_TAG}</title>
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                 max-width: 1100px; margin: 2em auto; padding: 0 1em; color: #222; }
+          h1 { border-bottom: 3px solid ${ROW_COLOR}; padding-bottom: .3em; }
+          .meta { color: #666; font-size: .9em; margin-bottom: 1.5em; }
+          .summary { display: inline-block; padding: .5em 1em; border-radius: 6px;
+                     background: ${ROW_COLOR}; color: white; font-weight: 600; }
+          table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+          th, td { border: 1px solid #ddd; padding: .5em .75em; text-align: left; }
+          th { background: #f5f5f5; }
+          .crit { color: #dc3545; font-weight: 600; }
+          .high { color: #fd7e14; font-weight: 600; }
+          .ok { color: #28a745; font-weight: 600; }
+          details { margin: 1em 0; border: 1px solid #ddd; border-radius: 4px; padding: .5em 1em; }
+          details summary { cursor: pointer; font-weight: 600; }
+          pre { background: #1e1e1e; color: #eee; padding: 1em; overflow-x: auto;
+                border-radius: 4px; font-size: .85em; line-height: 1.4; }
+          a { color: #0366d6; }
+          .footer { margin-top: 3em; font-size: .85em; color: #888;
+                    border-top: 1px solid #eee; padding-top: 1em; }
+        </style>
+      </head>
+      <body>
+        <h1>CertDax CVE report</h1>
+        <div class="meta">
+          Tag: <strong>${CI_COMMIT_TAG}</strong> &middot;
+          Pipeline: <a href="${CI_PIPELINE_URL}">#${CI_PIPELINE_ID}</a> &middot;
+          Scanned: ${SCAN_DATE}
+        </div>
+        <p class="summary">Total: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high (fixed CVEs only)</p>
+        <h2>Per-image summary</h2>
+        <table>
+          <tr><th>Image</th><th>Critical</th><th>High</th></tr>
+      HTMLHEAD
+
+        printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
+          [ -z "$img" ] && continue
+          if [ "$c" -gt 0 ]; then C_CLASS=crit; else C_CLASS=ok; fi
+          if [ "$h" -gt 0 ]; then H_CLASS=high; else H_CLASS=ok; fi
+          printf '    <tr><td><code>%s</code></td><td class="%s">%s</td><td class="%s">%s</td></tr>\n' \
+            "$img" "$C_CLASS" "$c" "$H_CLASS" "$h"
+        done
+
+        echo "  </table>"
+        echo "  <h2>Detailed reports</h2>"
+
+        printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
+          [ -z "$img" ] && continue
+          echo "  <details>"
+          printf '    <summary>%s — %s critical / %s high</summary>\n' "$img" "$c" "$h"
+          echo "    <pre>"
+          # Escape HTML in the trivy table output.
+          sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "reports/${short}.txt" || true
+          echo "    </pre>"
+          echo "  </details>"
+        done
+
+        cat <<HTMLFOOT
+        <div class="footer">
+          Generated by Trivy &middot;
+          Scope: HIGH and CRITICAL severity, fixed vulnerabilities only.<br>
+          Raw JSON/text reports are attached as job artifacts (90-day retention).
+        </div>
+      </body>
+      </html>
+      HTMLFOOT
+      } > cve-report.html
+
+      echo "Generated cve-report.html"
+
+      # Upload both the badge and the HTML report to the project's Generic
+      # Package Registry under a stable path so the project badge can
+      # reference them directly.
+      for FILE in cve-badge.svg cve-report.html; do
+        curl --fail --silent --show-error \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "$FILE" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/${FILE}"
+        echo "Uploaded: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/${FILE}"
+      done
   artifacts:
     when: always
     paths:
       - cve-badge.svg
+      - cve-report.html
       - reports/
     expire_in: 90 days
 
