@@ -23,6 +23,8 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
     && : > /etc/nginx/snippets/http-extra.conf \
     && : > /etc/nginx/snippets/resolver.conf \
     && : > /etc/nginx/snippets/proxy-protocol.conf \
+    && : > /etc/nginx/snippets/mtls-mode.conf \
+    && : > /etc/nginx/snippets/dashboard-locations.conf \
     # Make the snippets + tls dirs writable by any UID. The entrypoint
     # renders config snippets and stores the issued server cert here
     # at startup, but the Helm chart pins runAsUser=1000 (non-root) so

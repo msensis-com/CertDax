@@ -73,6 +73,100 @@ set \$backend_upstream "$BACKEND_UPSTREAM";
 set \$openbao_upstream "$OPENBAO_UPSTREAM";
 EOF
 
+# Render the mTLS listener mode. Two modes:
+#
+#   * default (MTLS_ONLY_LISTENER=true): `ssl_verify_client on` so the
+#     TLS handshake itself fails for every client without a cert
+#     signed by the internal CA. Combined with the dashboard-locations
+#     replacement below, the listener exclusively serves the agent /
+#     operator / health / openbao paths. This is the secure default —
+#     port 8443 (host 10443) speaks directly to the backend and should
+#     never be exposed to the public internet without mTLS enforcement.
+#     The dashboard is expected to be reachable via a separate reverse
+#     proxy on port 80 with BEHIND_REVERSE_PROXY=true.
+#
+#   * MTLS_ONLY_LISTENER=false: `ssl_verify_client optional` so browsers
+#     without a client cert can still load the dashboard on the same
+#     listener; SUCCESS is enforced inside /api/agent/ and
+#     /api/k8s-operator/. Use this only for the docker-compose all-in-one
+#     dev shape where the listener is bound to localhost or behind a
+#     trusted network.
+MTLS_ONLY_LISTENER="${MTLS_ONLY_LISTENER:-true}"
+MTLS_MODE_SNIPPET=/etc/nginx/snippets/mtls-mode.conf
+DASHBOARD_LOCATIONS_SNIPPET=/etc/nginx/snippets/dashboard-locations.conf
+case "$(echo "$MTLS_ONLY_LISTENER" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on)
+        cat > "$MTLS_MODE_SNIPPET" <<'EOF'
+ssl_verify_client on;
+ssl_verify_depth 3;
+EOF
+        cat > "$DASHBOARD_LOCATIONS_SNIPPET" <<'EOF'
+# MTLS_ONLY_LISTENER=true — dashboard is served elsewhere.
+# Drop every request not handled by an explicit location above
+# (agent / operator / health / openbao) without a response so the
+# port reveals nothing to public scanners.
+location / {
+    return 444;
+}
+EOF
+        ;;
+    *)
+        cat > "$MTLS_MODE_SNIPPET" <<'EOF'
+ssl_verify_client optional;
+ssl_verify_depth 3;
+EOF
+        cat > "$DASHBOARD_LOCATIONS_SNIPPET" <<'EOF'
+# Default mode — listener also serves the dashboard.
+# Browser API. Strip any client-supplied mTLS headers — browsers
+# reach this path without a client cert and a malicious client
+# could otherwise spoof an agent identity here.
+location /api/ {
+    proxy_pass $backend_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 300s;
+    client_max_body_size 10m;
+}
+
+# Cache static assets. NOTE: any add_header in a location{} block
+# overrides ALL server-level add_header directives, so we must
+# repeat the security headers here (and in `location /`) to keep
+# them present on every response.
+location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+}
+
+location / {
+    try_files $uri $uri/ /index.html;
+    add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    add_header Pragma "no-cache" always;
+    add_header Expires "0" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+}
+EOF
+        ;;
+esac
+
 # Render the HTTP listener's optional install-bootstrap location.
 # When BOOTSTRAP_OVER_HTTP=true the install script + CA cert + signed
 # binary are reachable over plain HTTP (so a host that doesn't yet

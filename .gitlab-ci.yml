@@ -818,18 +818,18 @@ cve-scan:
 
       echo "Generated cve-report.html"
 
-      # Publish badge + report to a dedicated `badges` branch so they can
+      # Publish badge + report to a dedicated `cve-report` branch so they can
       # be served by GitLab raw URLs with the correct Content-Type
       # (image/svg+xml, text/html). The Generic Package Registry forces
       # `application/octet-stream` + `Content-Disposition: attachment`,
       # which prevents inline rendering as a project badge.
       TMP_BADGES=$(mktemp -d)
       AUTH_REMOTE="https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-      if git ls-remote --exit-code --heads "$AUTH_REMOTE" badges >/dev/null 2>&1; then
-        git clone --quiet --branch badges --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+      if git ls-remote --exit-code --heads "$AUTH_REMOTE" cve-report >/dev/null 2>&1; then
+        git clone --quiet --branch cve-report --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
       else
         git clone --quiet --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
-        ( cd "$TMP_BADGES" && git checkout --orphan badges && git rm -rf . >/dev/null 2>&1 || true )
+        ( cd "$TMP_BADGES" && git checkout --orphan cve-report && git rm -rf . >/dev/null 2>&1 || true )
       fi
       cp cve-badge.svg cve-report.html "$TMP_BADGES/"
       (
@@ -839,15 +839,15 @@ cve-scan:
           echo "No badge changes to publish."
         else
           git -c user.email="ci@certdax" -c user.name="CertDax CI" \
-            commit -m "ci(badges): update CVE badge for ${CI_COMMIT_TAG} [skip ci]"
-          git push origin badges
+            commit -m "ci(cve-report): update CVE badge + report for ${CI_COMMIT_TAG} [skip ci]"
+          git push origin cve-report
         fi
       )
       rm -rf "$TMP_BADGES"
 
       echo ""
-      echo "Badge:  https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-badge.svg"
-      echo "Report: https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-report.html"
+      echo "Badge:  https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/cve-report/cve-badge.svg"
+      echo "Report: https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/cve-report/cve-report.html"
 
       # ---------------------------------------------------------------
       # Upsert a tracking issue when there are unresolved findings.
