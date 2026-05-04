@@ -1,7 +1,7 @@
 ARG BASE_REGISTRY=docker.io/library
 # Stage 1: Build agent binaries for all architectures
 # Always run on the build machine (amd64) — Go cross-compiles natively, no QEMU needed
-FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.24-alpine AS agent-builder
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.26-alpine AS agent-builder
 
 RUN apk upgrade --no-cache
 
@@ -29,11 +29,25 @@ ENV DEBIAN_FRONTEND=noninteractive \
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends curl osslsigncode nsis libpq-dev gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+# Apply security updates from the base image's distribution before
+# installing additional packages so that any known CVEs in the base
+# layer (e.g. openssl, glibc, zlib) are patched at build time.
+#
+# `gcc + libc6-dev` are required to compile Python C-extensions during
+# `pip install` but pull in `linux-libc-dev` (kernel headers) which is
+# a frequent source of HIGH-severity CVEs and is *not* needed at
+# runtime. We remove them, plus their auto-installed dependencies,
+# right after pip is done.
+RUN apt-get update && \
+    apt-get -y upgrade && \
+    apt-get install -y --no-install-recommends curl osslsigncode nsis libpq-dev gcc libc6-dev && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
 RUN pip install --upgrade pip --root-user-action=ignore && \
-    pip install --no-cache-dir --root-user-action=ignore -r requirements.txt
+    pip install --no-cache-dir --root-user-action=ignore -r requirements.txt && \
+    apt-get purge -y --auto-remove gcc libc6-dev linux-libc-dev && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY backend/app/ ./app/
 

@@ -1,6 +1,9 @@
 ARG BASE_REGISTRY=docker.io/library
 FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/node:24-alpine AS build
 
+# Patch any known CVEs in base image packages.
+RUN apk upgrade --no-cache
+
 WORKDIR /app
 
 COPY package.json ./
@@ -11,7 +14,7 @@ COPY . .
 RUN npm run build
 
 FROM ${BASE_REGISTRY}/nginx:alpine
-RUN apk add --no-cache curl jq
+RUN apk upgrade --no-cache && apk add --no-cache curl jq
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh

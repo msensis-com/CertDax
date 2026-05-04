@@ -97,6 +97,134 @@ update-go-dependencies:
         echo "Dependency updates committed and pushed."
       fi
 
+# Runs on a schedule to update Python (pip) dependencies for the backend.
+# Set up a pipeline schedule with variable UPDATE_PY_DEPS=true.
+update-python-dependencies:
+  stage: update-deps
+  rules:
+    - if: $UPDATE_PY_DEPS == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      command -v python3 >/dev/null || { echo "python3 not installed on runner"; exit 1; }
+      cd backend
+      python3 -m venv .venv-update
+      # shellcheck disable=SC1091
+      . .venv-update/bin/activate
+      pip install --quiet --upgrade pip pip-tools
+      # If requirements.txt was hand-written (no pip-compile header), we
+      # only bump unpinned ranges. With pip-tools we re-resolve to the
+      # latest compatible versions.
+      if head -n5 requirements.txt | grep -q 'pip-compile'; then
+        if [ -f requirements.in ]; then
+          pip-compile --upgrade --quiet --output-file requirements.txt requirements.in
+        else
+          pip-compile --upgrade --quiet requirements.txt
+        fi
+      else
+        # Strategy: install fresh, then freeze the latest matching versions.
+        pip install --quiet --upgrade -r requirements.txt
+        pip freeze --exclude pip --exclude pip-tools --exclude setuptools --exclude wheel \
+          | sort -f > requirements.txt.new
+        mv requirements.txt.new requirements.txt
+      fi
+      deactivate
+      rm -rf .venv-update
+      cd ..
+    - |
+      if git diff --quiet backend/requirements.txt; then
+        echo "No Python dependency updates available."
+      else
+        git add backend/requirements.txt
+        git commit -m "chore(backend): update Python dependencies [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+        echo "Python dependency updates committed and pushed."
+      fi
+
+# Runs on a schedule to update Node (npm) dependencies for the frontend.
+# Set up a pipeline schedule with variable UPDATE_NODE_DEPS=true.
+update-node-dependencies:
+  stage: update-deps
+  rules:
+    - if: $UPDATE_NODE_DEPS == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      command -v npm >/dev/null || { echo "npm not installed on runner"; exit 1; }
+      cd frontend
+      # `npm update` respects semver ranges in package.json; for a more
+      # aggressive bump use `npx -y npm-check-updates -u && npm install`.
+      if [ "${NPM_AGGRESSIVE_UPDATE:-false}" = "true" ]; then
+        npx -y npm-check-updates -u
+        npm install --no-audit --no-fund
+      else
+        npm update --no-audit --no-fund
+      fi
+      # Surface advisories in the job log; do not fail the job — the CVE
+      # scan job is the gating mechanism.
+      npm audit --omit=dev || true
+      cd ..
+    - |
+      if git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
+        echo "No Node dependency updates available."
+      else
+        git add frontend/package.json frontend/package-lock.json 2>/dev/null || git add frontend/package.json
+        git commit -m "chore(frontend): update Node dependencies [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+        echo "Node dependency updates committed and pushed."
+      fi
+
+# Scheduled job that bumps the patch version and pushes a new release
+# tag. The tag-pipeline (update-version-and-build) builds with --pull,
+# refreshing all base image layers and picking up upstream OS security
+# patches (apt-get upgrade / apk upgrade run as part of each Dockerfile).
+#
+# Set up a pipeline schedule with variable REBUILD_IMAGES=true running
+# weekly. Combined with apt/apk upgrade in the Dockerfiles this keeps
+# the published images patched against the latest known CVEs without
+# requiring code changes.
+rebuild-images:
+  stage: update-deps
+  rules:
+    - if: $REBUILD_IMAGES == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin --tags --prune
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+  script:
+    - |
+      set -eu
+      LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+      if [ -z "$LATEST" ]; then
+        echo "No existing semver tags found — aborting."
+        exit 1
+      fi
+      echo "Latest tag: $LATEST"
+
+      MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+      MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+      PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+      NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+      echo "New tag: $NEW"
+
+      git tag -a "$NEW" -m "Scheduled rebuild for CVE patches"
+      git push origin "$NEW"
+      echo "Pushed $NEW — tag pipeline will rebuild images with --pull (fresh base layers + apt/apk upgrade)."
+
 # Mirrors upstream base images into ghcr.certdax.com/certdax/certdax/library
 # so CI builds do not depend on Docker Hub's anonymous pull rate limit.
 # The path is nested under the existing GitLab project because GitLab's
@@ -298,6 +426,7 @@ update-version-and-build:
     - |
       VERSION="${CI_COMMIT_TAG#v}"
       docker buildx build \
+        --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
@@ -310,6 +439,7 @@ update-version-and-build:
       BACKEND_PID=$!
 
       docker buildx build \
+        --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
@@ -321,6 +451,7 @@ update-version-and-build:
       FRONTEND_PID=$!
 
       docker buildx build \
+        --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
@@ -565,6 +696,9 @@ cve-scan:
           .ok { color: #28a745; font-weight: 600; }
           details { margin: 1em 0; border: 1px solid #ddd; border-radius: 4px; padding: .5em 1em; }
           details summary { cursor: pointer; font-weight: 600; }
+          details table { font-size: .9em; }
+          details td code { background: #f5f5f5; padding: 1px 4px; border-radius: 3px;
+                            font-size: .85em; }
           pre { background: #1e1e1e; color: #eee; padding: 1em; overflow-x: auto;
                 border-radius: 4px; font-size: .85em; line-height: 1.4; }
           a { color: #0366d6; }
@@ -594,16 +728,73 @@ cve-scan:
         done
 
         echo "  </table>"
-        echo "  <h2>Detailed reports</h2>"
+        echo "  <h2>Detailed findings</h2>"
 
         printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
           [ -z "$img" ] && continue
-          echo "  <details>"
-          printf '    <summary>%s — %s critical / %s high</summary>\n' "$img" "$c" "$h"
-          echo "    <pre>"
-          # Escape HTML in the trivy table output.
-          sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' "reports/${short}.txt" || true
-          echo "    </pre>"
+          OPEN_ATTR=""
+          if [ "$c" -gt 0 ] || [ "$h" -gt 0 ]; then OPEN_ATTR=" open"; fi
+          echo "  <details${OPEN_ATTR}>"
+          printf '    <summary>%s &mdash; <span class="crit">%s critical</span> / <span class="high">%s high</span></summary>\n' \
+            "$img" "$c" "$h"
+
+          if [ "$c" -eq 0 ] && [ "$h" -eq 0 ]; then
+            echo "    <p class=\"ok\">No HIGH or CRITICAL fixed vulnerabilities found.</p>"
+          else
+            cat <<TABLE_HEAD
+            <table>
+              <tr>
+                <th>Severity</th>
+                <th>CVE</th>
+                <th>Package</th>
+                <th>Installed</th>
+                <th>Fixed in</th>
+                <th>Title</th>
+              </tr>
+TABLE_HEAD
+            # Render one row per vulnerability, deduplicated on (CVE, pkg, version).
+            jq -r '
+              [ .Results[]?.Vulnerabilities[]?
+                | select(.Severity == "CRITICAL" or .Severity == "HIGH")
+                | {
+                    sev: .Severity,
+                    id:  .VulnerabilityID,
+                    pkg: .PkgName,
+                    ver: (.InstalledVersion // ""),
+                    fix: (.FixedVersion // ""),
+                    url: (.PrimaryURL // ""),
+                    title: ((.Title // .Description // "") | gsub("[\r\n]+"; " ") | .[0:160])
+                  }
+              ]
+              | unique_by([.id, .pkg, .ver])
+              | sort_by((if .sev == "CRITICAL" then 0 else 1 end), .pkg, .id)
+              | .[]
+              | "\(.sev)\t\(.id)\t\(.url)\t\(.pkg)\t\(.ver)\t\(.fix)\t\(.title)"
+            ' "reports/${short}.json" \
+            | awk -F'\t' '
+                function esc(s) {
+                  gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s);
+                  return s;
+                }
+                {
+                  sev = $1; id = $2; url = $3; pkg = $4; ver = $5; fix = $6; title = $7;
+                  cls = (sev == "CRITICAL") ? "crit" : "high";
+                  printf "          <tr>\n";
+                  printf "            <td class=\"%s\">%s</td>\n", cls, esc(sev);
+                  if (url != "") {
+                    printf "            <td><a href=\"%s\" target=\"_blank\" rel=\"noopener\"><code>%s</code></a></td>\n", esc(url), esc(id);
+                  } else {
+                    printf "            <td><code>%s</code></td>\n", esc(id);
+                  }
+                  printf "            <td><code>%s</code></td>\n", esc(pkg);
+                  printf "            <td><code>%s</code></td>\n", esc(ver);
+                  printf "            <td><code>%s</code></td>\n", esc(fix);
+                  printf "            <td>%s</td>\n", esc(title);
+                  printf "          </tr>\n";
+                }
+              '
+            echo "        </table>"
+          fi
           echo "  </details>"
         done
 
@@ -650,6 +841,56 @@ cve-scan:
       echo ""
       echo "Badge:  https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-badge.svg"
       echo "Report: https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-report.html"
+
+      # ---------------------------------------------------------------
+      # Upsert a tracking issue when there are unresolved findings.
+      # Reuses a single issue (identified by the `cve-tracker` label)
+      # so we never spam the issue tracker; the body is rewritten on
+      # each run with the latest counts and a link to the full report.
+      # ---------------------------------------------------------------
+      if [ -z "${GITLAB_TOKEN:-}" ]; then
+        echo "GITLAB_TOKEN not set — skipping CVE issue management."
+      elif [ "$TOTAL_CRIT" -eq 0 ] && [ "$TOTAL_HIGH" -eq 0 ]; then
+        # Auto-close the tracker issue if it exists and there are no findings.
+        EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=cve-tracker&state=opened" \
+          | jq -r '.[0].iid // empty')
+        if [ -n "$EXISTING" ]; then
+          curl -fsSL --request PUT \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            --data "state_event=close" \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+          echo "Closed tracker issue #${EXISTING} — no findings."
+        fi
+      else
+        REPORT_URL="https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-report.html"
+        TITLE="CVE tracker: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high"
+        BODY=$(printf '## CVE scan summary — %s\n\n- **Tag scanned:** %s\n- **Pipeline:** %s\n- **Critical (fixed):** %s\n- **High (fixed):** %s\n\n[Full report](%s) (badge branch, always current)\n\nThis issue is automatically updated by the `cve-scan` job. It will be closed when no HIGH or CRITICAL findings remain.' \
+          "$SCAN_DATE" "$CI_COMMIT_TAG" "$CI_PIPELINE_URL" "$TOTAL_CRIT" "$TOTAL_HIGH" "$REPORT_URL")
+
+        EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=cve-tracker&state=opened" \
+          | jq -r '.[0].iid // empty')
+
+        if [ -n "$EXISTING" ]; then
+          jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, description:$d}' > /tmp/issue.json
+          curl -fsSL --request PUT \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data @/tmp/issue.json \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+          echo "Updated tracker issue #${EXISTING}"
+        else
+          jq -n --arg t "$TITLE" --arg d "$BODY" \
+            '{title:$t, description:$d, labels:"cve-tracker,security"}' > /tmp/issue.json
+          NEW_IID=$(curl -fsSL --request POST \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            --header "Content-Type: application/json" \
+            --data @/tmp/issue.json \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues" | jq -r '.iid')
+          echo "Created tracker issue #${NEW_IID}"
+        fi
+      fi
   artifacts:
     when: always
     paths:
