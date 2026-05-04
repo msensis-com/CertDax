@@ -3,7 +3,6 @@ stages:
   - sync
   - build
   - scan
-  - pages
   - release
 
 # ---------------------------------------------------------------------------
@@ -871,7 +870,7 @@ cve-scan:
           echo "Closed tracker issue #${EXISTING} — no findings."
         fi
       else
-        REPORT_URL="${CI_PAGES_URL:-https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges}/cve-report.html"
+        REPORT_URL="https://cve.certdax.com/"
         TITLE="CVE tracker: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high"
         BODY=$(printf '## CVE scan summary — %s\n\n- **Tag scanned:** %s\n- **Pipeline:** %s\n- **Critical (fixed):** %s\n- **High (fixed):** %s\n\n[Full report](%s) (badge branch, always current)\n\nThis issue is automatically updated by the `cve-scan` job. It will be closed when no HIGH or CRITICAL findings remain.' \
           "$SCAN_DATE" "$CI_COMMIT_TAG" "$CI_PIPELINE_URL" "$TOTAL_CRIT" "$TOTAL_HIGH" "$REPORT_URL")
@@ -906,59 +905,6 @@ cve-scan:
       - cve-report.html
       - reports/
     expire_in: 90 days
-
-# Republishes cve-badge.svg + cve-report.html via GitLab Pages so they
-# can be embedded as a project badge with correct MIME types
-# (text/html, image/svg+xml). Pages must be enabled for the project
-# (Settings → Pages). The published URL is exposed as $CI_PAGES_URL.
-#
-# Runs on every default-branch commit (to ensure Pages stays "live"
-# after the first deploy) and on every tag (which is when cve-scan
-# produces fresh artifacts).
-pages:
-  stage: pages
-  rules:
-    - if: $CI_COMMIT_TAG
-  needs:
-    - job: cve-scan
-      artifacts: true
-  script:
-    - |
-      set -eu
-      mkdir -p public
-      cp cve-badge.svg  public/cve-badge.svg
-      cp cve-report.html public/cve-report.html
-
-      # Landing page so the Pages root URL isn't a 404.
-      cat > public/index.html <<'INDEX'
-      <!doctype html>
-      <html lang="en">
-      <head>
-        <meta charset="utf-8">
-        <title>CertDax CI artifacts</title>
-        <style>
-          body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-                 max-width: 700px; margin: 3em auto; padding: 0 1em; }
-          h1 { border-bottom: 2px solid #0366d6; padding-bottom: .3em; }
-          ul { line-height: 1.8; }
-          a { color: #0366d6; }
-        </style>
-      </head>
-      <body>
-        <h1>CertDax CI artifacts</h1>
-        <ul>
-          <li><a href="cve-report.html">CVE report</a> (latest tagged release)</li>
-          <li><a href="cve-badge.svg">CVE badge SVG</a></li>
-        </ul>
-      </body>
-      </html>
-      INDEX
-
-      ls -la public/
-  artifacts:
-    paths:
-      - public
-    expire_in: 30 days
 
 create-release:
   stage: release
