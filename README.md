@@ -430,6 +430,18 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now certdax-agent
 ```
 
+### Agent CLI Commands
+
+The `certdax-agent` binary supports a few CLI commands that work the same on Linux and Windows:
+
+```bash
+certdax-agent --version          # Print version and exit
+certdax-agent --logs             # Stream live logs (journalctl on Linux, log file on Windows)
+sudo certdax-agent --uninstall   # Stop the service and remove binary, config and certs
+```
+
+On Windows, run `--logs` and `--uninstall` from an **elevated PowerShell** (Run as Administrator). On Linux, both require `sudo` (or root) for `--uninstall`; `--logs` works for any user that can read the journal.
+
 ### Usage Without Config File
 
 ```bash

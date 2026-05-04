@@ -1239,19 +1239,47 @@ func main() {
 	var (
 		configPath  string
 		showVersion bool
+		showLogs    bool
+		doUninstall bool
 	)
 
 	flag.StringVar(&configPath, "config", "", "Path to config YAML file")
 	flag.BoolVar(&showVersion, "version", false, "Show version and exit")
+	flag.BoolVar(&showLogs, "logs", false, "Stream live agent logs (journalctl on Linux, log file on Windows) and exit")
+	flag.BoolVar(&doUninstall, "uninstall", false, "Uninstall the CertDax agent (stops the service, removes binary, config and certs)")
 	flag.Parse()
-
-	closeLog := setupLogging()
-	defer closeLog()
 
 	if showVersion {
 		fmt.Printf("certdax-agent %s (%s/%s)\n", version, runtime.GOOS, runtime.GOARCH)
 		os.Exit(0)
 	}
+
+	// --logs and --uninstall are short-lived CLI commands; do not
+	// initialise the regular file/journal logger or load the config.
+	if showLogs {
+		if err := streamLogs(); err != nil {
+			fmt.Fprintf(os.Stderr, "certdax-agent --logs: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if doUninstall {
+		if err := requireAdminForUninstall(); err != nil {
+			fmt.Fprintf(os.Stderr, "certdax-agent --uninstall: %v\n", err)
+			os.Exit(2)
+		}
+		fmt.Println("certdax-agent: scheduling self-uninstall...")
+		if err := spawnSelfUninstaller(); err != nil {
+			fmt.Fprintf(os.Stderr, "certdax-agent --uninstall: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("certdax-agent: uninstaller launched. The service will stop and the agent will be removed shortly.")
+		return
+	}
+
+	closeLog := setupLogging()
+	defer closeLog()
 
 	if configPath == "" {
 		if runtime.GOOS == "windows" {
