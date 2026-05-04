@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.5.18 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.17 [skip ci] (203d5dc5)
+
+### 🏗️ Chores & maintenance
+- ci(go-deps): install latest Go + auto-sync operator Dockerfile to go.mod version (435473a4)
+- build(operator): bump builder image to golang:1.26-alpine (f9d19ac6)
+- chore(operator): update Go dependencies [skip ci] (2fa4f5ec)
+- docs(changelog): v2.5.17 [skip ci] (5a2e0463)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.17...v2.5.18)
+
+---
+
+
 ## v2.5.17 — 2026-05-03
 
 ### 🐛 Fixes
