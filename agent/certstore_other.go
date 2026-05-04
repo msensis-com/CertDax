@@ -7,6 +7,11 @@ func deployToWindowsStore(certPEM string, isCA bool) error {
 	return nil
 }
 
+// deployToWindowsStoreIntermediate is a no-op on non-Windows platforms.
+func deployToWindowsStoreIntermediate(certPEM string, selfSigned bool) error {
+	return nil
+}
+
 // removeFromWindowsStore is a no-op on non-Windows platforms.
 func removeFromWindowsStore(thumbprint string, isCA bool) error {
 	return nil

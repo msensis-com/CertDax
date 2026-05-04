@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"flag"
 	"fmt"
 	"io"
@@ -467,6 +469,24 @@ func splitPEMBlocks(pem string) []string {
 	return out
 }
 
+// isSelfSignedPEM returns true when the supplied PEM block parses as a
+// certificate whose Issuer == Subject (a root CA). Used to decide
+// whether a chain entry belongs in the Windows Trusted Root store or
+// in the Intermediate Certification Authorities store. On parse error
+// we conservatively return false so we never push a non-root cert into
+// the Root store.
+func isSelfSignedPEM(certPEM string) bool {
+	block, _ := pem.Decode([]byte(certPEM))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return false
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(cert.RawIssuer, cert.RawSubject)
+}
+
 // runScript writes a script to a temp file and executes it.
 // On Linux/macOS, it runs with sh. On Windows, it runs with powershell.exe.
 func runScript(label string, id int, script string) error {
@@ -670,15 +690,26 @@ func (a *Agent) deployCertificate(deploymentID int) {
 			log.Printf("[INFO] Deployment %d: certificate installed in Windows cert store: %s", deploymentID, storeName)
 		}
 
-		// Also install issuer chain into Trusted Root so signature verification
-		// succeeds after a CA-rollover. certutil -addstore is idempotent and
-		// additive: existing CA entries are kept, new ones are appended.
+		// Also install issuer chain so signature verification succeeds
+		// after a CA-rollover. Self-signed certs go to the Trusted Root
+		// store; intermediates go to the Intermediate Certification
+		// Authorities (`CA`) store. Putting an intermediate into Root
+		// is rejected by Windows with ERROR_INVALID_DATA — Let's
+		// Encrypt and most public CAs return only the intermediate in
+		// the chain (the root is already trusted by Windows), so this
+		// happens on every ACME deploy without the per-cert routing.
+		// certutil -addstore is idempotent and additive.
 		if !certData.IsCA && certData.ChainPEM != "" {
-			for _, pem := range splitPEMBlocks(certData.ChainPEM) {
-				if err := deployToWindowsStore(pem, true); err != nil {
-					log.Printf("[WARN] Deployment %d: chain install into Root failed: %v", deploymentID, err)
+			for _, certPEM := range splitPEMBlocks(certData.ChainPEM) {
+				selfSigned := isSelfSignedPEM(certPEM)
+				if err := deployToWindowsStoreIntermediate(certPEM, selfSigned); err != nil {
+					log.Printf("[WARN] Deployment %d: chain install failed: %v", deploymentID, err)
 				} else {
-					log.Printf("[INFO] Deployment %d: issuer cert installed in Trusted Root store", deploymentID)
+					target := "Intermediate Certification Authorities"
+					if selfSigned {
+						target = "Trusted Root Certification Authorities"
+					}
+					log.Printf("[INFO] Deployment %d: issuer cert installed in Windows store: %s", deploymentID, target)
 				}
 			}
 		}
