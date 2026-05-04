@@ -467,8 +467,8 @@ publish-helm-charts:
 # To wire the badge into the UI:
 #   Settings → Badges → Add badge
 #     Name:      CVE status
-#     Link URL:  https://gitlab.certdax.com/api/v4/projects/%{project_id}/packages/generic/badges/latest/cve-report.html
-#     Image URL: https://gitlab.certdax.com/api/v4/projects/%{project_id}/packages/generic/badges/latest/cve-badge.svg
+#     Link URL:  https://gitlab.certdax.com/%{project_path}/-/raw/badges/cve-report.html
+#     Image URL: https://gitlab.certdax.com/%{project_path}/-/raw/badges/cve-badge.svg
 #
 # The job continues on HIGH/CRITICAL findings (it still uploads the badge
 # so the project page reflects current status), but the artifacts contain
@@ -620,16 +620,36 @@ cve-scan:
 
       echo "Generated cve-report.html"
 
-      # Upload both the badge and the HTML report to the project's Generic
-      # Package Registry under a stable path so the project badge can
-      # reference them directly.
-      for FILE in cve-badge.svg cve-report.html; do
-        curl --fail --silent --show-error \
-          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-          --upload-file "$FILE" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/${FILE}"
-        echo "Uploaded: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/${FILE}"
-      done
+      # Publish badge + report to a dedicated `badges` branch so they can
+      # be served by GitLab raw URLs with the correct Content-Type
+      # (image/svg+xml, text/html). The Generic Package Registry forces
+      # `application/octet-stream` + `Content-Disposition: attachment`,
+      # which prevents inline rendering as a project badge.
+      TMP_BADGES=$(mktemp -d)
+      AUTH_REMOTE="https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      if git ls-remote --exit-code --heads "$AUTH_REMOTE" badges >/dev/null 2>&1; then
+        git clone --quiet --branch badges --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+      else
+        git clone --quiet --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+        ( cd "$TMP_BADGES" && git checkout --orphan badges && git rm -rf . >/dev/null 2>&1 || true )
+      fi
+      cp cve-badge.svg cve-report.html "$TMP_BADGES/"
+      (
+        cd "$TMP_BADGES"
+        git -c user.email="ci@certdax" -c user.name="CertDax CI" add cve-badge.svg cve-report.html
+        if git -c user.email="ci@certdax" -c user.name="CertDax CI" diff --cached --quiet; then
+          echo "No badge changes to publish."
+        else
+          git -c user.email="ci@certdax" -c user.name="CertDax CI" \
+            commit -m "ci(badges): update CVE badge for ${CI_COMMIT_TAG} [skip ci]"
+          git push origin badges
+        fi
+      )
+      rm -rf "$TMP_BADGES"
+
+      echo ""
+      echo "Badge:  https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-badge.svg"
+      echo "Report: https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/badges/cve-report.html"
   artifacts:
     when: always
     paths:
