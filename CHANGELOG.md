@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.7.1 — 2026-05-04
+
+### ✨ Features
+- feat(pki): generate internal Root CA as ECDSA P-384 (350ac878)
+
+### 🔧 Other changes
+- Set version to v2.7.0 [skip ci] (d99a12d2)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.7.0 [skip ci] (9c507082)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.7.0...v2.7.1)
+
+---
+
+
 ## v2.7.0 — 2026-05-04
 
 ### ✨ Features
