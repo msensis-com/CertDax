@@ -2,6 +2,7 @@ stages:
   - update-deps
   - sync
   - build
+  - scan
   - release
 
 # ---------------------------------------------------------------------------
@@ -74,6 +75,12 @@ update-go-dependencies:
     - cd kubernetes-operator
     - go get -u ./...
     - go mod tidy
+    - |
+      # Run govulncheck against the (now updated) module to ensure the new
+      # dependency set is free of known Go vulnerabilities. Fails the job
+      # if any are found — operator should not be released with known CVEs.
+      go install golang.org/x/vuln/cmd/govulncheck@latest
+      "$HOME/go/bin/govulncheck" ./...
     - |
       # Keep the operator builder image in sync with go.mod's Go version.
       GO_MM=$(awk '/^go /{print $2; exit}' go.mod | cut -d. -f1,2)
@@ -414,6 +421,140 @@ publish-helm-charts:
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/helm/api/stable/charts"
         echo
       done
+
+# ---------------------------------------------------------------------------
+# Reusable snippet: install (or update) the latest Trivy release into
+# $HOME/.local/bin for the gitlab-runner shell user. Idempotent.
+# ---------------------------------------------------------------------------
+.install-trivy:
+  before_script:
+    - |
+      set -eu
+      mkdir -p "$HOME/.local/bin"
+      TRIVY_BIN="$HOME/.local/bin/trivy"
+
+      case "$(uname -m)" in
+        x86_64|amd64) ARCH=64bit ;;
+        aarch64|arm64) ARCH=ARM64 ;;
+        *) echo "Unsupported arch: $(uname -m)"; exit 1 ;;
+      esac
+
+      LATEST=$(curl -fsSL https://api.github.com/repos/aquasecurity/trivy/releases/latest \
+        | grep -m1 '"tag_name"' | cut -d'"' -f4 | sed 's/^v//')
+      [ -n "$LATEST" ] || { echo "Could not resolve trivy latest tag"; exit 1; }
+
+      INSTALLED=""
+      if [ -x "$TRIVY_BIN" ]; then
+        INSTALLED=$("$TRIVY_BIN" --version 2>/dev/null | head -n1 | awk '{print $2}')
+      fi
+      echo "trivy upstream=$LATEST installed=${INSTALLED:-<none>}"
+
+      if [ "$INSTALLED" != "$LATEST" ]; then
+        TMP=$(mktemp -d)
+        curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${LATEST}/trivy_${LATEST}_Linux-${ARCH}.tar.gz" -o "$TMP/trivy.tgz"
+        tar -C "$TMP" -xzf "$TMP/trivy.tgz" trivy
+        mv "$TMP/trivy" "$TRIVY_BIN"
+        chmod +x "$TRIVY_BIN"
+        rm -rf "$TMP"
+      fi
+      export PATH="$HOME/.local/bin:$PATH"
+      trivy --version
+
+# Scans the three published images for known CVEs and uploads a status
+# badge (SVG) to the project's Generic Package Registry so it can be
+# referenced from Project → Settings → Badges.
+#
+# To wire the badge into the UI:
+#   Settings → Badges → Add badge
+#     Name:      CVE status
+#     Link URL:  %{project_url}/-/pipelines?scope=tags
+#     Image URL: %{project_url}/-/jobs/artifacts/%{default_branch}/raw/cve-badge.svg?job=cve-scan
+#       — or, for the always-latest copy from the package registry:
+#       %{project_url}/-/package_files/<file_id>/download
+#
+# The job continues on HIGH/CRITICAL findings (it still uploads the badge
+# so the project page reflects current status), but the artifacts contain
+# full reports for review.
+cve-scan:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - update-version-and-build
+  before_script:
+    - !reference [.install-trivy, before_script]
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      IMAGES=(
+        "${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+        "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+        "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+      )
+
+      mkdir -p reports
+      TOTAL_CRIT=0
+      TOTAL_HIGH=0
+
+      for IMG in "${IMAGES[@]}"; do
+        SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|')
+        echo ""
+        echo "=== Scanning $IMG ==="
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format json \
+          --output "reports/${SHORT}.json" \
+          "$IMG"
+
+        # Also produce a human-readable table for the job log + artifact.
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format table \
+          --output "reports/${SHORT}.txt" \
+          "$IMG" || true
+        cat "reports/${SHORT}.txt"
+
+        C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "reports/${SHORT}.json")
+        H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' "reports/${SHORT}.json")
+        echo "${SHORT}: critical=${C} high=${H}"
+        TOTAL_CRIT=$((TOTAL_CRIT + C))
+        TOTAL_HIGH=$((TOTAL_HIGH + H))
+      done
+
+      echo ""
+      echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH}"
+
+      # Pick a colour for the badge.
+      if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red
+      elif [ "$TOTAL_HIGH" -gt 0 ]; then COLOR=orange
+      else                                COLOR=brightgreen
+      fi
+
+      MSG="${TOTAL_CRIT}%20critical%20%2F%20${TOTAL_HIGH}%20high"
+      curl -fsSL "https://img.shields.io/badge/CVEs-${MSG}-${COLOR}.svg" -o cve-badge.svg
+      echo "Generated cve-badge.svg (color=${COLOR})"
+
+      # Upload to the project's Generic Package Registry under a stable
+      # path so the project badge can reference it directly.
+      curl --fail --silent --show-error \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        --upload-file cve-badge.svg \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/cve-badge.svg"
+      echo ""
+      echo "Badge uploaded to: ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/badges/latest/cve-badge.svg"
+  artifacts:
+    when: always
+    paths:
+      - cve-badge.svg
+      - reports/
+    expire_in: 90 days
 
 create-release:
   stage: release
