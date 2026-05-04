@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.8.0 — 2026-05-04
+
+### ✨ Features
+- feat(agent): add --uninstall and --logs CLI flags on Linux & Windows (36f77d234)
+
+### 🔧 Other changes
+- Set version to v2.7.4 [skip ci] (def7954d2)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.7.4 [skip ci] (00be3349a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.7.4...v2.8.0)
+
+---
+
+
 ## v2.7.4 — 2026-05-04
 
 ### 🐛 Fixes
