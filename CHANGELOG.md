@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.5.20 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.19 [skip ci] (8e1dc122)
+
+### 🏗️ Chores & maintenance
+- ci(cve-scan): avoid SIGPIPE when resolving latest trivy version (319ca98d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.19...v2.5.20)
+
+---
+
+
 ## v2.5.18 — 2026-05-04
 
 ### 🔧 Other changes
