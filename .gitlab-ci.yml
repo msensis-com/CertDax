@@ -64,8 +64,8 @@ mirror-base-images:
       # Source → destination mirror table. Edit this list when bumping
       # base image versions in any Dockerfile across the repo.
       MIRRORS=(
-        "docker.io/library/golang:1.23-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.23-alpine"
         "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.24-alpine"
+        "docker.io/library/golang:1.26-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.26-alpine"
         "docker.io/library/node:24-alpine|ghcr.certdax.com/certdax/certdax/library/node:24-alpine"
         "docker.io/library/python:3.13-slim|ghcr.certdax.com/certdax/certdax/library/python:3.13-slim"
         "docker.io/library/nginx:alpine|ghcr.certdax.com/certdax/certdax/library/nginx:alpine"

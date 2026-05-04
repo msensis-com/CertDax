@@ -1,6 +1,6 @@
 ARG BASE_REGISTRY=docker.io/library
 ARG DISTROLESS_REGISTRY=gcr.io/distroless
-FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.23-alpine AS builder
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.26-alpine AS builder
 WORKDIR /app
 
 ARG OPERATOR_VERSION=dev
