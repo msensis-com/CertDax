@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.7.3 — 2026-05-04
+
+### ✨ Features
+- feat(self-signed): default to ECDSA P-384 in dashboard form (eb195da21)
+
+### 🔧 Other changes
+- Set version to v2.7.2 [skip ci] (039995a9b)
+
+### 🏗️ Chores & maintenance
+- docs(readme): reflect ECDSA defaults in features and self-signed API examples (410ae5510)
+- docs(changelog): v2.7.2 [skip ci] (8c972bcd2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.7.2...v2.7.3)
+
+---
+
+
 ## v2.7.2 — 2026-05-04
 
 ### 🐛 Fixes
