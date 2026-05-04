@@ -439,8 +439,8 @@ publish-helm-charts:
         *) echo "Unsupported arch: $(uname -m)"; exit 1 ;;
       esac
 
-      LATEST=$(curl -fsSL https://api.github.com/repos/aquasecurity/trivy/releases/latest \
-        | grep -m1 '"tag_name"' | cut -d'"' -f4 | sed 's/^v//')
+      RELEASE_JSON=$(curl -fsSL https://api.github.com/repos/aquasecurity/trivy/releases/latest)
+      LATEST=$(printf '%s\n' "$RELEASE_JSON" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -n1)
       [ -n "$LATEST" ] || { echo "Could not resolve trivy latest tag"; exit 1; }
 
       INSTALLED=""
