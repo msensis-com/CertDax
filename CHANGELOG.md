@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.5.22 — 2026-05-04
+
+### 🔧 Other changes
+- Set version to v2.5.21 [skip ci] (360562f4)
+
+### 🏗️ Chores & maintenance
+- ci(release): make create-release idempotent (POST then PUT on 409) (8637dd2d)
+- ci(cve-scan): replace heredoc with echo to fix YAML parse error (ff84f69e)
+- ci(security): apt/apk upgrade, scheduled rebuild, dep updates, tracker issue, clean CVE table; bump agent-builder to go1.26 and purge build deps (3f314f00)
+- docs(changelog): v2.5.21 [skip ci] (a62b3c16)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.5.21...v2.5.22)
+
+---
+
+
 ## v2.5.21 — 2026-05-04
 
 ### 🔧 Other changes
