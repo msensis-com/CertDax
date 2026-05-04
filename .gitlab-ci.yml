@@ -1009,12 +1009,38 @@ create-release:
         '{name: $name, tag_name: $tag, description: $desc}' \
         > /tmp/release_payload.json
 
-      curl --fail --show-error --silent \
+      # Idempotent release upsert: POST first, fall back to PUT (update)
+      # if the release already exists for this tag (HTTP 409 from a
+      # previous pipeline on the same tag, e.g. after re-tagging).
+      HTTP_CODE=$(curl --silent --show-error --output /tmp/release_response.json --write-out '%{http_code}' \
         --request POST \
         --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
         --header "Content-Type: application/json" \
         --data @/tmp/release_payload.json \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases")
+
+      if [ "$HTTP_CODE" = "201" ]; then
+        echo "Created release ${TAG}."
+      elif [ "$HTTP_CODE" = "409" ]; then
+        echo "Release ${TAG} already exists — updating description."
+        # The update endpoint accepts only name + description (tag_name is in the URL).
+        jq -n \
+          --arg name "CertDax ${TAG}" \
+          --rawfile desc /tmp/release_notes.md \
+          '{name: $name, description: $desc}' \
+          > /tmp/release_update.json
+        curl --fail --show-error --silent \
+          --request PUT \
+          --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          --header "Content-Type: application/json" \
+          --data @/tmp/release_update.json \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${TAG}" >/dev/null
+        echo "Updated release ${TAG}."
+      else
+        echo "Release API returned HTTP ${HTTP_CODE}:"
+        cat /tmp/release_response.json
+        exit 1
+      fi
 
       # --- Prepend the generated notes to CHANGELOG.md and commit back to the default branch ---
       git fetch origin "$CI_DEFAULT_BRANCH"
