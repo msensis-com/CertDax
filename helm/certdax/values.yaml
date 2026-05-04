@@ -84,6 +84,19 @@ frontend:
     httpNodePort: ""
   # -- Extra environment variables for the frontend Pod.
   # See examples/values-reverse-proxy.yaml for a full example.
+  #
+  # Recommended hardening for deployments where a public reverse proxy
+  # (Let's Encrypt) terminates TLS for the dashboard and the mTLS port
+  # is publicly reachable:
+  #   extraEnv:
+  #     - name: BEHIND_REVERSE_PROXY
+  #       value: "true"
+  #     - name: MTLS_ONLY_LISTENER
+  #       value: "true"
+  # MTLS_ONLY_LISTENER=true makes the 8443 listener require a client
+  # cert signed by the internal CA at handshake time, and exposes only
+  # agent / operator / health / openbao paths. Public scanners hitting
+  # the port get an immediate TLS abort with no HTTP response.
   extraEnv: []
 
 # ============================================================

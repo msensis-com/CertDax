@@ -281,6 +281,14 @@ services:
       # default-mode HTTP→HTTPS redirect target. Defaults to the host
       # mapping above (10443).
       PUBLIC_HTTPS_PORT: ${FRONTEND_HTTPS_PORT:-10443}
+      # When true (default) the mTLS listener (8443) refuses connections
+      # without a client cert signed by the internal CA, and serves
+      # ONLY agent / operator / health / openbao paths. The dashboard
+      # is then expected to be reachable through a separate reverse
+      # proxy (Let's Encrypt) on port 80 with BEHIND_REVERSE_PROXY=true.
+      # Set to false ONLY for the all-in-one dev shape where 10443 is
+      # bound to localhost or a trusted network.
+      MTLS_ONLY_LISTENER: ${MTLS_ONLY_LISTENER:-true}
     volumes:
       - vault-bootstrap:/vault-bootstrap:ro
     depends_on:
