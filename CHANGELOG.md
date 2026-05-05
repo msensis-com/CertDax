@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.10.1 — 2026-05-05
+
+### 🐛 Fixes
+- fix(acme): return absolute directory URL in EAB response (3b69a66f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.10.0...v2.10.1)
+
+---
+
+
 ## v2.10.0 — 2026-05-05
 
 ### ✨ Features
