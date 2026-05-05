@@ -50,6 +50,15 @@ KV_MOUNT = os.environ.get("VAULT_KV_MOUNT", "secret")
 TRANSIT_MOUNT = os.environ.get("VAULT_TRANSIT_MOUNT", "transit")
 PKI_MOUNT = os.environ.get("VAULT_PKI_MOUNT", "pki_internal")
 
+# Internal ACME server mounts. The ACME-issued certs are completely
+# separate from the agent/operator mTLS chain on PKI_MOUNT — clients
+# trusting the ACME chain do NOT also trust agent certs and vice
+# versa. ACME itself is enabled at runtime from the Settings UI; the
+# bootstrap only ensures the mounts and root/intermediate exist so
+# the operator can flip the toggle without redeploying.
+PKI_ACME_ROOT_MOUNT = os.environ.get("VAULT_PKI_ACME_ROOT_MOUNT", "pki_acme_root")
+PKI_ACME_MOUNT = os.environ.get("VAULT_PKI_ACME_MOUNT", "pki_acme")
+
 # Where we drop the backend's AppRole credentials. The compose volume
 # is mounted into the backend container at the same path so the
 # backend can read them on startup.
@@ -83,6 +92,11 @@ BOOTSTRAP_K8S_FRONTEND_SECRET = os.environ.get(
 INTERNAL_CA_COMMON_NAME = "CertDax Internal Root CA"
 INTERNAL_INTERMEDIATE_COMMON_NAME = "CertDax Internal Intermediate CA"
 
+# Identifying details for the standalone ACME CA. Kept distinct from
+# the internal mTLS CA above so trust scopes never overlap.
+ACME_ROOT_CA_COMMON_NAME = "CertDax ACME Root CA"
+ACME_INTERMEDIATE_COMMON_NAME = "CertDax ACME Intermediate CA"
+
 # Policy text. Kept in code rather than separate .hcl files so the
 # bootstrap image is self-contained.
 BACKEND_POLICY = f"""
@@ -111,6 +125,20 @@ path "{PKI_MOUNT}/revoke"                       {{ capabilities = ["update"] }}
 path "sys/wrapping/wrap"                        {{ capabilities = ["update"] }}
 path "sys/wrapping/lookup"                      {{ capabilities = ["update"] }}
 path "auth/token/renew-self"                    {{ capabilities = ["update"] }}
+# Internal ACME server: configure ACME at runtime, manage EAB
+# credentials, and inspect issued ACME certificates / accounts. The
+# backend never issues ACME certs itself — clients drive that via
+# the public ACME endpoints — but it owns lifecycle of EAB tokens
+# the way an operator panel would.
+path "{PKI_ACME_MOUNT}/config/acme"             {{ capabilities = ["create", "read", "update"] }}
+path "{PKI_ACME_MOUNT}/config/cluster"          {{ capabilities = ["create", "read", "update"] }}
+path "{PKI_ACME_MOUNT}/roles/acme"              {{ capabilities = ["create", "read", "update"] }}
+path "{PKI_ACME_MOUNT}/eab"                     {{ capabilities = ["list"] }}
+path "{PKI_ACME_MOUNT}/eab/*"                   {{ capabilities = ["create", "read", "update", "delete"] }}
+path "{PKI_ACME_MOUNT}/new-eab"                 {{ capabilities = ["create", "update"] }}
+path "{PKI_ACME_MOUNT}/cert/*"                  {{ capabilities = ["read"] }}
+path "{PKI_ACME_MOUNT}/certs"                   {{ capabilities = ["list"] }}
+path "{PKI_ACME_MOUNT}/revoke"                  {{ capabilities = ["update"] }}
 """
 
 # Frontend (nginx) policy: allowed to issue its own server cert from
@@ -162,6 +190,7 @@ def main() -> int:
     _enable_engines(client)
     _enable_audit(client)
     _setup_pki(client)
+    _setup_acme_pki(client)
     _setup_transit(client)
     _put_policy(client, "certdax-backend", BACKEND_POLICY)
     _put_policy(client, "certdax-frontend", FRONTEND_POLICY)
@@ -258,6 +287,20 @@ def _enable_engines(client: hvac.Client) -> None:
             backend_type="pki",
             path=PKI_MOUNT,
             config={"max_lease_ttl": "87600h"},  # 10 years for the root
+        )
+    if f"{PKI_ACME_ROOT_MOUNT}/" not in mounts:
+        logger.info("Enabling ACME root PKI at %s/", PKI_ACME_ROOT_MOUNT)
+        client.sys.enable_secrets_engine(
+            backend_type="pki",
+            path=PKI_ACME_ROOT_MOUNT,
+            config={"max_lease_ttl": "87600h"},  # 10 years for the ACME root
+        )
+    if f"{PKI_ACME_MOUNT}/" not in mounts:
+        logger.info("Enabling ACME intermediate PKI at %s/", PKI_ACME_MOUNT)
+        client.sys.enable_secrets_engine(
+            backend_type="pki",
+            path=PKI_ACME_MOUNT,
+            config={"max_lease_ttl": "43800h"},  # 5 years for the intermediate
         )
     if "approle/" not in auth:
         logger.info("Enabling AppRole auth method")
@@ -409,6 +452,118 @@ def _put_pki_role(
             "client_flag": True,
         },
         mount_point=PKI_MOUNT,
+    )
+
+
+def _setup_acme_pki(client: hvac.Client) -> None:
+    """Provision the standalone ACME CA hierarchy.
+
+    Creates a separate root + intermediate so trust scope never
+    overlaps with the internal mTLS chain. ACME itself is not
+    enabled here — the operator flips the runtime toggle from the
+    Settings UI, which calls Vault's ``pki/config/acme`` endpoint.
+    The bootstrap is concerned only with the CA hierarchy and a
+    single permissive ACME role; an EAB-enforced ACME server with no
+    role/cluster config is harmless until enabled.
+    """
+    # Root CA on the dedicated root mount.
+    has_root = False
+    try:
+        resp = client.list(f"{PKI_ACME_ROOT_MOUNT}/issuers")
+        if resp and resp.get("data", {}).get("keys"):
+            has_root = True
+    except Exception:
+        try:
+            ca = client.secrets.pki.read_ca_certificate(mount_point=PKI_ACME_ROOT_MOUNT)
+            has_root = bool(ca)
+        except Exception:
+            has_root = False
+
+    if not has_root:
+        logger.info("Generating ACME root CA (ECDSA P-384)")
+        client.secrets.pki.generate_root(
+            type="internal",
+            common_name=ACME_ROOT_CA_COMMON_NAME,
+            extra_params={
+                "ttl": "87600h",
+                "key_type": "ec",
+                "key_bits": 384,
+            },
+            mount_point=PKI_ACME_ROOT_MOUNT,
+        )
+
+    client.secrets.pki.set_urls(
+        params={
+            "issuing_certificates": f"{VAULT_ADDR}/v1/{PKI_ACME_ROOT_MOUNT}/ca",
+            "crl_distribution_points": f"{VAULT_ADDR}/v1/{PKI_ACME_ROOT_MOUNT}/crl",
+        },
+        mount_point=PKI_ACME_ROOT_MOUNT,
+    )
+
+    # Intermediate signed by the ACME root.
+    has_intermediate = False
+    try:
+        resp = client.list(f"{PKI_ACME_MOUNT}/issuers")
+        if resp and resp.get("data", {}).get("keys"):
+            has_intermediate = True
+    except Exception:
+        try:
+            ca = client.secrets.pki.read_ca_certificate(mount_point=PKI_ACME_MOUNT)
+            has_intermediate = bool(ca)
+        except Exception:
+            has_intermediate = False
+
+    if not has_intermediate:
+        logger.info("Generating ACME intermediate CA (ECDSA P-384)")
+        csr_resp = client.secrets.pki.generate_intermediate(
+            type="internal",
+            common_name=ACME_INTERMEDIATE_COMMON_NAME,
+            extra_params={
+                "key_type": "ec",
+                "key_bits": 384,
+            },
+            mount_point=PKI_ACME_MOUNT,
+        )
+        csr = csr_resp["data"]["csr"]
+        signed = client.secrets.pki.sign_intermediate(
+            csr=csr,
+            common_name=ACME_INTERMEDIATE_COMMON_NAME,
+            extra_params={"ttl": "43800h"},
+            mount_point=PKI_ACME_ROOT_MOUNT,
+        )
+        cert_chain = signed["data"]["certificate"]
+        client.secrets.pki.set_signed_intermediate(
+            certificate=cert_chain,
+            mount_point=PKI_ACME_MOUNT,
+        )
+
+    client.secrets.pki.set_urls(
+        params={
+            "issuing_certificates": f"{VAULT_ADDR}/v1/{PKI_ACME_MOUNT}/ca",
+            "crl_distribution_points": f"{VAULT_ADDR}/v1/{PKI_ACME_MOUNT}/crl",
+        },
+        mount_point=PKI_ACME_MOUNT,
+    )
+
+    # ACME role: permissive on names (operator-trusted PKI), 90-day
+    # max TTL to mirror Let's Encrypt expectations and let standard
+    # ACME clients work without tweaking renewal windows.
+    client.secrets.pki.create_or_update_role(
+        name="acme",
+        extra_params={
+            "allow_any_name": True,
+            "allow_subdomains": True,
+            "allow_bare_domains": True,
+            "allow_localhost": True,
+            "allow_ip_sans": True,
+            "max_ttl": "2160h",  # 90d
+            "ttl": "2160h",
+            "key_type": "any",
+            "server_flag": True,
+            "client_flag": False,
+            "no_store": False,
+        },
+        mount_point=PKI_ACME_MOUNT,
     )
 
 

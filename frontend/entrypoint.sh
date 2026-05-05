@@ -197,6 +197,43 @@ EOF
         ;;
 esac
 
+# Render the ACME-locations snippet. These paths proxy to OpenBao's
+# pki_acme mount and are exposed on the plain-HTTP listener so an
+# external reverse proxy can terminate TLS for the operator-chosen
+# ACME hostname (e.g. acme.example.com). The 8443 listener can't
+# serve them — it's mTLS-only and ACME clients have no client cert.
+# We render this file unconditionally so the include in nginx.conf
+# always resolves; the locations are inert until OpenBao's pki_acme
+# is bootstrapped and the operator enables Internal ACME from the
+# settings UI.
+ACME_LOCATIONS=/etc/nginx/snippets/acme-locations.conf
+cat > "$ACME_LOCATIONS" <<'EOF'
+location ~ ^/v1/pki_acme/(acme/|ca$|ca/pem$|ca_chain$|issuer/) {
+    include /etc/nginx/snippets/resolver.conf;
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
+    include /etc/nginx/snippets/resolver.conf;
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+EOF
+
 # Render the HTTP listener's main routing block. Two modes:
 #
 #   * default ("redirect"): every request that isn't the install

@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     VAULT_TRANSIT_MOUNT: str = "transit"
     # Internal PKI mount used to issue mTLS certs to agents/operators/backend.
     VAULT_PKI_MOUNT: str = "pki_internal"
+    # Standalone ACME PKI hierarchy (root + intermediate). Pre-created
+    # by the bootstrap; activated at runtime via the Settings UI.
+    VAULT_PKI_ACME_ROOT_MOUNT: str = "pki_acme_root"
+    VAULT_PKI_ACME_MOUNT: str = "pki_acme"
     # Auth method used by the backend to log in to Vault.
     # "approle" for docker-compose / VM installs, "kubernetes" inside K8s,
     # "token" for development/testing with a static token.
