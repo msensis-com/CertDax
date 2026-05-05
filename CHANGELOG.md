@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.1 — 2026-05-05
+
+### 🐛 Fixes
+- fix(acme): use write_data() to avoid path= kwarg collision (b5a7d6f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.9.0...v2.9.1)
+
+---
+
+
 ## v2.9.0 — 2026-05-05
 
 ### ✨ Features
