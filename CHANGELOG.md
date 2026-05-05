@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.8.1 — 2026-05-05
+
+### 🐛 Fixes
+- fix(agent): refresh ca.pem on every issuance and keep Vault token alive (103c3dcc2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.8.0...v2.8.1)
+
+---
+
+
 ## v2.8.0 — 2026-05-04
 
 ### ✨ Features
