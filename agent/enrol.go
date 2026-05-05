@@ -192,15 +192,27 @@ func clearWrapTokenFromConfig(path string) {
 // renewLoop is run as a goroutine for the lifetime of the agent. It
 // renews the Vault token at 50% TTL and re-issues the mTLS cert at
 // 50% lifetime. Both operations are idempotent and safe to retry.
+//
+// Scheduling uses wall-clock time (monotonic stripped via Round(0))
+// rather than a long-period ticker, because a long-period ticker
+// freezes during system suspend on laptops. Without that, an agent
+// that resumes after a multi-hour sleep would silently postpone the
+// next renewal check by however long the suspend lasted.
 func (a *Agent) renewLoop(stop <-chan struct{}) {
-	check := time.NewTicker(15 * time.Minute)
+	const renewCheckInterval = 15 * time.Minute
+	check := time.NewTicker(1 * time.Minute)
 	defer check.Stop()
+	last := time.Now().Round(0)
 	for {
 		select {
 		case <-stop:
 			return
 		case <-check.C:
 		}
+		if time.Since(last) < renewCheckInterval {
+			continue
+		}
+		last = time.Now().Round(0)
 		// Keep the cached Vault token alive independently of cert
 		// renewal. Without this, a token TTL shorter than the cert
 		// lifetime (default Vault token TTL is 1h, cert TTL is days)
