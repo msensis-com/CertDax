@@ -60,6 +60,15 @@ COPY agent/ansible/install.sh agent/ansible/install.ps1 \
 COPY --from=agent-builder /out/ ./agent-dist/
 
 RUN useradd --create-home --no-log-init appuser
+
+# Pre-create the ACME runtime dir owned by appuser. This is the
+# mount point for the shared `acme-runtime` volume; when Docker
+# initialises a new named volume it copies ownership/permissions
+# from the image's directory, so creating it here avoids a
+# permission-denied when the backend tries to write the marker file.
+RUN mkdir -p /var/lib/certdax/acme && \
+    chown -R appuser:appuser /var/lib/certdax
+
 USER appuser
 
 EXPOSE 8000
