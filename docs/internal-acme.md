@@ -415,13 +415,46 @@ disable_registration = false   # flip to true once you've registered all clients
 tls                  = "none"  # put your reverse proxy in front for HTTPS
 ```
 
-In the **public DNS** of the parent domain you delegate the
-sub-zone:
+### Public delegation (mixed internal+external use)
+
+If you want acme-dns to be reachable for both internal and public
+validators, delegate the sub-zone in the **public DNS** of the parent
+domain:
 
 ```
 acme-dns        IN  NS   acme-dns.example.com.
 acme-dns        IN  A    <PUBLIC_IP_OF_THIS_HOST>
 ```
+
+### Internal-only delegation (no public DNS records)
+
+CertDax's internal ACME server runs validation from inside your own
+network, so there is **no requirement** to publish acme-dns to the
+public internet. For a fully internal setup:
+
+1. Bind `acme-dns` only on an internal interface (e.g.
+   `10.0.0.53:53:53/udp` and `:53/tcp` in the compose snippet
+   above).
+2. Pick a hostname that you do **not** register publicly — either an
+   internal-only subdomain (`acme-dns.internal.example.com`) or a
+   private TLD like `acme-dns.lan`.
+3. **Skip the public NS/A records entirely.**
+4. In CertDax → **Settings → Internal ACME Server → Custom DNS
+   resolver**, point at the internal IP directly:
+   ```
+   10.0.0.53:53
+   ```
+   OpenBao will use this resolver exclusively for
+   `_acme-challenge.*` lookups, bypassing public DNS entirely.
+5. Place the per-FQDN CNAME on whichever DNS server is authoritative
+   for the certificate hostname (your internal CoreDNS / Pi-hole /
+   Windows DNS / Unbound / etc.):
+   ```
+   _acme-challenge.host.intern.example.com.  CNAME  <uuid>.acme-dns.lan.
+   ```
+   The internal resolver does not need to be authoritative for
+   `acme-dns.lan` — OpenBao asks acme-dns directly via the resolver
+   you configured in step 4.
 
 Register one account per FQDN you want to issue certs for:
 
