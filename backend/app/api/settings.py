@@ -664,12 +664,14 @@ class InternalAcmeSettingsResponse(BaseModel):
     description: str
     directory_url: str
     runtime_enabled: bool
+    dns_resolver: str = ""
 
 
 class InternalAcmeSettingsRequest(BaseModel):
     enabled: bool
     domain: str = ""
     description: str = ""
+    dns_resolver: str = ""
 
 
 def _acme_directory_url(domain: str) -> str:
@@ -709,6 +711,7 @@ def get_internal_acme_settings(
         description=description,
         directory_url=_acme_directory_url(domain),
         runtime_enabled=runtime_enabled,
+        dns_resolver=(s.internal_acme_dns_resolver if s else "") or "",
     )
 
 
@@ -736,11 +739,14 @@ def save_internal_acme_settings(
     s.internal_acme_enabled = req.enabled
     s.internal_acme_domain = domain or None
     s.internal_acme_description = req.description.strip() or None
+    dns_resolver = req.dns_resolver.strip()
+    s.internal_acme_dns_resolver = dns_resolver or None
 
     try:
         internal_acme_service.configure_acme(
             enabled=req.enabled,
             public_domain=domain if req.enabled else None,
+            dns_resolver=dns_resolver if req.enabled else None,
         )
     except Exception as exc:
         db.rollback()
@@ -775,6 +781,7 @@ def save_internal_acme_settings(
         description=s.internal_acme_description or "",
         directory_url=_acme_directory_url(s.internal_acme_domain or ""),
         runtime_enabled=runtime_enabled,
+        dns_resolver=s.internal_acme_dns_resolver or "",
     )
 
 

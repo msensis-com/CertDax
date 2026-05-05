@@ -281,6 +281,11 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE app_settings ADD COLUMN internal_acme_description VARCHAR(500)"
                 ))
+        if "internal_acme_dns_resolver" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN internal_acme_dns_resolver VARCHAR(255)"
+                ))
 
     # --- TOTP / 2FA migration ---
     if "users" in existing_tables:

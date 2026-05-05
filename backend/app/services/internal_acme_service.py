@@ -67,7 +67,12 @@ def _set_marker(enabled: bool) -> None:
         logger.exception("Failed to update ACME marker at %s", path)
 
 
-def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
+def configure_acme(
+    *,
+    enabled: bool,
+    public_domain: str | None,
+    dns_resolver: str | None = None,
+) -> None:
     """Apply runtime ACME config to OpenBao.
 
     When ``enabled`` is True, ``public_domain`` must be a hostname
@@ -75,8 +80,15 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
     operator's reverse proxy serves TLS for). The cluster path
     OpenBao stores in directory responses is derived from it.
 
-    When False, ACME is disabled at the Vault level — clients hitting
-    the directory endpoint will get an error response.
+    ``dns_resolver`` is an optional ``ip:port`` string. When set,
+    OpenBao uses it for ``dns-01`` challenge lookups instead of the
+    container's system resolver. Empty/None falls back to system
+    DNS. Operators wanting to self-host ``acme-dns`` typically point
+    this at their internal DNS that hosts the challenge zone.
+
+    When ``enabled`` is False, ACME is disabled at the Vault level —
+    clients hitting the directory endpoint will get an error
+    response.
     """
     client = vault.hvac
     mount = _acme_mount()
@@ -108,17 +120,19 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
             for c in (settings.CERTDAX_ACME_ALLOWED_CHALLENGES or "").split(",")
             if c.strip()
         ] or ["tls-alpn-01"]
-        client.write_data(
-            f"{mount}/config/acme",
-            data={
-                "enabled": True,
-                "allowed_issuers": "*",
-                "allowed_roles": "acme",
-                "default_directory_policy": "role:acme",
-                "eab_policy": "always-required",
-                "allowed_challenges": challenges,
-            },
-        )
+        acme_config: dict[str, Any] = {
+            "enabled": True,
+            "allowed_issuers": "*",
+            "allowed_roles": "acme",
+            "default_directory_policy": "role:acme",
+            "eab_policy": "always-required",
+            "allowed_challenges": challenges,
+            # Always send the resolver so we can clear it when the
+            # operator empties the field. Empty string = system
+            # resolver (OpenBao default).
+            "dns_resolver": (dns_resolver or "").strip(),
+        }
+        client.write_data(f"{mount}/config/acme", data=acme_config)
         _set_marker(True)
     else:
         # Disable but keep config so re-enabling is a single flag flip.
