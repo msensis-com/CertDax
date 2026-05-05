@@ -195,6 +195,10 @@ export default function Settings() {
   const handleAcmeSave = async () => {
     setError('');
     setSuccess('');
+    if (acmeEnabled && !acmeDomain.trim()) {
+      setError('ACME domain is required when the server is enabled');
+      return;
+    }
     setAcmeSaving(true);
     try {
       const { data } = await api.put('/settings/internal-acme', {
@@ -214,6 +218,45 @@ export default function Settings() {
         setError(axiosErr.response?.data?.detail || 'Error saving');
       } else {
         setError('Error saving');
+      }
+    } finally {
+      setAcmeSaving(false);
+    }
+  };
+
+  // Toggle handler that applies immediately. Enabling requires a non-
+  // empty domain — if the user tries to flip on without one we keep the
+  // toggle off and surface an inline error so it's obvious why.
+  const handleAcmeToggle = async (next: boolean) => {
+    setError('');
+    setSuccess('');
+    if (next && !acmeDomain.trim()) {
+      setError('Fill in the ACME domain before enabling the server');
+      return;
+    }
+    setAcmeSaving(true);
+    // Optimistic flip so the UI feels instant; we revert on failure.
+    setAcmeEnabled(next);
+    try {
+      const { data } = await api.put('/settings/internal-acme', {
+        enabled: next,
+        domain: acmeDomain,
+        description: acmeDescription,
+      });
+      setAcmeEnabled(!!data.enabled);
+      setAcmeDomain(data.domain || '');
+      setAcmeDescription(data.description || '');
+      setAcmeDirectoryUrl(data.directory_url || '');
+      setAcmeRuntimeEnabled(!!data.runtime_enabled);
+      setSuccess(next ? 'Internal ACME server enabled' : 'Internal ACME server disabled');
+    } catch (err: unknown) {
+      // Revert the optimistic flip.
+      setAcmeEnabled(!next);
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'Error updating ACME server');
+      } else {
+        setError('Error updating ACME server');
       }
     } finally {
       setAcmeSaving(false);
@@ -1192,28 +1235,31 @@ export default function Settings() {
               <div>
                 <span className="text-sm font-medium text-slate-700">Enable internal ACME server</span>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Activates the dedicated <code>pki_acme</code> mount in OpenBao with EAB enforcement.
+                  Activates the dedicated <code>pki_acme</code> mount in OpenBao with EAB enforcement. Toggling this immediately applies the change in OpenBao.
                 </p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
+              <label className={`relative inline-flex items-center ${acmeSaving ? 'cursor-wait opacity-60' : 'cursor-pointer'}`}>
                 <input
                   type="checkbox"
                   checked={acmeEnabled}
-                  onChange={(e) => setAcmeEnabled(e.target.checked)}
+                  disabled={acmeSaving}
+                  onChange={(e) => handleAcmeToggle(e.target.checked)}
                   className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-violet-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-violet-500"></div>
                 <span className="ml-2 text-sm font-medium text-slate-700">
-                  {acmeEnabled ? 'On' : 'Off'}
+                  {acmeSaving ? '…' : acmeEnabled ? 'On' : 'Off'}
                 </span>
               </label>
             </div>
 
             <div className="p-4 bg-slate-50 rounded-lg">
               <div className="mb-2">
-                <span className="text-sm font-medium text-slate-700">ACME domain</span>
+                <span className="text-sm font-medium text-slate-700">
+                  ACME domain <span className="text-rose-500">*</span>
+                </span>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Public hostname clients will use to reach the ACME server (e.g. <code>acme.certdax.com</code>). You are responsible for terminating TLS on this hostname with your own reverse proxy.
+                  Public hostname clients will use to reach the ACME server (e.g. <code>acme.certdax.com</code>). Required to enable the server. You are responsible for terminating TLS on this hostname with your own reverse proxy.
                 </p>
               </div>
               <input
@@ -1221,8 +1267,19 @@ export default function Settings() {
                 placeholder="acme.example.com"
                 value={acmeDomain}
                 onChange={(e) => setAcmeDomain(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300"
+                required
+                aria-required="true"
+                className={`w-full px-3 py-2 text-sm border rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300 ${
+                  acmeEnabled && !acmeDomain.trim()
+                    ? 'border-rose-300 bg-rose-50'
+                    : 'border-slate-200'
+                }`}
               />
+              {acmeEnabled && !acmeDomain.trim() && (
+                <p className="text-xs text-rose-600 mt-1">
+                  Domain is required while the ACME server is enabled.
+                </p>
+              )}
             </div>
 
             <div className="p-4 bg-slate-50 rounded-lg">
@@ -1257,14 +1314,17 @@ export default function Settings() {
                 </div>
                 {!acmeRuntimeEnabled && (
                   <p className="text-xs text-amber-700 mt-2">
-                    Note: OpenBao reports ACME as currently disabled at runtime. Click Save to apply the configuration.
+                    Note: OpenBao reports ACME as currently disabled at runtime. Click Save to re-apply the configuration.
                   </p>
                 )}
               </div>
             )}
           </div>
 
-          <div className="flex justify-end mt-6">
+          <div className="flex items-center justify-between mt-6">
+            <p className="text-xs text-slate-500">
+              The toggle applies instantly. Use Save to push domain or description changes after the server is already running.
+            </p>
             <button
               type="button"
               onClick={handleAcmeSave}
