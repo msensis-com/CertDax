@@ -40,9 +40,29 @@ class AcmeClient:
         await self.client.aclose()
 
     async def fetch_directory(self):
-        resp = await self.client.get(self.directory_url)
-        resp.raise_for_status()
-        self.directory = resp.json()
+        try:
+            resp = await self.client.get(self.directory_url)
+        except httpx.HTTPError as exc:
+            raise AcmeError(
+                f"could not reach ACME directory at {self.directory_url}: {exc}"
+            ) from exc
+        if resp.status_code != 200:
+            raise AcmeError(
+                f"ACME directory {self.directory_url} returned HTTP {resp.status_code}: "
+                f"{resp.text[:200]}"
+            )
+        try:
+            self.directory = resp.json()
+        except ValueError as exc:
+            raise AcmeError(
+                f"ACME directory {self.directory_url} returned non-JSON response: "
+                f"{resp.text[:200]}"
+            ) from exc
+        if "newNonce" not in self.directory or "newAccount" not in self.directory:
+            raise AcmeError(
+                f"ACME directory at {self.directory_url} is missing required endpoints "
+                f"(have: {sorted(self.directory.keys())})"
+            )
         return self.directory
 
     async def get_nonce(self):
@@ -50,8 +70,23 @@ class AcmeClient:
             nonce = self.nonce
             self.nonce = None
             return nonce
-        resp = await self.client.head(self.directory["newNonce"])
-        return resp.headers["Replay-Nonce"]
+        try:
+            resp = await self.client.head(self.directory["newNonce"])
+        except httpx.HTTPError as exc:
+            raise AcmeError(
+                f"could not reach ACME newNonce endpoint: {exc}"
+            ) from exc
+        if resp.status_code not in (200, 204):
+            raise AcmeError(
+                f"ACME newNonce returned HTTP {resp.status_code}: {resp.text[:200]}"
+            )
+        nonce = resp.headers.get("Replay-Nonce")
+        if not nonce:
+            raise AcmeError(
+                "ACME newNonce response did not include a Replay-Nonce header "
+                "(possible TLS-intercepting proxy or misbehaving CA)"
+            )
+        return nonce
 
     def _update_nonce(self, response: httpx.Response):
         if "Replay-Nonce" in response.headers:
