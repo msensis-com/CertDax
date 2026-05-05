@@ -136,6 +136,13 @@ path "{PKI_ACME_MOUNT}/roles/acme"              {{ capabilities = ["create", "re
 path "{PKI_ACME_MOUNT}/eab"                     {{ capabilities = ["list"] }}
 path "{PKI_ACME_MOUNT}/eab/*"                   {{ capabilities = ["create", "read", "update", "delete"] }}
 path "{PKI_ACME_MOUNT}/new-eab"                 {{ capabilities = ["create", "update"] }}
+# Role-scoped EAB endpoints. OpenBao exposes EAB generation under
+# each ACME directory; the role-scoped variant binds the resulting
+# EAB to the `acme` role implicitly, which is what we use from the
+# backend so EABs can never accidentally inherit a different role.
+path "{PKI_ACME_MOUNT}/roles/acme/acme/new-eab" {{ capabilities = ["create", "update"] }}
+path "{PKI_ACME_MOUNT}/roles/acme/acme/eab"     {{ capabilities = ["list"] }}
+path "{PKI_ACME_MOUNT}/roles/acme/acme/eab/*"   {{ capabilities = ["create", "read", "update", "delete"] }}
 path "{PKI_ACME_MOUNT}/cert/*"                  {{ capabilities = ["read"] }}
 path "{PKI_ACME_MOUNT}/certs"                   {{ capabilities = ["list"] }}
 path "{PKI_ACME_MOUNT}/revoke"                  {{ capabilities = ["update"] }}
