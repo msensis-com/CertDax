@@ -84,6 +84,12 @@ class Settings(BaseSettings):
     # bootstrap init container and the backend container.
     VAULT_BOOTSTRAP_DIR: str = "/vault-bootstrap"
 
+    # Shared rw mount with the frontend (ro there). The backend writes
+    # ``enabled`` here when the Internal ACME Server toggle is on; the
+    # frontend's dedicated ACME listener returns 404 when the file is
+    # missing, so the toggle controls reachability physically.
+    ACME_RUNTIME_DIR: str = "/var/lib/certdax/acme"
+
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
 

@@ -15,6 +15,8 @@ explicitly install that root.
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
@@ -26,6 +28,43 @@ logger = logging.getLogger(__name__)
 
 def _acme_mount() -> str:
     return settings.VAULT_PKI_ACME_MOUNT
+
+
+def _marker_path() -> Path:
+    """Path to the marker file the frontend's ACME listener checks.
+
+    Presence of the file means the dedicated ACME port serves the
+    allow-list; absence means every request returns 404 regardless of
+    OpenBao state. We use a single file rather than a JSON state blob
+    because nginx's ``-f`` test is the simplest gate available.
+    """
+    return Path(settings.ACME_RUNTIME_DIR) / "enabled"
+
+
+def _set_marker(enabled: bool) -> None:
+    """Create or remove the ACME-enabled marker file. Best-effort.
+
+    Failure to update the marker is logged but doesn't abort the
+    OpenBao config write — the OpenBao-level ``enabled=false`` is
+    already authoritative for ACME-protocol behaviour. The marker is
+    a defence-in-depth so the dedicated port is also dead.
+    """
+    path = _marker_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if enabled:
+            # touch + atomic replace so concurrent reads never see a
+            # half-written file (nginx polls for existence, not content).
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text("1\n", encoding="utf-8")
+            os.replace(tmp, path)
+        else:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+    except OSError:
+        logger.exception("Failed to update ACME marker at %s", path)
 
 
 def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
@@ -69,6 +108,7 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
                 "eab_policy": "always-required",
             },
         )
+        _set_marker(True)
     else:
         # Disable but keep config so re-enabling is a single flag flip.
         try:
@@ -79,6 +119,7 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
         except Exception:
             logger.exception("Failed to disable ACME on %s", mount)
             raise
+        _set_marker(False)
 
 
 def get_acme_runtime_status() -> dict[str, Any]:

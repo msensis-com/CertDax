@@ -29,41 +29,47 @@ expected to run a reverse proxy in front of CertDax that:
 
 * answers on the hostname configured above (e.g. `acme.certdax.com`)
 * presents a publicly trusted TLS certificate (Let's Encrypt is fine)
-* proxies the ACME paths to the **plain-HTTP listener** of the
-  CertDax frontend container (container port `80`, default host
-  port `${FRONTEND_HTTP_PORT:-8081}`)
+* proxies the ACME paths to the **dedicated ACME listener** of the
+  CertDax frontend container (container port `81`, default host
+  port `${FRONTEND_ACME_PORT:-10430}`)
 
-The frontend's HTTPS listener (port `8443`, host port `10443` by
-default) is mTLS-only — it requires a client certificate signed by
-the internal CertDax CA and is reserved for agents and the
-Kubernetes operator. ACME clients have no such certificate, so the
-ACME paths are served on the plain-HTTP listener instead and your
-external reverse proxy is responsible for TLS termination.
+The ACME listener is physically separated from the dashboard /
+install-bootstrap listener (`:80`, host `8081`) and from the mTLS
+listener (`:8443`, host `10443`). It only serves the ACME protocol
+allow-list — no `/api/`, no install bootstrap, no dashboard. That
+way your external reverse proxy can target a port that *only* speaks
+ACME, and the ACME hostname can never accidentally reach any other
+part of CertDax.
 
-The frontend's nginx exposes the required ACME paths on the matching
-URL prefix (`/v1/pki_acme/acme/...`) plus the public CA endpoints
-under `/v1/pki_acme/` and `/v1/pki_acme_root/`. Management paths
-(config, roles, EAB management) stay internal and are only reachable
-from the backend over the Docker network.
+The listener is also **runtime-gated by the Settings toggle**: when
+**Enable internal ACME server** is off, the port stays bound but
+every request returns `404`. Flipping the toggle in the dashboard
+is enough to take the ACME server offline — no restart, no
+firewall change required.
 
-> **Firewall**: open the host port (`8081` by default) **only** to
-> the IP of your reverse proxy. The plain-HTTP listener is not meant
-> to face the public internet directly.
+The listener exposes the required ACME paths on the matching URL
+prefix (`/v1/pki_acme/acme/...`) plus the public CA endpoints under
+`/v1/pki_acme/` and `/v1/pki_acme_root/`. Management paths (config,
+roles, EAB management) stay internal and are only reachable from the
+backend over the Docker network.
+
+> **Firewall**: open the host port (`10430` by default) **only** to
+> the IP of your reverse proxy. The listener is not meant to face
+> the public internet directly.
 
 ### Example: nginx running on a separate host
 
 The reverse proxy can run anywhere — same Docker host, separate VM,
 load balancer appliance, etc. Point it at the CertDax host on the
-mapped HTTP port and **only** allow the ACME paths through. The
-frontend container's plain-HTTP listener also serves install
-bootstrap and (depending on `BEHIND_REVERSE_PROXY`) the dashboard
-API — none of which should be reachable on the ACME hostname.
+mapped ACME port. The dedicated listener already enforces the
+allow-list, but keeping a strict allow-list at the proxy is good
+defence in depth.
 
 ```nginx
 upstream certdax_acme {
-    # IP / FQDN of the CertDax host. Port matches FRONTEND_HTTP_PORT
-    # in CertDax's .env (default 8081).
-    server certdax.intern.example.com:8081;
+    # IP / FQDN of the CertDax host. Port matches FRONTEND_ACME_PORT
+    # in CertDax's .env (default 10430).
+    server certdax.intern.example.com:10430;
 }
 
 server {
@@ -108,8 +114,9 @@ server {
 
 If your reverse proxy runs as a service in the same Compose stack and
 shares CertDax's network, you can target the frontend by its Compose
-service name (`frontend`) on its container port (`80`) — no need to
-go back out to the host port. Same allow-list applies:
+service name (`frontend`) on its dedicated ACME container port
+(`81`) — no need to go back out to the host port. Same allow-list
+applies:
 
 ```nginx
 server {
@@ -120,17 +127,17 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/acme.certdax.com/privkey.pem;
 
     location ~ ^/v1/pki_acme/acme/ {
-        proxy_pass         http://frontend:80;
+        proxy_pass         http://frontend:81;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
     }
     location ~ ^/v1/pki_acme/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
-        proxy_pass         http://frontend:80;
+        proxy_pass         http://frontend:81;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
     }
     location ~ ^/v1/pki_acme_root/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
-        proxy_pass         http://frontend:80;
+        proxy_pass         http://frontend:81;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
     }
@@ -141,7 +148,7 @@ server {
 
 > If your reverse proxy uses a different Compose project / network,
 > use the **separate-host** example above and target the CertDax
-> host on `${FRONTEND_HTTP_PORT:-8081}` instead.
+> host on `${FRONTEND_ACME_PORT:-10430}` instead.
 
 
 ### Example: Traefik
@@ -181,10 +188,10 @@ http:
       loadBalancer:
         servers:
           # In-network (Traefik shares CertDax's Compose network):
-          #   http://frontend:80
+          #   http://frontend:81
           # External (Traefik on another host or network):
-          #   http://certdax.intern.example.com:8081
-          - url: "http://frontend:80"
+          #   http://certdax.intern.example.com:10430
+          - url: "http://frontend:81"
 ```
 
 > Any request to `acme.certdax.com` that doesn't match one of the
@@ -193,8 +200,8 @@ http:
 
 ### Custom host port
 
-If `8081` is already taken on the CertDax host, set
-`FRONTEND_HTTP_PORT=NNNN` in CertDax's `.env` and point your reverse
+If `10430` is already taken on the CertDax host, set
+`FRONTEND_ACME_PORT=NNNN` in CertDax's `.env` and point your reverse
 proxy at the new port.
 
 ## Client configuration
@@ -216,8 +223,8 @@ ACME-client          External reverse proxy        CertDax host        Container
                             │
                             │ HTTP
                             ▼
-                                            ───►   :8081         ───►  frontend:80
-                                                   (FRONTEND_HTTP_PORT)     │
+                                            ───►   :10430        ───►  frontend:81
+                                                   (FRONTEND_ACME_PORT)    │
                                                                             │ HTTP
                                                                             ▼
                                                                        openbao:8200
