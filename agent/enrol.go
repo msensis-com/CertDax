@@ -82,6 +82,23 @@ func ensureCertificate(cfg *Config) error {
 	if err := writeStateFile(cfg.StateDir, stateVaultToken, []byte(token), 0600); err != nil {
 		return fmt.Errorf("write vault_token: %w", err)
 	}
+	// Refresh the local CA bundle from the chain Vault returned with this
+	// issuance. Without this, a rotation of the internal Root/Intermediate
+	// CA would leave us with a stale ca.pem and break TLS to the backend
+	// (whose server cert is signed by the new chain) until the agent is
+	// manually re-enrolled. ca_chain may be empty for a root-only PKI; in
+	// that case fall back to issuing_ca so we still always have something.
+	chain := strings.TrimSpace(issued.CAChainPEM)
+	if chain == "" {
+		chain = strings.TrimSpace(issued.IssuingCA)
+	}
+	if chain != "" {
+		if err := writeStateFile(cfg.StateDir, stateCAPEM, []byte(chain), 0644); err != nil {
+			// Don't abort the renewal — the existing ca.pem may still be
+			// valid. Just warn so operators see chain refresh is failing.
+			log.Printf("[WARN] could not refresh ca.pem from issuance: %v", err)
+		}
+	}
 	log.Printf("[INFO] mTLS cert issued (serial=%s)", issued.Serial)
 
 	// Step 4: clear the wrap_token from the on-disk config. Best-effort:
@@ -184,7 +201,29 @@ func (a *Agent) renewLoop(stop <-chan struct{}) {
 			return
 		case <-check.C:
 		}
+		// Keep the cached Vault token alive independently of cert
+		// renewal. Without this, a token TTL shorter than the cert
+		// lifetime (default Vault token TTL is 1h, cert TTL is days)
+		// would expire between renewals and force a re-enrolment —
+		// which is impossible once the single-use wrap_token has been
+		// consumed.
+		a.maybeRenewVaultToken()
 		a.maybeRenewCert()
+	}
+}
+
+// maybeRenewVaultToken refreshes the cached Vault token's TTL. Best
+// effort: failures are logged but never propagated. If the token is
+// already gone the next cert renewal will surface the real error.
+func (a *Agent) maybeRenewVaultToken() {
+	cached, err := readStateFile(a.config.StateDir, stateVaultToken)
+	if err != nil || len(cached) == 0 {
+		return
+	}
+	caPEM, _ := readStateFile(a.config.StateDir, stateCAPEM)
+	vc := newVaultClient(a.config.VaultAddr, caPEM)
+	if _, err := vc.RenewToken(strings.TrimSpace(string(cached))); err != nil {
+		log.Printf("[WARN] Vault token renew failed: %v", err)
 	}
 }
 
