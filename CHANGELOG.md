@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.3 — 2026-05-05
+
+### 🐛 Fixes
+- fix(acme): grant backend policy access to role-scoped EAB endpoints (67b5228b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.9.2...v2.9.3)
+
+---
+
+
 ## v2.9.2 — 2026-05-05
 
 ### ✨ Features
