@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.8.3 — 2026-05-05
+
+### 🐛 Fixes
+- fix(acme): raise descriptive AcmeError instead of KeyError on bad ACME responses (196687ff6)
+
+### 🔧 Other changes
+- Set version to v2.8.2 [skip ci] (09ec3155d)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.8.2 [skip ci] (aa47d5543)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.8.2...v2.8.3)
+
+---
+
+
 ## v2.8.2 — 2026-05-05
 
 ### 🐛 Fixes
