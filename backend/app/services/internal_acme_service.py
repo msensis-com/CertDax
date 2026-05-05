@@ -52,23 +52,30 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
         host = host.rstrip("/")
         cluster_url = f"https://{host}/v1/{mount}"
 
-        client.write(
+        # NOTE: hvac.Client.write() reserves `path` as the URL parameter,
+        # so we can't pass body field `path=` as a kwarg — that's a name
+        # collision. Use write_data() which takes the body as a dict.
+        client.write_data(
             f"{mount}/config/cluster",
-            path=cluster_url,
-            aia_path=cluster_url,
+            data={"path": cluster_url, "aia_path": cluster_url},
         )
-        client.write(
+        client.write_data(
             f"{mount}/config/acme",
-            enabled=True,
-            allowed_issuers="*",
-            allowed_roles="acme",
-            default_directory_policy="role:acme",
-            eab_policy="always-required",
+            data={
+                "enabled": True,
+                "allowed_issuers": "*",
+                "allowed_roles": "acme",
+                "default_directory_policy": "role:acme",
+                "eab_policy": "always-required",
+            },
         )
     else:
         # Disable but keep config so re-enabling is a single flag flip.
         try:
-            client.write(f"{mount}/config/acme", enabled=False)
+            client.write_data(
+                f"{mount}/config/acme",
+                data={"enabled": False},
+            )
         except Exception:
             logger.exception("Failed to disable ACME on %s", mount)
             raise
