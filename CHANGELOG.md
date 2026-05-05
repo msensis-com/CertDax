@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.11.0 — 2026-05-05
+
+### ✨ Features
+- feat(acme): default to tls-alpn-01 only for internal ACME challenges (0e9f753c)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.10.3...v2.11.0)
+
+---
+
+
 ## v2.10.3 — 2026-05-05
 
 ### 🐛 Fixes
