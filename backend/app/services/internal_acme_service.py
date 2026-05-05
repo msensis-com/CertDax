@@ -152,11 +152,12 @@ def create_eab() -> dict[str, str]:
     """
     client = vault.hvac
     mount = _acme_mount()
-    # OpenBao exposes EAB generation under each directory. The
-    # role-scoped directory we configured above is reachable at
-    # ``<mount>/roles/acme/acme/new-eab``; using the role variant
-    # binds the EAB to the ``acme`` role implicitly.
-    resp = client.write(f"{mount}/roles/acme/acme/new-eab")
+    # OpenBao binds EAB tokens to the exact directory URL they were
+    # generated under. We always use the **default** directory
+    # (``<mount>/acme/...``) which, with ``default_directory_policy =
+    # role:acme``, routes to the same acme role anyway. This keeps
+    # the URL handed to the user identical for EAB and certbot.
+    resp = client.write(f"{mount}/acme/new-eab")
     if not resp or "data" not in resp:
         raise RuntimeError("OpenBao did not return EAB credentials")
     data = resp["data"]

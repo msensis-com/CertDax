@@ -274,6 +274,38 @@ def _already_bootstrapped(client: hvac.Client) -> bool:
     return bool(resp and resp.get("data", {}).get("data", {}).get("version"))
 
 
+def _ensure_acme_response_headers(client: hvac.Client, mount: str) -> None:
+    """Ensure the PKI mount exposes ACME's required response headers.
+
+    OpenBao only forwards response headers listed in the mount's
+    ``allowed_response_headers`` tuning. ACME clients require
+    ``Replay-Nonce``, ``Link`` and ``Location``; without these the
+    /acme/new-nonce endpoint returns 200 with no Replay-Nonce header
+    and clients abort with ``MissingNonce``.
+    """
+    required = {"Replay-Nonce", "Link", "Location"}
+    try:
+        cfg = client.sys.read_mount_configuration(path=mount)
+    except Exception as exc:  # pragma: no cover - mount must exist by now
+        logger.warning("Could not read tune for %s/: %s", mount, exc)
+        return
+    current_raw = (cfg.get("data") or cfg).get("allowed_response_headers") or []
+    current = {h for h in current_raw if h}
+    if required.issubset(current):
+        return
+    merged = sorted(current | required)
+    logger.info(
+        "Tuning %s/ allowed_response_headers=%s (was %s)",
+        mount,
+        merged,
+        sorted(current),
+    )
+    client.sys.tune_mount_configuration(
+        path=mount,
+        allowed_response_headers=merged,
+    )
+
+
 def _enable_engines(client: hvac.Client) -> None:
     mounts = client.sys.list_mounted_secrets_engines()["data"]
     auth = client.sys.list_auth_methods()["data"]
@@ -309,6 +341,16 @@ def _enable_engines(client: hvac.Client) -> None:
             path=PKI_ACME_MOUNT,
             config={"max_lease_ttl": "43800h"},  # 5 years for the intermediate
         )
+
+    # ACME requires the PKI mount to expose Replay-Nonce, Link, and
+    # Location response headers. Without these in the mount tuning,
+    # OpenBao silently strips them and clients fail with
+    # ``MissingNonce`` on /acme/new-nonce. See:
+    # https://openbao.org/api-docs/secret/pki/#acme-required-headers
+    # Run idempotently on every bootstrap so existing deployments
+    # heal automatically.
+    _ensure_acme_response_headers(client, PKI_ACME_MOUNT)
+
     if "approle/" not in auth:
         logger.info("Enabling AppRole auth method")
         client.sys.enable_auth_method(method_type="approle")
