@@ -14,6 +14,20 @@ class AppSettings(Base):
     timezone: Mapped[str] = mapped_column(String(100), default="UTC")
     api_base_url: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
     require_totp: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Internal ACME server (RFC 8555). Disabled by default; flipping
+    # the toggle activates the pre-provisioned pki_acme mount in
+    # OpenBao. The domain is the public hostname clients will use
+    # (e.g. ``acme.certdax.com``); TLS termination for that hostname
+    # is the operator's responsibility.
+    internal_acme_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    internal_acme_domain: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, default=None
+    )
+    internal_acme_description: Mapped[str | None] = mapped_column(
+        String(500), nullable=True, default=None
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

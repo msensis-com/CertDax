@@ -1,0 +1,337 @@
+# Internal ACME Server
+
+CertDax can run its own ACME server (RFC 8555) backed by a dedicated
+PKI hierarchy in OpenBao. Standard ACME clients (`certbot`, `acme.sh`,
+`lego`, Traefik, cert-manager, etc.) can issue certificates against it
+using External Account Binding (EAB) credentials managed from the
+CertDax dashboard.
+
+The ACME root and intermediate are completely separate from the
+internal mTLS chain CertDax uses for agents and operators — no trust
+overlap.
+
+## Enabling
+
+1. Sign in as an admin and open **Settings → Internal ACME Server**.
+2. Set **ACME domain** to the public hostname clients will use, e.g.
+   `acme.certdax.com`.
+3. Toggle **Enable internal ACME server** on, then **Save ACME
+   settings**. CertDax pushes the runtime config (`config/acme`,
+   `config/cluster`) to OpenBao on save.
+4. Create one or more **EAB Credentials**. Each click on **Create**
+   generates a fresh `kid` + HMAC key pair. The HMAC key is shown
+   **once** — copy it immediately and store it like any other secret.
+
+## Reverse proxy / TLS
+
+CertDax does not terminate TLS for the ACME hostname. You are
+expected to run a reverse proxy in front of CertDax that:
+
+* answers on the hostname configured above (e.g. `acme.certdax.com`)
+* presents a publicly trusted TLS certificate (Let's Encrypt is fine)
+* proxies the ACME paths to the **plain-HTTP listener** of the
+  CertDax frontend container (container port `80`, default host
+  port `${FRONTEND_HTTP_PORT:-8081}`)
+
+The frontend's HTTPS listener (port `8443`, host port `10443` by
+default) is mTLS-only — it requires a client certificate signed by
+the internal CertDax CA and is reserved for agents and the
+Kubernetes operator. ACME clients have no such certificate, so the
+ACME paths are served on the plain-HTTP listener instead and your
+external reverse proxy is responsible for TLS termination.
+
+The frontend's nginx exposes the required ACME paths on the matching
+URL prefix (`/v1/pki_acme/acme/...`) plus the public CA endpoints
+under `/v1/pki_acme/` and `/v1/pki_acme_root/`. Management paths
+(config, roles, EAB management) stay internal and are only reachable
+from the backend over the Docker network.
+
+> **Firewall**: open the host port (`8081` by default) **only** to
+> the IP of your reverse proxy. The plain-HTTP listener is not meant
+> to face the public internet directly.
+
+### Example: nginx running on a separate host
+
+The reverse proxy can run anywhere — same Docker host, separate VM,
+load balancer appliance, etc. Point it at the CertDax host on the
+mapped HTTP port and **only** allow the ACME paths through. The
+frontend container's plain-HTTP listener also serves install
+bootstrap and (depending on `BEHIND_REVERSE_PROXY`) the dashboard
+API — none of which should be reachable on the ACME hostname.
+
+```nginx
+upstream certdax_acme {
+    # IP / FQDN of the CertDax host. Port matches FRONTEND_HTTP_PORT
+    # in CertDax's .env (default 8081).
+    server certdax.intern.example.com:8081;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name acme.certdax.com;
+
+    ssl_certificate     /etc/letsencrypt/live/acme.certdax.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/acme.certdax.com/privkey.pem;
+
+    # Allow-list: ONLY the ACME protocol surface and the public CA
+    # bundle endpoints. Everything else (dashboard API, install
+    # bootstrap, OpenBao management, etc.) is rejected at the proxy.
+
+    # ACME protocol (RFC 8555) endpoints
+    location ~ ^/v1/pki_acme/acme/ {
+        proxy_pass         http://certdax_acme;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Real-IP $remote_addr;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+    # Public CA bundle for the ACME intermediate (chain verification)
+    location ~ ^/v1/pki_acme/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+        proxy_pass         http://certdax_acme;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+    # Public CA bundle for the ACME root (clients install this)
+    location ~ ^/v1/pki_acme_root/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+        proxy_pass         http://certdax_acme;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+
+    # Reject everything else — in particular /api/, /openbao/,
+    # /v1/pki_acme/config, /v1/pki_acme/roles, /v1/pki_acme/eab, etc.
+    location / { return 404; }
+}
+```
+
+### Example: nginx in the same Docker network
+
+If your reverse proxy runs as a service in the same Compose stack and
+shares CertDax's network, you can target the frontend by its Compose
+service name (`frontend`) on its container port (`80`) — no need to
+go back out to the host port. Same allow-list applies:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name acme.certdax.com;
+
+    ssl_certificate     /etc/letsencrypt/live/acme.certdax.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/acme.certdax.com/privkey.pem;
+
+    location ~ ^/v1/pki_acme/acme/ {
+        proxy_pass         http://frontend:80;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+    location ~ ^/v1/pki_acme/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+        proxy_pass         http://frontend:80;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+    location ~ ^/v1/pki_acme_root/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+        proxy_pass         http://frontend:80;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-Proto https;
+    }
+
+    location / { return 404; }
+}
+```
+
+> If your reverse proxy uses a different Compose project / network,
+> use the **separate-host** example above and target the CertDax
+> host on `${FRONTEND_HTTP_PORT:-8081}` instead.
+
+
+### Example: Traefik
+
+Traefik needs three routers — one for the ACME protocol, one for the
+intermediate CA bundle, one for the root CA bundle — so the rule
+matches an explicit allow-list rather than the whole `/v1/pki_acme`
+tree:
+
+```yaml
+http:
+  routers:
+    certdax-acme-protocol:
+      rule: "Host(`acme.certdax.com`) && PathPrefix(`/v1/pki_acme/acme/`)"
+      entryPoints: [websecure]
+      service: certdax-frontend-http
+      tls:
+        certResolver: letsencrypt
+    certdax-acme-ca:
+      rule: |-
+        Host(`acme.certdax.com`) && (
+          Path(`/v1/pki_acme/ca`) ||
+          Path(`/v1/pki_acme/ca/pem`) ||
+          Path(`/v1/pki_acme/ca_chain`) ||
+          PathRegexp(`^/v1/pki_acme/issuer/.+/(pem|der|json)$`) ||
+          Path(`/v1/pki_acme_root/ca`) ||
+          Path(`/v1/pki_acme_root/ca/pem`) ||
+          Path(`/v1/pki_acme_root/ca_chain`) ||
+          PathRegexp(`^/v1/pki_acme_root/issuer/.+/(pem|der|json)$`)
+        )
+      entryPoints: [websecure]
+      service: certdax-frontend-http
+      tls:
+        certResolver: letsencrypt
+  services:
+    certdax-frontend-http:
+      loadBalancer:
+        servers:
+          # In-network (Traefik shares CertDax's Compose network):
+          #   http://frontend:80
+          # External (Traefik on another host or network):
+          #   http://certdax.intern.example.com:8081
+          - url: "http://frontend:80"
+```
+
+> Any request to `acme.certdax.com` that doesn't match one of the
+> two routers above is rejected by Traefik with a 404 — management
+> paths and the dashboard API are never reachable.
+
+### Custom host port
+
+If `8081` is already taken on the CertDax host, set
+`FRONTEND_HTTP_PORT=NNNN` in CertDax's `.env` and point your reverse
+proxy at the new port.
+
+## Client configuration
+
+After creating an EAB credential, the dashboard shows an example
+`certbot` command. The same values work with any RFC 8555 client.
+
+The client only ever talks to your public ACME hostname (e.g.
+`acme.certdax.com`) — the routing through your reverse proxy and the
+CertDax frontend is invisible to it.
+
+```
+ACME-client          External reverse proxy        CertDax host        Container
+(certbot, etc)       (acme.certdax.com)
+─────────────        ──────────────────────        ────────────        ─────────
+
+  HTTPS :443  ───►   TLS termination
+                     (publicly trusted cert)
+                            │
+                            │ HTTP
+                            ▼
+                                            ───►   :8081         ───►  frontend:80
+                                                   (FRONTEND_HTTP_PORT)     │
+                                                                            │ HTTP
+                                                                            ▼
+                                                                       openbao:8200
+                                                                       /v1/pki_acme/acme/...
+```
+
+### certbot
+
+```sh
+# Register an ACME account using your EAB credentials (one-time)
+certbot register \
+  --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+  --eab-kid <KID> \
+  --eab-hmac-key <HMAC_KEY>
+
+# Issue a certificate
+certbot certonly --standalone \
+  --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+  -d host.example.com
+```
+
+### acme.sh
+
+```sh
+acme.sh --register-account \
+        --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+        --eab-kid <KID> --eab-hmac-key <HMAC_KEY>
+
+acme.sh --issue \
+        --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+        -d host.example.com --standalone
+```
+
+### cert-manager (Kubernetes)
+
+```yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: certdax-internal
+spec:
+  acme:
+    server: https://acme.certdax.com/v1/pki_acme/acme/directory
+    externalAccountBinding:
+      keyID: <KID>
+      keySecretRef:
+        name: certdax-eab-hmac
+        key: hmacKey
+    privateKeySecretRef:
+      name: certdax-acme-account
+    solvers:
+      - http01:
+          ingress:
+            class: nginx
+```
+
+```sh
+kubectl create secret generic certdax-eab-hmac \
+  --from-literal=hmacKey='<HMAC_KEY>'
+```
+
+## Trust
+
+Hosts and applications that need to trust certificates issued by your
+internal ACME server must install the ACME root CA. The intermediate
+is included in the chain returned by ACME, so only the root needs to
+be added to the trust store.
+
+Download URL:
+
+```
+https://acme.certdax.com/v1/pki_acme_root/ca/pem
+```
+
+### Linux (Debian / Ubuntu)
+
+```sh
+sudo curl -o /usr/local/share/ca-certificates/certdax-acme-root.crt \
+     https://acme.certdax.com/v1/pki_acme_root/ca/pem
+sudo update-ca-certificates
+```
+
+### Linux (RHEL / CentOS / Fedora)
+
+```sh
+sudo curl -o /etc/pki/ca-trust/source/anchors/certdax-acme-root.crt \
+     https://acme.certdax.com/v1/pki_acme_root/ca/pem
+sudo update-ca-trust
+```
+
+### Windows
+
+```powershell
+Invoke-WebRequest https://acme.certdax.com/v1/pki_acme_root/ca/pem `
+  -OutFile $env:TEMP\certdax-acme-root.crt
+Import-Certificate -FilePath $env:TEMP\certdax-acme-root.crt `
+  -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+### macOS
+
+```sh
+curl -o /tmp/certdax-acme-root.pem \
+     https://acme.certdax.com/v1/pki_acme_root/ca/pem
+sudo security add-trusted-cert -d -r trustRoot \
+     -k /Library/Keychains/System.keychain /tmp/certdax-acme-root.pem
+```
+
+## Revoking access
+
+Open **Settings → Internal ACME Server** and click **Revoke** on a
+credential. Existing ACME accounts that were registered with that key
+keep working (their certificates remain valid until normal expiry),
+but no new accounts can be created with the revoked key.
+
+To revoke an issued certificate, use the standard ACME `revokeCert`
+flow from the client that obtained it.

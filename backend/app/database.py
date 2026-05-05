@@ -266,6 +266,21 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE app_settings ADD COLUMN require_totp BOOLEAN NOT NULL DEFAULT TRUE"
                 ))
+        if "internal_acme_enabled" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN internal_acme_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+                ))
+        if "internal_acme_domain" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN internal_acme_domain VARCHAR(255)"
+                ))
+        if "internal_acme_description" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN internal_acme_description VARCHAR(500)"
+                ))
 
     # --- TOTP / 2FA migration ---
     if "users" in existing_tables:

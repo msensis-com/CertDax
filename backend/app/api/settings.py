@@ -655,6 +655,130 @@ def list_email_templates(
     return result
 
 
+# ---------- Internal ACME Server ----------
+
+
+class InternalAcmeSettingsResponse(BaseModel):
+    enabled: bool
+    domain: str
+    description: str
+    directory_url: str
+    runtime_enabled: bool
+
+
+class InternalAcmeSettingsRequest(BaseModel):
+    enabled: bool
+    domain: str = ""
+    description: str = ""
+
+
+def _acme_directory_url(domain: str) -> str:
+    if not domain:
+        return ""
+    from app.config import settings as _s
+    host = domain.strip().rstrip("/")
+    if "://" in host:
+        return f"{host.rstrip('/')}/v1/{_s.VAULT_PKI_ACME_MOUNT}/acme/directory"
+    return f"https://{host}/v1/{_s.VAULT_PKI_ACME_MOUNT}/acme/directory"
+
+
+@router.get("/internal-acme", response_model=InternalAcmeSettingsResponse)
+def get_internal_acme_settings(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.services import internal_acme_service
+
+    s = db.query(AppSettings).first()
+    enabled = bool(s.internal_acme_enabled) if s else False
+    domain = (s.internal_acme_domain if s else "") or ""
+    description = (s.internal_acme_description if s else "") or ""
+
+    runtime_enabled = False
+    try:
+        runtime = internal_acme_service.get_acme_runtime_status()
+        runtime_enabled = bool(runtime.get("enabled"))
+    except Exception:
+        # Vault not reachable; leave runtime_enabled False so the UI
+        # surfaces the discrepancy instead of crashing.
+        pass
+
+    return InternalAcmeSettingsResponse(
+        enabled=enabled,
+        domain=domain,
+        description=description,
+        directory_url=_acme_directory_url(domain),
+        runtime_enabled=runtime_enabled,
+    )
+
+
+@router.put("/internal-acme", response_model=InternalAcmeSettingsResponse)
+def save_internal_acme_settings(
+    req: InternalAcmeSettingsRequest,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from app.services import internal_acme_service
+
+    domain = req.domain.strip()
+    if req.enabled and not domain:
+        raise HTTPException(
+            status_code=400,
+            detail="A public ACME domain is required to enable the internal ACME server.",
+        )
+
+    s = db.query(AppSettings).first()
+    if not s:
+        s = AppSettings()
+        db.add(s)
+
+    s.internal_acme_enabled = req.enabled
+    s.internal_acme_domain = domain or None
+    s.internal_acme_description = req.description.strip() or None
+
+    try:
+        internal_acme_service.configure_acme(
+            enabled=req.enabled,
+            public_domain=domain if req.enabled else None,
+        )
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to apply ACME configuration to OpenBao: {exc}",
+        )
+
+    db.commit()
+    db.refresh(s)
+    audit_service.log_action(
+        action="settings.internal_acme.update",
+        user=admin,
+        resource_type="app_settings",
+        resource_id=s.id,
+        details={"enabled": s.internal_acme_enabled, "domain": s.internal_acme_domain},
+        request=request,
+        db=db,
+    )
+
+    runtime_enabled = False
+    try:
+        runtime_enabled = bool(
+            internal_acme_service.get_acme_runtime_status().get("enabled")
+        )
+    except Exception:
+        pass
+
+    return InternalAcmeSettingsResponse(
+        enabled=bool(s.internal_acme_enabled),
+        domain=s.internal_acme_domain or "",
+        description=s.internal_acme_description or "",
+        directory_url=_acme_directory_url(s.internal_acme_domain or ""),
+        runtime_enabled=runtime_enabled,
+    )
+
+
+
 @router.get("/email-templates/{key}", response_model=EmailTemplateItem)
 def get_email_template(
     key: str,
@@ -736,3 +860,5 @@ def reset_email_template(
         db.commit()
 
     return {"detail": "Template reset to default"}
+
+# placeholder - actual code added by editor

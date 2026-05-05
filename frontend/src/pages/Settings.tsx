@@ -17,15 +17,19 @@ import {
   ChevronRight,
   ArrowLeft,
   FileText,
+  Plus,
+  Trash2,
+  Copy,
 } from 'lucide-react';
 import api from '../services/api';
 
-type SettingsSection = 'overview' | 'smtp' | 'sso' | 'app';
+type SettingsSection = 'overview' | 'smtp' | 'sso' | 'app' | 'internal_acme';
 
 const SECTION_TITLES: Record<Exclude<SettingsSection, 'overview'>, string> = {
   smtp: 'Email notifications (SMTP)',
   sso: 'Single Sign-On (OIDC / OAuth2)',
   app: 'Application Settings',
+  internal_acme: 'Internal ACME Server',
 };
 
 export default function Settings() {
@@ -33,7 +37,7 @@ export default function Settings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const sectionParam = searchParams.get('section');
   const section: SettingsSection =
-    sectionParam === 'smtp' || sectionParam === 'sso' || sectionParam === 'app'
+    sectionParam === 'smtp' || sectionParam === 'sso' || sectionParam === 'app' || sectionParam === 'internal_acme'
       ? sectionParam
       : 'overview';
 
@@ -94,6 +98,29 @@ export default function Settings() {
   const [timezones, setTimezones] = useState<string[]>([]);
   const [tzFilter, setTzFilter] = useState('');
 
+  // Internal ACME state
+  type EabCredential = {
+    id: number;
+    kid: string;
+    name: string;
+    created_at: string;
+    last_used_at: string | null;
+    revoked_at: string | null;
+  };
+  const [acmeLoading, setAcmeLoading] = useState(true);
+  const [acmeSaving, setAcmeSaving] = useState(false);
+  const [acmeEnabled, setAcmeEnabled] = useState(false);
+  const [acmeDomain, setAcmeDomain] = useState('');
+  const [acmeDescription, setAcmeDescription] = useState('');
+  const [acmeDirectoryUrl, setAcmeDirectoryUrl] = useState('');
+  const [acmeRuntimeEnabled, setAcmeRuntimeEnabled] = useState(false);
+  const [eabList, setEabList] = useState<EabCredential[]>([]);
+  const [newEabName, setNewEabName] = useState('');
+  const [creatingEab, setCreatingEab] = useState(false);
+  const [newEabResult, setNewEabResult] = useState<
+    { kid: string; hmac_key: string; acme_directory: string; name: string } | null
+  >(null);
+
   useEffect(() => {
     api
       .get('/settings')
@@ -145,7 +172,106 @@ export default function Settings() {
       .finally(() => setAppSettingsLoading(false));
 
     api.get('/settings/timezones').then(({ data }) => setTimezones(data)).catch(() => {});
+
+    Promise.all([
+      api.get('/settings/internal-acme'),
+      api.get('/acme/eab'),
+    ])
+      .then(([settingsRes, eabRes]) => {
+        const d = settingsRes.data;
+        if (d) {
+          setAcmeEnabled(!!d.enabled);
+          setAcmeDomain(d.domain || '');
+          setAcmeDescription(d.description || '');
+          setAcmeDirectoryUrl(d.directory_url || '');
+          setAcmeRuntimeEnabled(!!d.runtime_enabled);
+        }
+        setEabList(eabRes.data || []);
+      })
+      .catch(() => {})
+      .finally(() => setAcmeLoading(false));
   }, []);
+
+  const handleAcmeSave = async () => {
+    setError('');
+    setSuccess('');
+    setAcmeSaving(true);
+    try {
+      const { data } = await api.put('/settings/internal-acme', {
+        enabled: acmeEnabled,
+        domain: acmeDomain,
+        description: acmeDescription,
+      });
+      setAcmeEnabled(!!data.enabled);
+      setAcmeDomain(data.domain || '');
+      setAcmeDescription(data.description || '');
+      setAcmeDirectoryUrl(data.directory_url || '');
+      setAcmeRuntimeEnabled(!!data.runtime_enabled);
+      setSuccess('Internal ACME settings saved');
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'Error saving');
+      } else {
+        setError('Error saving');
+      }
+    } finally {
+      setAcmeSaving(false);
+    }
+  };
+
+  const handleEabCreate = async () => {
+    if (!newEabName.trim()) return;
+    setError('');
+    setSuccess('');
+    setCreatingEab(true);
+    try {
+      const { data } = await api.post('/acme/eab', { name: newEabName.trim() });
+      setNewEabResult({
+        kid: data.kid,
+        hmac_key: data.hmac_key,
+        acme_directory: data.acme_directory,
+        name: data.name,
+      });
+      setNewEabName('');
+      const list = await api.get('/acme/eab');
+      setEabList(list.data || []);
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'EAB creation failed');
+      } else {
+        setError('EAB creation failed');
+      }
+    } finally {
+      setCreatingEab(false);
+    }
+  };
+
+  const handleEabRevoke = async (kid: string) => {
+    if (!confirm('Revoke this EAB credential? Existing ACME accounts will keep working but no new accounts can be created with this key.')) {
+      return;
+    }
+    setError('');
+    setSuccess('');
+    try {
+      await api.delete(`/acme/eab/${encodeURIComponent(kid)}`);
+      const list = await api.get('/acme/eab');
+      setEabList(list.data || []);
+      setSuccess('EAB credential revoked');
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'Revocation failed');
+      } else {
+        setError('Revocation failed');
+      }
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,7 +405,7 @@ export default function Settings() {
     }
   };
 
-  if (loading || oidcLoading || appSettingsLoading) {
+  if (loading || oidcLoading || appSettingsLoading || acmeLoading) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
@@ -333,6 +459,15 @@ export default function Settings() {
       iconColor: 'text-amber-600',
       status: { label: 'Manage', tone: 'on' },
       onClick: () => navigate('/email-templates'),
+    },
+    {
+      id: 'internal_acme',
+      title: 'Internal ACME Server',
+      description: 'Run your own ACME server (RFC 8555) with EAB-protected accounts for internal certificate issuance.',
+      icon: Server,
+      iconBg: 'bg-violet-100',
+      iconColor: 'text-violet-600',
+      status: { label: acmeEnabled ? 'Active' : 'Inactive', tone: acmeEnabled ? 'on' : 'off' },
     },
   ];
 
@@ -1033,6 +1168,273 @@ export default function Settings() {
             )}
             Save application settings
           </button>
+        </div>
+      </div>
+      )}
+
+      {section === 'internal_acme' && (
+      <div className="mt-8">
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
+              <Server className="w-5 h-5 text-violet-600" />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">Internal ACME Server</h2>
+              <p className="text-sm text-slate-500">
+                Run an RFC 8555 ACME server with External Account Binding (EAB). Clients use a kid + HMAC key to register, then issue certificates for any name your CA trusts.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex items-center justify-between p-4 bg-slate-50 rounded-lg">
+              <div>
+                <span className="text-sm font-medium text-slate-700">Enable internal ACME server</span>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Activates the dedicated <code>pki_acme</code> mount in OpenBao with EAB enforcement.
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acmeEnabled}
+                  onChange={(e) => setAcmeEnabled(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-violet-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-violet-500"></div>
+                <span className="ml-2 text-sm font-medium text-slate-700">
+                  {acmeEnabled ? 'On' : 'Off'}
+                </span>
+              </label>
+            </div>
+
+            <div className="p-4 bg-slate-50 rounded-lg">
+              <div className="mb-2">
+                <span className="text-sm font-medium text-slate-700">ACME domain</span>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Public hostname clients will use to reach the ACME server (e.g. <code>acme.certdax.com</code>). You are responsible for terminating TLS on this hostname with your own reverse proxy.
+                </p>
+              </div>
+              <input
+                type="text"
+                placeholder="acme.example.com"
+                value={acmeDomain}
+                onChange={(e) => setAcmeDomain(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300"
+              />
+            </div>
+
+            <div className="p-4 bg-slate-50 rounded-lg">
+              <div className="mb-2">
+                <span className="text-sm font-medium text-slate-700">Description (optional)</span>
+                <p className="text-xs text-slate-400 mt-0.5">Free-text label shown alongside the directory URL.</p>
+              </div>
+              <input
+                type="text"
+                placeholder="Internal lab issuance"
+                value={acmeDescription}
+                onChange={(e) => setAcmeDescription(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300"
+              />
+            </div>
+
+            {acmeEnabled && acmeDirectoryUrl && (
+              <div className="p-4 bg-violet-50 border border-violet-200 rounded-lg">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-xs font-medium text-violet-700 uppercase tracking-wide">ACME directory URL</span>
+                    <p className="text-sm text-violet-900 mt-0.5 break-all font-mono">{acmeDirectoryUrl}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(acmeDirectoryUrl)}
+                    className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 px-2 py-1 rounded bg-white/60 hover:bg-white"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy
+                  </button>
+                </div>
+                {!acmeRuntimeEnabled && (
+                  <p className="text-xs text-amber-700 mt-2">
+                    Note: OpenBao reports ACME as currently disabled at runtime. Click Save to apply the configuration.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end mt-6">
+            <button
+              type="button"
+              onClick={handleAcmeSave}
+              disabled={acmeSaving}
+              className="flex items-center gap-2 bg-violet-500 hover:bg-violet-600 disabled:bg-violet-300 text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors"
+            >
+              {acmeSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              Save ACME settings
+            </button>
+          </div>
+        </div>
+
+        {/* EAB management */}
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
+              <KeyRound className="w-5 h-5 text-violet-600" />
+            </div>
+            <div className="flex-1">
+              <h2 className="text-lg font-semibold text-slate-900">EAB Credentials</h2>
+              <p className="text-sm text-slate-500">
+                External Account Binding keys. Every ACME account must register with one of these — clients without a valid kid + HMAC key are rejected.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 mb-6">
+            <input
+              type="text"
+              placeholder="Credential name (e.g. 'team-platform')"
+              value={newEabName}
+              onChange={(e) => setNewEabName(e.target.value)}
+              disabled={!acmeEnabled || creatingEab}
+              className="flex-1 px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300 disabled:bg-slate-50 disabled:text-slate-400"
+            />
+            <button
+              type="button"
+              onClick={handleEabCreate}
+              disabled={!acmeEnabled || creatingEab || !newEabName.trim()}
+              className="flex items-center gap-2 bg-violet-500 hover:bg-violet-600 disabled:bg-violet-300 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              {creatingEab ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+              Create
+            </button>
+          </div>
+
+          {!acmeEnabled && (
+            <p className="text-sm text-slate-500 mb-4">
+              Enable the ACME server above before creating EAB credentials.
+            </p>
+          )}
+
+          {newEabResult && (
+            <div className="mb-6 p-4 border-2 border-violet-300 bg-violet-50 rounded-lg">
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <p className="text-sm font-semibold text-violet-900">
+                    EAB credential created — copy these values now
+                  </p>
+                  <p className="text-xs text-violet-700 mt-0.5">
+                    The HMAC key is shown only once. After closing this panel it cannot be retrieved.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNewEabResult(null)}
+                  className="text-xs text-violet-700 hover:text-violet-900 underline"
+                >
+                  Done
+                </button>
+              </div>
+              <div className="space-y-2">
+                <div>
+                  <label className="text-xs font-medium text-violet-700">KID</label>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <code className="flex-1 text-xs bg-white px-3 py-2 rounded border border-violet-200 break-all">{newEabResult.kid}</code>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(newEabResult.kid)}
+                      className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 px-2 py-2 rounded bg-white border border-violet-200"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-violet-700">HMAC key</label>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <code className="flex-1 text-xs bg-white px-3 py-2 rounded border border-violet-200 break-all">{newEabResult.hmac_key}</code>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(newEabResult.hmac_key)}
+                      className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 px-2 py-2 rounded bg-white border border-violet-200"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+                {newEabResult.acme_directory && (
+                  <div>
+                    <label className="text-xs font-medium text-violet-700">ACME directory</label>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <code className="flex-1 text-xs bg-white px-3 py-2 rounded border border-violet-200 break-all">{newEabResult.acme_directory}</code>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(newEabResult.acme_directory)}
+                        className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 px-2 py-2 rounded bg-white border border-violet-200"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="text-xs text-violet-700 mt-3 pt-3 border-t border-violet-200">
+                  <p className="font-medium mb-1">Example certbot command:</p>
+                  <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all">
+                    certbot certonly --server {newEabResult.acme_directory || acmeDirectoryUrl} --eab-kid {newEabResult.kid} --eab-hmac-key {newEabResult.hmac_key} -d example.com
+                  </code>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {eabList.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">No EAB credentials yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-slate-200">
+                <thead>
+                  <tr>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Name</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">KID</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Created</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Status</th>
+                    <th className="text-right text-xs font-medium text-slate-500 uppercase tracking-wider py-2"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {eabList.map((eab) => (
+                    <tr key={eab.id}>
+                      <td className="py-3 pr-4 text-sm text-slate-900 font-medium">{eab.name}</td>
+                      <td className="py-3 pr-4 text-xs text-slate-500 font-mono break-all max-w-xs">{eab.kid}</td>
+                      <td className="py-3 pr-4 text-sm text-slate-600">
+                        {new Date(eab.created_at).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 pr-4">
+                        {eab.revoked_at ? (
+                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">Revoked</span>
+                        ) : (
+                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Active</span>
+                        )}
+                      </td>
+                      <td className="py-3 text-right">
+                        {!eab.revoked_at && (
+                          <button
+                            type="button"
+                            onClick={() => handleEabRevoke(eab.kid)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Revoke
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
       )}
