@@ -92,13 +92,13 @@ server {
         proxy_set_header   X-Forwarded-Proto https;
     }
     # Public CA bundle for the ACME intermediate (chain verification)
-    location ~ ^/v1/pki_acme/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+    location ~ ^/v1/pki_acme/(ca(/pem)?|ca_chain|issuer/[^/]+/(pem|der|json))$ {
         proxy_pass         http://certdax_acme;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
     }
     # Public CA bundle for the ACME root (clients install this)
-    location ~ ^/v1/pki_acme_root/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+    location ~ ^/v1/pki_acme_root/(ca(/pem)?|ca_chain|issuer/[^/]+/(pem|der|json))$ {
         proxy_pass         http://certdax_acme;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
@@ -131,12 +131,12 @@ server {
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
     }
-    location ~ ^/v1/pki_acme/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+    location ~ ^/v1/pki_acme/(ca(/pem)?|ca_chain|issuer/[^/]+/(pem|der|json))$ {
         proxy_pass         http://frontend:81;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
     }
-    location ~ ^/v1/pki_acme_root/(ca|ca/pem|ca_chain|issuer/.+/(pem|der|json))$ {
+    location ~ ^/v1/pki_acme_root/(ca(/pem)?|ca_chain|issuer/[^/]+/(pem|der|json))$ {
         proxy_pass         http://frontend:81;
         proxy_set_header   Host $host;
         proxy_set_header   X-Forwarded-Proto https;
