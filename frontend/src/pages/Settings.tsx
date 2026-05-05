@@ -1465,7 +1465,7 @@ export default function Settings() {
                     <>
                       <p className="font-medium mb-1">Example lego command (acme-dns / dns-01):</p>
                       <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
-                        {`ACME_DNS_API_BASE=http://${acmeDnsResolver.split(':')[0]}:8081 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\\nlego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns -d example.com run`}
+                        {`ACME_DNS_API_BASE=http://${acmeDnsResolver.split(':')[0]}:8053 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\\nlego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns -d example.com run`}
                       </code>
                       <p className="text-[11px] text-violet-600/80 mt-2">
                         OpenBao will resolve <code>_acme-challenge.*</code> via <code>{acmeDnsResolver}</code>. Make sure each FQDN has a CNAME pointing at its acme-dns subdomain. See <code>docs/internal-acme.md</code> for the full setup.

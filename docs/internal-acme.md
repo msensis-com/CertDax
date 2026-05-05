@@ -1,8 +1,8 @@
 # Internal ACME Server
 
 CertDax can run its own ACME server (RFC 8555) backed by a dedicated
-PKI hierarchy in OpenBao. Standard ACME clients (`certbot`, `acme.sh`,
-`lego`, Traefik, cert-manager, etc.) can issue certificates against it
+PKI hierarchy in OpenBao. Standard ACME clients (`lego`, `acme.sh`,
+Traefik, etc.) can issue certificates against it
 using External Account Binding (EAB) credentials managed from the
 CertDax dashboard.
 
@@ -207,7 +207,8 @@ proxy at the new port.
 ## Client configuration
 
 After creating an EAB credential, the dashboard shows an example
-`certbot` command. The same values work with any RFC 8555 client.
+`lego` command. The same values work with any RFC 8555 client that
+supports `tls-alpn-01` (or `dns-01` if you've enabled it).
 
 The client only ever talks to your public ACME hostname (e.g.
 `acme.certdax.com`) — the routing through your reverse proxy and the
@@ -235,7 +236,7 @@ the recommended flow for an internal ACME server:
 
 ```
 ACME-client          External reverse proxy        CertDax host        Container
-(certbot, etc)       (acme.certdax.com)
+(lego, acme.sh)      (acme.certdax.com)
 ─────────────        ──────────────────────        ────────────        ─────────
 
   HTTPS :443  ───►   TLS termination
@@ -251,20 +252,20 @@ ACME-client          External reverse proxy        CertDax host        Container
                                                                        /v1/pki_acme/acme/...
 ```
 
-### certbot
+### lego (recommended)
+
+[`lego`](https://go-acme.github.io/lego/) is the default ACME client
+for CertDax — it has first-class `tls-alpn-01` support and is the
+client the dashboard generates example commands for.
 
 ```sh
-# Register an ACME account using your EAB credentials (one-time)
-certbot register \
-  --server https://acme.certdax.com/v1/pki_acme/acme/directory \
-  --eab-kid <KID> \
-  --eab-hmac-key <HMAC_KEY>
-
-# Issue a certificate (tls-alpn-01: certbot binds 443 itself)
-certbot certonly --standalone \
-  --preferred-challenges tls-alpn-01 \
-  --server https://acme.certdax.com/v1/pki_acme/acme/directory \
-  -d host.example.com
+# Issue a certificate using EAB + tls-alpn-01 (lego binds :443 itself)
+lego --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+     --eab --kid <KID> --hmac <HMAC_KEY> \
+     --email ops@example.com \
+     --tls \
+     -d host.example.com \
+     run
 ```
 
 ### acme.sh
@@ -279,15 +280,24 @@ acme.sh --issue --alpn \
         -d host.example.com
 ```
 
-### lego
+### certbot
+
+> certbot does **not** support `tls-alpn-01`. To use certbot against
+> the internal ACME server, set
+> `CERTDAX_ACME_ALLOWED_CHALLENGES=tls-alpn-01,http-01` (or
+> `,dns-01`) on the backend and re-save ACME settings. Prefer `lego`
+> if you can.
 
 ```sh
-lego --server https://acme.certdax.com/v1/pki_acme/acme/directory \
-     --eab --kid <KID> --hmac <HMAC_KEY> \
-     --email ops@example.com \
-     --tls \
-     -d host.example.com \
-     run
+certbot register \
+  --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+  --eab-kid <KID> \
+  --eab-hmac-key <HMAC_KEY>
+
+certbot certonly --standalone \
+  --preferred-challenges http-01 \
+  --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+  -d host.example.com
 ```
 
 ### cert-manager (Kubernetes)
@@ -370,7 +380,7 @@ services:
     ports:
       - "53:53/udp"           # authoritative DNS for the challenge zone
       - "53:53/tcp"
-      - "127.0.0.1:8081:8081" # admin/registration HTTP API (loopback only)
+      - "127.0.0.1:8053:8053" # admin/registration HTTP API (loopback only)
     volumes:
       - ./acme-dns/config.cfg:/etc/acme-dns/config.cfg:ro
       - acme-dns-data:/var/lib/acme-dns
@@ -400,7 +410,7 @@ connection = "/var/lib/acme-dns/acme-dns.db"
 
 [api]
 ip                   = "0.0.0.0"
-port                 = "8081"
+port                 = "8053"
 disable_registration = false   # flip to true once you've registered all clients
 tls                  = "none"  # put your reverse proxy in front for HTTPS
 ```
@@ -416,7 +426,7 @@ acme-dns        IN  A    <PUBLIC_IP_OF_THIS_HOST>
 Register one account per FQDN you want to issue certs for:
 
 ```sh
-curl -s -X POST http://127.0.0.1:8081/register | jq
+curl -s -X POST http://127.0.0.1:8053/register | jq
 # → {"username":"…","password":"…","fulldomain":"<uuid>.acme-dns.example.com",…}
 ```
 
@@ -438,7 +448,7 @@ Click **Save**. From now on, lego (or any acme-dns-aware client) can
 issue certificates without ever touching the parent zone again:
 
 ```sh
-ACME_DNS_API_BASE=http://acme-dns.example.com:8081 \
+ACME_DNS_API_BASE=http://acme-dns.example.com:8053 \
 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \
 lego --server https://acme.certdax.com/v1/pki_acme/acme/directory \
      --eab --kid <KID> --hmac <HMAC_KEY> \

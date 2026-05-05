@@ -181,7 +181,7 @@ def create_eab() -> dict[str, str]:
     # generated under. We always use the **default** directory
     # (``<mount>/acme/...``) which, with ``default_directory_policy =
     # role:acme``, routes to the same acme role anyway. This keeps
-    # the URL handed to the user identical for EAB and certbot.
+    # the URL handed to the user identical for EAB and lego.
     resp = client.write(f"{mount}/acme/new-eab")
     if not resp or "data" not in resp:
         raise RuntimeError("OpenBao did not return EAB credentials")
@@ -189,7 +189,7 @@ def create_eab() -> dict[str, str]:
     # OpenBao returns ``acme_directory`` as a relative path the
     # client would have to combine with its own host. We rebuild it
     # from the configured public ACME domain so the dashboard can
-    # show a copy-pasteable absolute URL in the certbot example.
+    # show a copy-pasteable absolute URL in the lego example.
     return {
         "id": data.get("id", ""),
         "key": data.get("key", ""),
