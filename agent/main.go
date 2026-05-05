@@ -1014,8 +1014,12 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 	ticker := time.NewTicker(time.Duration(a.config.PollInterval) * time.Second)
 	defer ticker.Stop()
 
-	updateTicker := time.NewTicker(updateCheckInterval)
-	defer updateTicker.Stop()
+	// Wall-clock-based scheduling for the update check. A
+	// time.Ticker uses the monotonic clock and freezes during system
+	// suspend, so a laptop that sleeps overnight would otherwise
+	// postpone its next update check by however long it slept.
+	// Round(0) strips monotonic so time.Since uses pure wall clock.
+	lastUpdateCheck := time.Now().Round(0)
 
 	// Initial run
 	a.checkAndUpdate()
@@ -1046,8 +1050,10 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 					return
 				}
 			}
-		case <-updateTicker.C:
-			a.checkAndUpdate()
+			if time.Since(lastUpdateCheck) >= updateCheckInterval {
+				lastUpdateCheck = time.Now().Round(0)
+				a.checkAndUpdate()
+			}
 		case <-stop:
 			log.Printf("[INFO] Shutting down")
 			return
