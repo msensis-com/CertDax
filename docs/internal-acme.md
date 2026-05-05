@@ -384,28 +384,38 @@ services:
       context: https://github.com/joohoi/acme-dns.git#master
     image: acme-dns:local
     restart: unless-stopped
+    depends_on:
+      - acme-dns-db
     ports:
       - "53:53/udp"           # authoritative DNS for the challenge zone
       - "53:53/tcp"
       - "127.0.0.1:8053:8053" # admin/registration HTTP API (loopback only)
     volumes:
-      - ./acme-dns/config.cfg:/etc/acme-dns/config.cfg:ro
-      - acme-dns-data:/var/lib/acme-dns
+      - ./config.cfg:/etc/acme-dns/config.cfg:ro
+
+  acme-dns-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: acmedns
+      POSTGRES_PASSWORD: acmedns
+      POSTGRES_DB: acmedns
+    volumes:
+      - acme-dns-db:/var/lib/postgresql/data
 
 volumes:
-  acme-dns-data:
+  acme-dns-db:
 ```
 
-Build and start it with:
-
-```sh
-docker compose build acme-dns
-docker compose up -d acme-dns
-```
-
-> If you prefer the prebuilt upstream image and don't mind QEMU
-> emulation on non-amd64 hosts, replace the `build:` block with
-> `image: joohoi/acme-dns:latest`.
+> **Why Postgres?** The upstream Dockerfile builds without CGO, so
+> the resulting binary has no `sqlite3` driver — acme-dns starts but
+> panics on the first registration with
+> `sql: unknown driver "sqlite3" (forgotten import?)`. Postgres is
+> the supported pure-Go path. If you'd rather avoid the extra
+> container, replace the `build:` block with
+> `image: joohoi/acme-dns:latest` (amd64-only, runs under QEMU on
+> ARM) and keep the `[database] engine = "sqlite3"` config below —
+> the prebuilt image has CGO + sqlite compiled in.
 
 Minimal `config.cfg` (replace `acme-dns.example.com` with the
 hostname you delegate to this server):
@@ -423,14 +433,39 @@ records = [
 ]
 
 [database]
-engine     = "sqlite3"
-connection = "/var/lib/acme-dns/acme-dns.db"
+engine     = "postgres"
+connection = "postgres://acmedns:acmedns@acme-dns-db/acmedns?sslmode=disable"
 
 [api]
 ip                   = "0.0.0.0"
 port                 = "8053"
 disable_registration = false   # flip to true once you've registered all clients
 tls                  = "none"  # put your reverse proxy in front for HTTPS
+```
+
+Place `docker-compose.yml` and `config.cfg` next to each other,
+e.g. in `/opt/acme-dns/`. **Create `config.cfg` before running
+`docker compose up`** — if the file does not exist, Docker will
+silently create an empty *directory* at the bind-mount path and the
+container will fail to start with `not a directory: Are you trying
+to mount a directory onto a file`.
+
+Build and start it with:
+
+```sh
+docker compose build acme-dns
+docker compose up -d
+docker compose logs -f acme-dns
+```
+
+When using the prebuilt `joohoi/acme-dns:latest` image instead,
+swap the `[database]` block for the sqlite variant and add a
+`./data:/var/lib/acme-dns` volume:
+
+```toml
+[database]
+engine     = "sqlite3"
+connection = "/var/lib/acme-dns/acme-dns.db"
 ```
 
 ### Public delegation (mixed internal+external use)
