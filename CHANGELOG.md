@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.12.0 — 2026-05-05
+
+### ✨ Features
+- feat(acme): custom DNS resolver field + acme-dns guide (b7cc8915)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.11.0...v2.12.0)
+
+---
+
+
 ## v2.11.0 — 2026-05-05
 
 ### ✨ Features
