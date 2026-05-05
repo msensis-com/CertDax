@@ -98,6 +98,16 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
             f"{mount}/config/cluster",
             data={"path": cluster_url, "aia_path": cluster_url},
         )
+        # Restrict ACME challenge types. Default is tls-alpn-01 only:
+        # operators don't need to open port 80 anywhere, and there is
+        # no DNS-server requirement. Override via the
+        # CERTDAX_ACME_ALLOWED_CHALLENGES env var if wildcards
+        # (dns-01) or http-01 are required.
+        challenges = [
+            c.strip()
+            for c in (settings.CERTDAX_ACME_ALLOWED_CHALLENGES or "").split(",")
+            if c.strip()
+        ] or ["tls-alpn-01"]
         client.write_data(
             f"{mount}/config/acme",
             data={
@@ -106,6 +116,7 @@ def configure_acme(*, enabled: bool, public_domain: str | None) -> None:
                 "allowed_roles": "acme",
                 "default_directory_policy": "role:acme",
                 "eab_policy": "always-required",
+                "allowed_challenges": challenges,
             },
         )
         _set_marker(True)
