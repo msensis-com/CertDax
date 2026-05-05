@@ -375,7 +375,14 @@ stack (or run on a different host):
 ```yaml
 services:
   acme-dns:
-    image: joohoi/acme-dns:latest
+    # Build from upstream source so you get a native binary for any
+    # architecture (amd64, arm64, armv7). The published
+    # joohoi/acme-dns image is amd64-only and will run under QEMU
+    # emulation on ARM hosts (Raspberry Pi, ARM-based DietPi, Apple
+    # Silicon).
+    build:
+      context: https://github.com/joohoi/acme-dns.git#master
+    image: acme-dns:local
     restart: unless-stopped
     ports:
       - "53:53/udp"           # authoritative DNS for the challenge zone
@@ -388,6 +395,17 @@ services:
 volumes:
   acme-dns-data:
 ```
+
+Build and start it with:
+
+```sh
+docker compose build acme-dns
+docker compose up -d acme-dns
+```
+
+> If you prefer the prebuilt upstream image and don't mind QEMU
+> emulation on non-amd64 hosts, replace the `build:` block with
+> `image: joohoi/acme-dns:latest`.
 
 Minimal `config.cfg` (replace `acme-dns.example.com` with the
 hostname you delegate to this server):
