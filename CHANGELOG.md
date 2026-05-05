@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.0 — 2026-05-05
+
+### ✨ Features
+- feat(acme): internal ACME server with EAB-protected enrolment (e3bf3ca)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.8.3...v2.9.0)
+
+---
+
+
 ## v2.8.3 — 2026-05-05
 
 ### 🐛 Fixes
