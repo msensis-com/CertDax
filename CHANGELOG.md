@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.10.2 — 2026-05-05
+
+### 🐛 Fixes
+- fix(acme): tune Replay-Nonce headers and use default directory for EAB (8ab3c13f)
+- fix(acme): pre-create runtime dir as appuser so named volume inherits perms (2b32f47c)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.10.1...v2.10.2)
+
+---
+
+
 ## v2.10.1 — 2026-05-05
 
 ### 🐛 Fixes
