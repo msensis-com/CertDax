@@ -67,7 +67,7 @@ def _sync_acme_marker() -> None:
 app = FastAPI(
     title=settings.APP_NAME,
     description="SSL Certificate Management Dashboard",
-    version="2.10.3",
+    version="2.11.0",
     lifespan=lifespan,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
