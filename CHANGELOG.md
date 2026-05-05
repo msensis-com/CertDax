@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.12.1 — 2026-05-05
+
+### 🏗️ Chores & maintenance
+- docs(acme): default to lego in examples, fix acme-dns API port (9b95e233)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.12.0...v2.12.1)
+
+---
+
+
 ## v2.12.0 — 2026-05-05
 
 ### ✨ Features
