@@ -202,6 +202,12 @@ services:
     volumes:
       - backend-data:/app/data
       - vault-bootstrap:/vault-bootstrap:ro
+      # Shared rw with the frontend (ro there). The backend writes a
+      # marker file here when the Internal ACME Server toggle is on;
+      # the frontend's dedicated ACME listener returns 404 when the
+      # marker is absent, so flipping the toggle off makes the port
+      # functionally dead even though it stays bound.
+      - acme-runtime:/var/lib/certdax/acme
     env_file:
       - .env
     environment:
@@ -247,6 +253,15 @@ services:
       # Default host port is 10443 (8443 is commonly taken by mailcow,
       # other Docker stacks, etc). Override with FRONTEND_HTTPS_PORT.
       - "${FRONTEND_HTTPS_PORT:-10443}:8443"
+      # Dedicated Internal ACME Server listener. Container binds
+      # port 81; host port defaults to 10430 (the 800x range is
+      # commonly taken by other stacks). The listener is a strict
+      # allow-list of ACME-protocol + public CA bundle paths, gated
+      # by a marker file the backend toggles. When the Internal ACME
+      # Server toggle is off the port stays bound but every request
+      # returns 404 — physically separated from the dashboard /
+      # install bootstrap traffic on :80.
+      - "${FRONTEND_ACME_PORT:-10430}:81"
       # PROXY-protocol listener (TLS pass-through behind an upstream
       # stream proxy). Bound to ${STREAM_PROXY_BIND:-127.0.0.1} so it
       # is reachable from a host-local nginx `stream{}` block but not
@@ -291,6 +306,9 @@ services:
       MTLS_ONLY_LISTENER: ${MTLS_ONLY_LISTENER:-true}
     volumes:
       - vault-bootstrap:/vault-bootstrap:ro
+      # ACME marker, written by the backend on toggle. Read-only here
+      # so the frontend nginx can only read the gate, never flip it.
+      - acme-runtime:/var/lib/certdax/acme:ro
     depends_on:
       backend:
         condition: service_started
@@ -309,3 +327,9 @@ volumes:
   openbao-data:
   openbao-keys:
   openbao-audit:
+  # Marker volume for the Internal ACME Server toggle. The backend
+  # writes /var/lib/certdax/acme/enabled when the operator turns the
+  # ACME server on, removes it when off. The frontend's dedicated
+  # ACME listener checks for the file on every request and returns
+  # 404 if missing.
+  acme-runtime:

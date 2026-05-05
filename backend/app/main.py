@@ -30,9 +30,38 @@ async def lifespan(app: FastAPI):
         ) from exc
     init_db()
     seed_default_cas()
+    _sync_acme_marker()
     start_scheduler()
     yield
     stop_scheduler()
+
+
+def _sync_acme_marker() -> None:
+    """Reconcile the ACME marker file with the DB state on boot.
+
+    The marker volume can be stale across container restarts (volume
+    is shared rw with the frontend, so its content survives), and the
+    DB is the source of truth. If the operator left ACME on, restore
+    the marker; if off, ensure no leftover marker grants access.
+    Best-effort: failure is logged but does not abort boot.
+    """
+    try:
+        from app.database import SessionLocal
+        from app.models.app_settings import AppSettings
+        from app.services import internal_acme_service
+
+        db = SessionLocal()
+        try:
+            row = db.query(AppSettings).first()
+            enabled = bool(row.internal_acme_enabled) if row else False
+        finally:
+            db.close()
+        internal_acme_service._set_marker(enabled)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Failed to sync ACME marker on startup"
+        )
 
 
 app = FastAPI(
