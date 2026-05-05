@@ -213,6 +213,26 @@ The client only ever talks to your public ACME hostname (e.g.
 `acme.certdax.com`) — the routing through your reverse proxy and the
 CertDax frontend is invisible to it.
 
+### Validation challenges
+
+CertDax enables **only `tls-alpn-01`** by default (RFC 8737). This is
+the recommended flow for an internal ACME server:
+
+* No port 80 has to be opened anywhere — validation runs over the
+  client's existing TLS listener on port 443 using the
+  `acme-tls/1` ALPN protocol.
+* No external DNS infrastructure is required.
+* Works for any host the OpenBao validator can reach on port 443
+  (which, for CertDax-issued internal certs, is exactly the same set
+  of hosts you intend to serve TLS from).
+
+> **Wildcards** (`*.example.com`) cannot be issued via `tls-alpn-01`
+> — that requires `dns-01`. To allow `dns-01` (or re-enable
+> `http-01`), set the `CERTDAX_ACME_ALLOWED_CHALLENGES` env var on
+> the backend to a comma-separated list, for example
+> `tls-alpn-01,dns-01`. The change takes effect the next time
+> **Save ACME settings** is clicked in the dashboard.
+
 ```
 ACME-client          External reverse proxy        CertDax host        Container
 (certbot, etc)       (acme.certdax.com)
@@ -240,8 +260,9 @@ certbot register \
   --eab-kid <KID> \
   --eab-hmac-key <HMAC_KEY>
 
-# Issue a certificate
+# Issue a certificate (tls-alpn-01: certbot binds 443 itself)
 certbot certonly --standalone \
+  --preferred-challenges tls-alpn-01 \
   --server https://acme.certdax.com/v1/pki_acme/acme/directory \
   -d host.example.com
 ```
@@ -253,12 +274,28 @@ acme.sh --register-account \
         --server https://acme.certdax.com/v1/pki_acme/acme/directory \
         --eab-kid <KID> --eab-hmac-key <HMAC_KEY>
 
-acme.sh --issue \
+acme.sh --issue --alpn \
         --server https://acme.certdax.com/v1/pki_acme/acme/directory \
-        -d host.example.com --standalone
+        -d host.example.com
+```
+
+### lego
+
+```sh
+lego --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+     --eab --kid <KID> --hmac <HMAC_KEY> \
+     --email ops@example.com \
+     --tls \
+     -d host.example.com \
+     run
 ```
 
 ### cert-manager (Kubernetes)
+
+> cert-manager only supports `http01` and `dns01` solvers — not
+> `tls-alpn-01`. To use it against the internal ACME server, set
+> `CERTDAX_ACME_ALLOWED_CHALLENGES=tls-alpn-01,http-01` (or
+> `tls-alpn-01,dns-01`) on the backend and re-save ACME settings.
 
 ```yaml
 apiVersion: cert-manager.io/v1

@@ -90,6 +90,16 @@ class Settings(BaseSettings):
     # missing, so the toggle controls reachability physically.
     ACME_RUNTIME_DIR: str = "/var/lib/certdax/acme"
 
+    # ACME challenge types we permit on the internal ACME server.
+    # Default to ``tls-alpn-01`` only — that is the recommended flow
+    # for internal ACME (no port 80, no DNS infrastructure required;
+    # the validator reaches the client on its existing 443 listener
+    # using ALPN ``acme-tls/1``). Operators that need wildcards or
+    # cannot expose 443 can override this to e.g. ``"dns-01"`` or
+    # ``"tls-alpn-01,dns-01"``. ``http-01`` is intentionally off by
+    # default because it requires opening port 80.
+    CERTDAX_ACME_ALLOWED_CHALLENGES: str = "tls-alpn-01"
+
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
 
