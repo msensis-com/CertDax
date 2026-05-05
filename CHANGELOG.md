@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.10.0 — 2026-05-05
+
+### ✨ Features
+- feat(acme): dedicated ACME listener on host port 10430 with toggle gate (4bf480d2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.9.3...v2.10.0)
+
+---
+
+
 ## v2.9.3 — 2026-05-05
 
 ### 🐛 Fixes
