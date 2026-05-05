@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.10.3 — 2026-05-05
+
+### 🐛 Fixes
+- fix(acme): grant backend policy access to default-directory new-eab (3c819ba8)
+
+### 🏗️ Chores & maintenance
+- docs(acme): fix regex for CA bundle locations in nginx examples (42928ca2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.10.2...v2.10.3)
+
+---
+
+
 ## v2.10.2 — 2026-05-05
 
 ### 🐛 Fixes
