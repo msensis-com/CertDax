@@ -1,5 +1,26 @@
 # Changelog
 
+## v2.8.2 — 2026-05-05
+
+### 🐛 Fixes
+- fix(agent): use wall-clock scheduling so suspended laptops still renew (8c4aeaa95)
+
+### 🔧 Other changes
+- Set version to v2.8.1 [skip ci] (4a570fcf0)
+- Set version to v2.8.1 [skip ci] (4a2d859aa)
+- Set version to v2.8.0 [skip ci] (92c0d082b)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.8.1 [skip ci] (fb97bdfeb)
+- docs(changelog): v2.8.1 [skip ci] (689cf4dcb)
+- docs(changelog): v2.8.0 [skip ci] (cb2cd10fe)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.8.1...v2.8.2)
+
+---
+
+
 ## v2.8.1 — 2026-05-05
 
 ### 🐛 Fixes
