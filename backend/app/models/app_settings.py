@@ -28,6 +28,14 @@ class AppSettings(Base):
     internal_acme_description: Mapped[str | None] = mapped_column(
         String(500), nullable=True, default=None
     )
+    # Optional ``ip:port`` of a custom DNS resolver OpenBao should use
+    # for ``dns-01`` validation lookups. Empty/NULL = use the
+    # validator container's system resolver. Useful for split-horizon
+    # setups, internal DNS, or pointing at a self-hosted ``acme-dns``
+    # instance — see ``docs/internal-acme.md``.
+    internal_acme_dns_resolver: Mapped[str | None] = mapped_column(
+        String(255), nullable=True, default=None
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

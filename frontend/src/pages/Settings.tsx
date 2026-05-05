@@ -112,6 +112,7 @@ export default function Settings() {
   const [acmeEnabled, setAcmeEnabled] = useState(false);
   const [acmeDomain, setAcmeDomain] = useState('');
   const [acmeDescription, setAcmeDescription] = useState('');
+  const [acmeDnsResolver, setAcmeDnsResolver] = useState('');
   const [acmeDirectoryUrl, setAcmeDirectoryUrl] = useState('');
   const [acmeRuntimeEnabled, setAcmeRuntimeEnabled] = useState(false);
   const [eabList, setEabList] = useState<EabCredential[]>([]);
@@ -183,6 +184,7 @@ export default function Settings() {
           setAcmeEnabled(!!d.enabled);
           setAcmeDomain(d.domain || '');
           setAcmeDescription(d.description || '');
+          setAcmeDnsResolver(d.dns_resolver || '');
           setAcmeDirectoryUrl(d.directory_url || '');
           setAcmeRuntimeEnabled(!!d.runtime_enabled);
         }
@@ -205,10 +207,12 @@ export default function Settings() {
         enabled: acmeEnabled,
         domain: acmeDomain,
         description: acmeDescription,
+        dns_resolver: acmeDnsResolver,
       });
       setAcmeEnabled(!!data.enabled);
       setAcmeDomain(data.domain || '');
       setAcmeDescription(data.description || '');
+      setAcmeDnsResolver(data.dns_resolver || '');
       setAcmeDirectoryUrl(data.directory_url || '');
       setAcmeRuntimeEnabled(!!data.runtime_enabled);
       setSuccess('Internal ACME settings saved');
@@ -242,10 +246,12 @@ export default function Settings() {
         enabled: next,
         domain: acmeDomain,
         description: acmeDescription,
+        dns_resolver: acmeDnsResolver,
       });
       setAcmeEnabled(!!data.enabled);
       setAcmeDomain(data.domain || '');
       setAcmeDescription(data.description || '');
+      setAcmeDnsResolver(data.dns_resolver || '');
       setAcmeDirectoryUrl(data.directory_url || '');
       setAcmeRuntimeEnabled(!!data.runtime_enabled);
       setSuccess(next ? 'Internal ACME server enabled' : 'Internal ACME server disabled');
@@ -1296,6 +1302,22 @@ export default function Settings() {
               />
             </div>
 
+            <div className="p-4 bg-slate-50 rounded-lg">
+              <div className="mb-2">
+                <span className="text-sm font-medium text-slate-700">Custom DNS resolver (optional)</span>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  <code>ip:port</code> of a DNS server OpenBao should query when validating <code>dns-01</code> challenges. Leave empty to use the validator container's system resolver. Useful for split-horizon DNS or pointing at a self-hosted <code>acme-dns</code> instance &mdash; see <code>docs/internal-acme.md</code> for details.
+                </p>
+              </div>
+              <input
+                type="text"
+                placeholder="10.0.0.53:53"
+                value={acmeDnsResolver}
+                onChange={(e) => setAcmeDnsResolver(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300 font-mono"
+              />
+            </div>
+
             {acmeEnabled && acmeDirectoryUrl && (
               <div className="p-4 bg-violet-50 border border-violet-200 rounded-lg">
                 <div className="flex items-center justify-between gap-3">
@@ -1439,10 +1461,27 @@ export default function Settings() {
                   </div>
                 )}
                 <div className="text-xs text-violet-700 mt-3 pt-3 border-t border-violet-200">
-                  <p className="font-medium mb-1">Example certbot command:</p>
-                  <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all">
-                    certbot certonly --server {newEabResult.acme_directory || acmeDirectoryUrl} --eab-kid {newEabResult.kid} --eab-hmac-key {newEabResult.hmac_key} -d example.com
-                  </code>
+                  {acmeDnsResolver.trim() ? (
+                    <>
+                      <p className="font-medium mb-1">Example lego command (acme-dns / dns-01):</p>
+                      <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
+                        {`ACME_DNS_API_BASE=http://${acmeDnsResolver.split(':')[0]}:8081 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\\nlego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns -d example.com run`}
+                      </code>
+                      <p className="text-[11px] text-violet-600/80 mt-2">
+                        OpenBao will resolve <code>_acme-challenge.*</code> via <code>{acmeDnsResolver}</code>. Make sure each FQDN has a CNAME pointing at its acme-dns subdomain. See <code>docs/internal-acme.md</code> for the full setup.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-medium mb-1">Example lego command (tls-alpn-01):</p>
+                      <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
+                        {`lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --tls -d example.com run`}
+                      </code>
+                      <p className="text-[11px] text-violet-600/80 mt-2">
+                        Note: certbot does not support <code>tls-alpn-01</code>. Use <code>lego</code> or <code>acme.sh --alpn</code>, or override <code>CERTDAX_ACME_ALLOWED_CHALLENGES</code> on the backend to enable <code>http-01</code> / <code>dns-01</code>.
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

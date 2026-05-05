@@ -323,6 +323,134 @@ kubectl create secret generic certdax-eab-hmac \
   --from-literal=hmacKey='<HMAC_KEY>'
 ```
 
+## Custom DNS resolver
+
+When using `dns-01`, OpenBao needs to be able to resolve the
+`_acme-challenge.<fqdn>` TXT record set by your client. By default
+the OpenBao container uses its system resolver (Docker's embedded
+DNS), which is fine for public domains hosted at a public DNS
+provider but not for:
+
+- split-horizon setups where the challenge zone is only served
+  internally,
+- internal-only domains,
+- self-hosted [`acme-dns`](https://github.com/joohoi/acme-dns)
+  instances that aren't reachable from the validator's default
+  resolver.
+
+For those cases, fill in **Settings → Internal ACME Server → Custom
+DNS resolver** with the `ip:port` of a DNS server OpenBao can query.
+The value is written straight to OpenBao as
+`pki_acme/config/acme.dns_resolver` and applies the next time you
+click **Save**. Leave it empty to revert to the system resolver.
+
+```
+                      ┌─────────────┐
+ACME client (lego)    │  OpenBao    │      ┌──────────────────┐
+─────TXT update──────►│             │──────► Custom resolver  │
+                      │  validator  │      │ (e.g. acme-dns)  │
+                      └─────────────┘      └──────────────────┘
+```
+
+### Self-hosted `acme-dns`
+
+CertDax does **not** ship `acme-dns` itself — it's a one-feature DNS
+server you run yourself when you want a clean dns-01 flow for
+domains where you don't have, or don't want to grant, write access
+to the authoritative DNS API.
+
+Minimal docker-compose snippet you can drop next to the CertDax
+stack (or run on a different host):
+
+```yaml
+services:
+  acme-dns:
+    image: joohoi/acme-dns:latest
+    restart: unless-stopped
+    ports:
+      - "53:53/udp"           # authoritative DNS for the challenge zone
+      - "53:53/tcp"
+      - "127.0.0.1:8081:8081" # admin/registration HTTP API (loopback only)
+    volumes:
+      - ./acme-dns/config.cfg:/etc/acme-dns/config.cfg:ro
+      - acme-dns-data:/var/lib/acme-dns
+
+volumes:
+  acme-dns-data:
+```
+
+Minimal `config.cfg` (replace `acme-dns.example.com` with the
+hostname you delegate to this server):
+
+```toml
+[general]
+listen   = "0.0.0.0:53"
+protocol = "both"
+domain   = "acme-dns.example.com"
+nsname   = "acme-dns.example.com"
+nsadmin  = "ops.example.com"
+records = [
+  "acme-dns.example.com. A <PUBLIC_IP_OF_THIS_HOST>",
+  "acme-dns.example.com. NS acme-dns.example.com.",
+]
+
+[database]
+engine     = "sqlite3"
+connection = "/var/lib/acme-dns/acme-dns.db"
+
+[api]
+ip                   = "0.0.0.0"
+port                 = "8081"
+disable_registration = false   # flip to true once you've registered all clients
+tls                  = "none"  # put your reverse proxy in front for HTTPS
+```
+
+In the **public DNS** of the parent domain you delegate the
+sub-zone:
+
+```
+acme-dns        IN  NS   acme-dns.example.com.
+acme-dns        IN  A    <PUBLIC_IP_OF_THIS_HOST>
+```
+
+Register one account per FQDN you want to issue certs for:
+
+```sh
+curl -s -X POST http://127.0.0.1:8081/register | jq
+# → {"username":"…","password":"…","fulldomain":"<uuid>.acme-dns.example.com",…}
+```
+
+Place the matching CNAME at the FQDN's authoritative DNS (one-time,
+permanent):
+
+```
+_acme-challenge.host.example.com.   CNAME   <uuid>.acme-dns.example.com.
+```
+
+Point CertDax at the `acme-dns` server in **Settings → Internal ACME
+Server → Custom DNS resolver**:
+
+```
+acme-dns.example.com:53
+```
+
+Click **Save**. From now on, lego (or any acme-dns-aware client) can
+issue certificates without ever touching the parent zone again:
+
+```sh
+ACME_DNS_API_BASE=http://acme-dns.example.com:8081 \
+ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \
+lego --server https://acme.certdax.com/v1/pki_acme/acme/directory \
+     --eab --kid <KID> --hmac <HMAC_KEY> \
+     --email ops@example.com \
+     --dns acme-dns \
+     -d host.example.com \
+     run
+```
+
+> Wildcards work the same way — register one acme-dns account per
+> base name, set the CNAME, run lego with `-d "*.host.example.com"`.
+
 ## Trust
 
 Hosts and applications that need to trust certificates issued by your
