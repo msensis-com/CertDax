@@ -160,11 +160,45 @@ def create_eab() -> dict[str, str]:
     if not resp or "data" not in resp:
         raise RuntimeError("OpenBao did not return EAB credentials")
     data = resp["data"]
+    # OpenBao returns ``acme_directory`` as a relative path the
+    # client would have to combine with its own host. We rebuild it
+    # from the configured public ACME domain so the dashboard can
+    # show a copy-pasteable absolute URL in the certbot example.
     return {
         "id": data.get("id", ""),
         "key": data.get("key", ""),
-        "acme_directory": data.get("acme_directory", ""),
+        "acme_directory": _public_directory_url(),
     }
+
+
+def _public_directory_url() -> str:
+    """Build the absolute ACME directory URL from app settings.
+
+    Reads ``internal_acme_domain`` from the DB and produces
+    ``https://<domain>/v1/<mount>/acme/directory``. Falls back to an
+    empty string if no domain is configured (the toggle requires
+    one, so this is mostly defensive).
+    """
+    try:
+        from app.database import SessionLocal
+        from app.models.app_settings import AppSettings
+
+        db = SessionLocal()
+        try:
+            row = db.query(AppSettings).first()
+            domain = (row.internal_acme_domain or "").strip() if row else ""
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Failed reading internal_acme_domain")
+        return ""
+    if not domain:
+        return ""
+    domain = domain.rstrip("/")
+    mount = _acme_mount()
+    if "://" in domain:
+        return f"{domain}/v1/{mount}/acme/directory"
+    return f"https://{domain}/v1/{mount}/acme/directory"
 
 
 def delete_eab(kid: str) -> None:
