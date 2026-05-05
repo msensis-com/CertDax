@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.2 — 2026-05-05
+
+### ✨ Features
+- feat(acme): apply enable/disable toggle instantly with domain validation (f6ca818d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.9.1...v2.9.2)
+
+---
+
+
 ## v2.9.1 — 2026-05-05
 
 ### 🐛 Fixes
