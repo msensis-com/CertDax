@@ -136,6 +136,11 @@ path "{PKI_ACME_MOUNT}/roles/acme"              {{ capabilities = ["create", "re
 path "{PKI_ACME_MOUNT}/eab"                     {{ capabilities = ["list"] }}
 path "{PKI_ACME_MOUNT}/eab/*"                   {{ capabilities = ["create", "read", "update", "delete"] }}
 path "{PKI_ACME_MOUNT}/new-eab"                 {{ capabilities = ["create", "update"] }}
+# Default-directory EAB. EAB tokens are bound to the directory URL
+# they were issued under, and we hand clients the default
+# directory (`<mount>/acme/directory`) — so EABs must be minted
+# from the matching `<mount>/acme/new-eab` endpoint.
+path "{PKI_ACME_MOUNT}/acme/new-eab"            {{ capabilities = ["create", "update"] }}
 # Role-scoped EAB endpoints. OpenBao exposes EAB generation under
 # each ACME directory; the role-scoped variant binds the resulting
 # EAB to the `acme` role implicitly, which is what we use from the
