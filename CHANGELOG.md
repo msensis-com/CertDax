@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.18.3 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): document acme-dns storage-file pre-population for lego (6b91428a5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.18.2...v2.18.3)
+
+---
+
+
 ## v2.18.2 — 2026-05-06
 
 ### 🐛 Fixes
