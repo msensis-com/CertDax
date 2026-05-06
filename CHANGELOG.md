@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.24.0 — 2026-05-06
+
+### ✨ Features
+- feat(bootstrap): interactive picker for CERTDAX_ACME_RESOLVER_IP (624e6faa7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.23.5...v2.24.0)
+
+---
+
+
 ## v2.23.5 — 2026-05-06
 
 ### 🐛 Fixes
