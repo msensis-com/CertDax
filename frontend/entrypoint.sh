@@ -205,16 +205,14 @@ location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
 #   1. ACME runtime toggle marker — same as pki_acme above.
 #   2. POST only — /register and /update are both POST; everything
 #      else (GET, OPTIONS, …) gets 405 before reaching the resolver.
-#   3. EAB headers must be present. The actual KID/HMAC verification
-#      happens in the backend (certdax-acme-server forwards them on
-#      to /api/internal-acme/txt). The presence check is a cheap
-#      filter that drops the bulk of internet noise / scanners
-#      without burning a backend round-trip.
+#
+# We deliberately do NOT check X-Api-User/X-Api-Key headers here:
+#   * /register creates the account, so no credentials exist yet.
+#   * /update sends the headers naturally; the resolver upstream
+#     enforces them and returns 401 if they're missing or wrong.
 location ~ ^/acme-dns/(register|update)$ {
     if (!-f /var/lib/certdax/acme/enabled) { return 404; }
     if ($request_method != POST) { return 405; }
-    if ($http_x_api_user = "") { return 401; }
-    if ($http_x_api_key = "") { return 401; }
 
     include /etc/nginx/snippets/resolver.conf;
     rewrite ^/acme-dns/(.*)$ /$1 break;
@@ -400,14 +398,12 @@ location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
 
 # acme-dns-protocol API on the dashboard hostname (v2.18.0+).
 # See dashboard-locations.conf above for the full rationale; the
-# defense-in-depth gates (toggle marker, POST-only, EAB headers
-# present) are duplicated here so the proxied :80 listener has
-# the same surface as the direct :8443 listener.
+# defense-in-depth gates (toggle marker, POST-only) are duplicated
+# here so the proxied :80 listener has the same surface as the
+# direct :8443 listener.
 location ~ ^/acme-dns/(register|update)$ {
     if (!-f /var/lib/certdax/acme/enabled) { return 404; }
     if ($request_method != POST) { return 405; }
-    if ($http_x_api_user = "") { return 401; }
-    if ($http_x_api_key = "") { return 401; }
 
     rewrite ^/acme-dns/(.*)$ /$1 break;
     proxy_pass $acme_server_upstream;
