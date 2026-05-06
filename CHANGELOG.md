@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.26.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(acmedns): detect bundled host via X-Forwarded-Host for /register (f88d9acc8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.0...v2.26.1)
+
+---
+
+
 ## v2.26.0 — 2026-05-06
 
 ### ✨ Features
