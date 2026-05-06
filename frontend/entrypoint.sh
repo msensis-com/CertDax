@@ -117,6 +117,28 @@ ssl_verify_depth 3;
 EOF
         cat > "$DASHBOARD_LOCATIONS_SNIPPET" <<'EOF'
 # Default mode — listener also serves the dashboard.
+# Server-Sent Events stream for live ACME activity. Must come BEFORE
+# the generic /api/ location. SSE breaks under nginx's default
+# proxy_buffering=on (the response never reaches the browser until
+# upstream closes, which it never does), so we explicitly disable
+# buffering and bump read timeouts on this path only.
+location = /api/internal-acme/events {
+    proxy_pass $backend_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 24h;
+    proxy_send_timeout 24h;
+    chunked_transfer_encoding on;
+}
+
 # Browser API. Strip any client-supplied mTLS headers — browsers
 # reach this path without a client cert and a malicious client
 # could otherwise spoof an agent identity here.
