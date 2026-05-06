@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.2 — 2026-05-06
+
+### ✨ Features
+- feat: serve acme-dns API on dashboard host + brighten dark accents (692ce8b91)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.1...v2.17.2)
+
+---
+
+
 ## v2.17.1 — 2026-05-06
 
 ### 🐛 Fixes
