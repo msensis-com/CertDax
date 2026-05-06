@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.7 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): suppress webkit autofill yellow + light email preview (91ebccfdf)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.6...v2.17.7)
+
+---
+
+
 ## v2.17.6 — 2026-05-06
 
 ### 🐛 Fixes
