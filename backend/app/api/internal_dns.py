@@ -557,6 +557,18 @@ def resolve(
                             name=qname, type=r.type, value=r.value, ttl=r.ttl
                         )
                     )
+    elif rtype in {"SOA", "NS"}:
+        # Synthesize a single answer carrying the apex of the
+        # most-specific zone that owns ``qname``. The DNS resolver
+        # (certdax-acme-server) turns this into a real SOA/NS RR with
+        # itself as the authoritative nameserver. Used by lego's
+        # propagation pre-check to find the zone for private TLDs.
+        match = _split_qname_into_zone(db, qname)
+        if match is not None:
+            z, _label = match
+            answers.append(
+                ResolvedAnswer(name=qname, type=rtype, value=z.name, ttl=60)
+            )
 
     s = _settings(db)
     fws = [v for v in (s.dns_forwarder_1, s.dns_forwarder_2) if v]
