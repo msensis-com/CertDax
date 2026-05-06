@@ -352,6 +352,39 @@ location /api/ {
     client_max_body_size 10m;
 }
 
+# Internal ACME endpoints exposed on the dashboard hostname behind
+# the reverse proxy. Mirrors the same allow-list that lives in
+# dashboard-locations.conf for the 8443 listener: client-facing
+# ACME paths only (acme/, ca, ca/pem, ca_chain, issuer/), gated on
+# the runtime toggle marker so a disabled ACME server stays 404.
+# Without this block, lego's GET /v1/pki_acme/acme/directory falls
+# through to `location /` and gets the SPA index.html instead of
+# the JSON directory.
+location ~ ^/v1/pki_acme/(acme/|ca$|ca/pem$|ca_chain$|issuer/) {
+    if (!-f /var/lib/certdax/acme/enabled) { return 404; }
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
+    if (!-f /var/lib/certdax/acme/enabled) { return 404; }
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+
 location ~ ^/(health|version) {
     proxy_pass $backend_upstream;
     proxy_set_header Host $host;
