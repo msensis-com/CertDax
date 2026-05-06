@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.21.1 — 2026-05-06
+
+### 🏗️ Chores & maintenance
+- docs(frontend): point operators at resolv.conf for the cleanest lego setup (f6e84d49b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.21.0...v2.21.1)
+
+---
+
+
 ## v2.21.0 — 2026-05-06
 
 ### ✨ Features
