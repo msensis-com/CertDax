@@ -1714,7 +1714,8 @@ export default function Settings() {
                             <label className="block text-[11px] font-semibold text-violet-800 mb-1">
                               certdax-acme-server reachable from the lego host{' '}
                               <span className="text-violet-500 font-normal">
-                                (optional, ip[:53] — keeps lego's pre-check working for private TLDs)
+                                (optional, ip[:53] — wires lego's pre-check via{' '}
+                                <code>--dns.resolvers</code>)
                               </span>
                             </label>
                             <input
@@ -1724,6 +1725,14 @@ export default function Settings() {
                               placeholder="10.0.0.5  or  resolver.lan:53"
                               className="w-full px-2 py-1 border border-violet-200 rounded text-[11px] font-mono outline-none focus:ring-1 focus:ring-violet-400"
                             />
+                            <p className="text-[11px] text-violet-600/80 mt-1">
+                              <strong>Tip:</strong> if you point the lego host's{' '}
+                              <code>/etc/resolv.conf</code> at <code>certdax-acme-server</code>{' '}
+                              as primary DNS, leave this empty — the configured forwarders
+                              (DNS page) handle public lookups, the resolver answers
+                              authoritatively for your zones, and lego's standard pre-check
+                              just works without any extra flags.
+                            </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <button
