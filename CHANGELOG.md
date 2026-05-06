@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.26.2 — 2026-05-06
+
+### 🐛 Fixes
+- fix(dns): drop opacity-tinted bg on system records so dark mode renders cleanly (aba7c637c)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.1...v2.26.2)
+
+---
+
+
 ## v2.26.1 — 2026-05-06
 
 ### 🐛 Fixes
