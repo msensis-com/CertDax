@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.13.4 — 2026-05-06
+
+### 🐛 Fixes
+- fix(nginx): disable buffering for ACME activity SSE endpoint (2c1778d0e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.3...v2.13.4)
+
+---
+
+
 ## v2.13.3 — 2026-05-06
 
 ### ✨ Features
