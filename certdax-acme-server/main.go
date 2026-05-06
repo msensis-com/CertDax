@@ -131,6 +131,54 @@ func (b *backendClient) LookupTXT(ctx context.Context, fqdn string) ([]string, e
 	return out.Values, nil
 }
 
+// ResolvedAnswer mirrors the backend's /api/internal-dns/resolve
+// response shape.
+type ResolvedAnswer struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+	TTL   int    `json:"ttl"`
+}
+
+type resolveResponse struct {
+	Name       string           `json:"name"`
+	Type       string           `json:"type"`
+	Answers    []ResolvedAnswer `json:"answers"`
+	Forwarders []string         `json:"forwarders"`
+}
+
+// Resolve calls GET /api/internal-dns/resolve which returns the
+// matching authoritative records (if any) for ``name`` and ``qtype``,
+// alongside the operator-configured upstream forwarders. We fetch
+// both in one call so a single backend round-trip drives both the
+// answer and the fallback decision.
+func (b *backendClient) Resolve(ctx context.Context, name, qtype string) (*resolveResponse, error) {
+	if b.cfg.ServerToken == "" {
+		return &resolveResponse{Name: name, Type: qtype}, nil
+	}
+	url := strings.TrimRight(b.cfg.BackendURL, "/") +
+		"/api/internal-dns/resolve?name=" + name + "&type=" + qtype
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("backend returned %d: %s", resp.StatusCode, string(body))
+	}
+	var out resolveResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ForwardUpdate proxies an acme-dns /update payload to the backend's
 // /api/internal-acme/txt endpoint, preserving the EAB headers so the
 // backend can verify the credential.
@@ -234,6 +282,13 @@ type dnsHandler struct {
 	// imperceptible to lego.
 	mu    sync.Mutex
 	cache map[string]cacheEntry
+
+	// Resolver cache for authoritative A/AAAA/CNAME/TXT lookups
+	// (anything beyond the legacy _acme-challenge TXT path). Keyed
+	// by "name|qtype". 30 s TTL — short enough that operator edits
+	// in the dashboard show up quickly.
+	zmu    sync.Mutex
+	zcache map[string]zoneCacheEntry
 }
 
 type cacheEntry struct {
@@ -241,8 +296,69 @@ type cacheEntry struct {
 	expires time.Time
 }
 
+type zoneCacheEntry struct {
+	resp    *resolveResponse
+	expires time.Time
+}
+
 func newDNSHandler(cfg *config, b *backendClient) *dnsHandler {
-	return &dnsHandler{cfg: cfg, backend: b, cache: map[string]cacheEntry{}}
+	return &dnsHandler{
+		cfg:     cfg,
+		backend: b,
+		cache:   map[string]cacheEntry{},
+		zcache:  map[string]zoneCacheEntry{},
+	}
+}
+
+// resolveZone returns the authoritative answer set + forwarder list
+// for ``name`` / ``qtype`` from the backend, with a 30 s in-process
+// cache. Falls open on error so the caller can choose the next step
+// (forwarder fallback / NXDOMAIN).
+func (h *dnsHandler) resolveZone(ctx context.Context, name, qtype string) (*resolveResponse, error) {
+	key := strings.ToLower(strings.TrimSuffix(name, ".")) + "|" + qtype
+	h.zmu.Lock()
+	if e, ok := h.zcache[key]; ok && time.Now().Before(e.expires) {
+		v := e.resp
+		h.zmu.Unlock()
+		return v, nil
+	}
+	h.zmu.Unlock()
+
+	resp, err := h.backend.Resolve(ctx, strings.TrimSuffix(name, "."), qtype)
+	if err != nil {
+		return nil, err
+	}
+	h.zmu.Lock()
+	h.zcache[key] = zoneCacheEntry{resp: resp, expires: time.Now().Add(30 * time.Second)}
+	h.zmu.Unlock()
+	return resp, nil
+}
+
+// forwardQuery sends ``q`` to the configured upstream resolvers in
+// order, returning the first response received. Each forwarder gets
+// a 2 s budget; failures fall through to the next slot. Empty list
+// → returns nil so the caller renders NXDOMAIN.
+func (h *dnsHandler) forwardQuery(forwarders []string, q dns.Question) *dns.Msg {
+	if len(forwarders) == 0 {
+		return nil
+	}
+	c := &dns.Client{Net: "udp", Timeout: 2 * time.Second}
+	m := new(dns.Msg)
+	m.SetQuestion(q.Name, q.Qtype)
+	m.RecursionDesired = true
+	for _, fw := range forwarders {
+		addr := fw
+		if !strings.Contains(addr, ":") {
+			addr = addr + ":53"
+		}
+		in, _, err := c.Exchange(m, addr)
+		if err != nil {
+			log.Printf("forwarder %s failed for %s: %v", fw, q.Name, err)
+			continue
+		}
+		return in
+	}
+	return nil
 }
 
 func (h *dnsHandler) lookup(ctx context.Context, name string) ([]string, error) {
@@ -307,39 +423,120 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 			return
 		}
 	case dns.TypeTXT:
-		if !strings.HasPrefix(name, "_acme-challenge.") {
-			m.Rcode = dns.RcodeNameError
+		if strings.HasPrefix(name, "_acme-challenge.") {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			values, err := h.lookup(ctx, name)
+			if err != nil {
+				log.Printf("backend lookup failed for %s: %v", name, err)
+				m.Rcode = dns.RcodeServerFailure
+				w.WriteMsg(m)
+				return
+			}
+			if len(values) == 0 {
+				m.Rcode = dns.RcodeNameError
+				w.WriteMsg(m)
+				return
+			}
+			for _, v := range values {
+				rr := &dns.TXT{
+					Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 30},
+					Txt: []string{v},
+				}
+				m.Answer = append(m.Answer, rr)
+			}
 			w.WriteMsg(m)
 			return
 		}
+		// Non-acme TXT falls through to the authoritative-zone path.
+		fallthrough
+	case dns.TypeA, dns.TypeAAAA, dns.TypeCNAME:
+		qtype := dns.TypeToString[q.Qtype]
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		values, err := h.lookup(ctx, name)
+		resp, err := h.resolveZone(ctx, name, qtype)
 		if err != nil {
-			log.Printf("backend lookup failed for %s: %v", name, err)
-			m.Rcode = dns.RcodeServerFailure
-			w.WriteMsg(m)
-			return
+			log.Printf("backend resolve failed for %s/%s: %v", name, qtype, err)
+			// Don't SERVFAIL — try the forwarders so a backend
+			// hiccup doesn't take the LAN's DNS down with it.
+			resp = &resolveResponse{}
 		}
-		if len(values) == 0 {
-			m.Rcode = dns.RcodeNameError
-			w.WriteMsg(m)
-			return
-		}
-		for _, v := range values {
-			rr := &dns.TXT{
-				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 30},
-				Txt: []string{v},
+		if len(resp.Answers) > 0 {
+			m.Authoritative = true
+			for _, a := range resp.Answers {
+				rr := buildRR(q.Name, a)
+				if rr != nil {
+					m.Answer = append(m.Answer, rr)
+				}
 			}
-			m.Answer = append(m.Answer, rr)
+			w.WriteMsg(m)
+			return
 		}
+		// No authoritative answer — try forwarders if configured,
+		// otherwise NXDOMAIN. Forwarded responses are NOT
+		// authoritative, so clear the AA bit before relaying.
+		if fwResp := h.forwardQuery(resp.Forwarders, q); fwResp != nil {
+			fwResp.Id = r.Id
+			fwResp.Authoritative = false
+			fwResp.RecursionAvailable = true
+			w.WriteMsg(fwResp)
+			return
+		}
+		m.Rcode = dns.RcodeNameError
 		w.WriteMsg(m)
 		return
 	}
 
-	// Fall-through: unsupported qtype or non-acme-challenge name.
+	// Fall-through: unsupported qtype. If forwarders are configured
+	// we proxy the query so MX / SRV / PTR / etc. still work for
+	// LAN clients pointing at us as their primary resolver.
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if resp, err := h.resolveZone(ctx, name, "A"); err == nil && len(resp.Forwarders) > 0 {
+		if fwResp := h.forwardQuery(resp.Forwarders, q); fwResp != nil {
+			fwResp.Id = r.Id
+			fwResp.Authoritative = false
+			fwResp.RecursionAvailable = true
+			w.WriteMsg(fwResp)
+			return
+		}
+	}
 	m.Rcode = dns.RcodeNameError
 	w.WriteMsg(m)
+}
+
+// buildRR converts a backend ResolvedAnswer into a miekg/dns RR.
+// Returns nil for malformed answers; the caller drops them silently
+// rather than failing the whole response.
+func buildRR(qname string, a ResolvedAnswer) dns.RR {
+	hdr := dns.RR_Header{
+		Name:   qname,
+		Class:  dns.ClassINET,
+		Ttl:    uint32(a.TTL),
+	}
+	switch strings.ToUpper(a.Type) {
+	case "A":
+		ip := net.ParseIP(a.Value)
+		if ip == nil || ip.To4() == nil {
+			return nil
+		}
+		hdr.Rrtype = dns.TypeA
+		return &dns.A{Hdr: hdr, A: ip.To4()}
+	case "AAAA":
+		ip := net.ParseIP(a.Value)
+		if ip == nil || ip.To4() != nil {
+			return nil
+		}
+		hdr.Rrtype = dns.TypeAAAA
+		return &dns.AAAA{Hdr: hdr, AAAA: ip}
+	case "CNAME":
+		hdr.Rrtype = dns.TypeCNAME
+		return &dns.CNAME{Hdr: hdr, Target: dns.Fqdn(a.Value)}
+	case "TXT":
+		hdr.Rrtype = dns.TypeTXT
+		return &dns.TXT{Hdr: hdr, Txt: []string{a.Value}}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------

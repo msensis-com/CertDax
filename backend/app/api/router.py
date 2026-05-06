@@ -21,6 +21,7 @@ from app.api.reports import router as reports_router
 from app.api.audit_logs import router as audit_logs_router
 from app.api.acme_eab import router as acme_eab_router
 from app.api.internal_acme_dns import router as internal_acme_dns_router
+from app.api.internal_dns import router as internal_dns_router
 
 api_router = APIRouter()
 api_router.include_router(setup_router, prefix="/setup", tags=["setup"])
@@ -44,3 +45,4 @@ api_router.include_router(reports_router, prefix="/reports", tags=["reports"])
 api_router.include_router(audit_logs_router, prefix="/audit-logs", tags=["audit-logs"])
 api_router.include_router(acme_eab_router, prefix="/acme/eab", tags=["acme-eab"])
 api_router.include_router(internal_acme_dns_router, prefix="/internal-acme", tags=["internal-acme"])
+api_router.include_router(internal_dns_router, prefix="/internal-dns", tags=["internal-dns"])
