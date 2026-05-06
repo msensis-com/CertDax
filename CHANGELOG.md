@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.16.0 — 2026-05-06
+
+### ✨ Features
+- feat(frontend): site-wide light/dark theme with toggle in topbar + route-based code splitting (170aa5b56)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.15.1...v2.16.0)
+
+---
+
+
 ## v2.15.1 — 2026-05-06
 
 ### 🐛 Fixes
