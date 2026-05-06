@@ -80,8 +80,19 @@ html.dark .text-slate-900,
 html.dark .text-slate-800 { color: var(--text); }
 html.dark .text-slate-700,
 html.dark .text-slate-600 { color: var(--text-muted); }
-html.dark .text-slate-500,
+html.dark .text-slate-500 { color: var(--text-muted); }
 html.dark .text-slate-400 { color: var(--text-subtle); }
+
+/*
+ * Icons (Lucide <svg>) inherit `currentColor` and sit on the
+ * slate-800 cards. The default slate-400/500 stroke is too murky
+ * in dark mode, so brighten any icon explicitly tagged with those
+ * tones to slate-200 for clarity.
+ */
+html.dark svg.text-slate-500,
+html.dark svg.text-slate-400,
+html.dark .text-slate-500 > svg,
+html.dark .text-slate-400 > svg { color: #e2e8f0; }
 
 html.dark .hover\:text-slate-900:hover,
 html.dark .hover\:text-slate-800:hover { color: var(--text); }
@@ -104,12 +115,21 @@ html.dark .ring-slate-300 { --tw-ring-color: var(--border-strong); }
  * We target only the unstyled cases — pages that explicitly set
  * bg-slate-* will already be remapped by the rules above.
  */
-html.dark input:not([type='checkbox']):not([type='radio']):not([type='range']):not([class*='bg-']),
-html.dark select:not([class*='bg-']),
-html.dark textarea:not([class*='bg-']) {
+html.dark input:not([type='checkbox']):not([type='radio']):not([type='range']),
+html.dark select,
+html.dark textarea {
   background-color: var(--surface);
   color: var(--text);
 }
+
+/*
+ * Tailwind utility classes (e.g. .bg-white, .bg-slate-50, .bg-red-50)
+ * have higher specificity than the bare element selector above and
+ * will win automatically — including the `disabled:bg-slate-50`
+ * variant when the input is disabled. This avoids the previous
+ * `[class*='bg-']` heuristic which incorrectly excluded inputs
+ * just because they carried a `disabled:bg-…` modifier.
+ */
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
