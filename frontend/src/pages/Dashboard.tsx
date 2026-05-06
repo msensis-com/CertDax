@@ -232,7 +232,7 @@ export default function Dashboard() {
           {expiryData.length > 0 ? (
             <ResponsiveContainer width="100%" height={Math.max(80, expiryData.length * 50 + 30)}>
               <BarChart data={expiryData} layout="vertical" margin={{ left: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                <CartesianGrid stroke="#f1f5f9" />
                 <XAxis type="number" tick={{ fontSize: 12 }} />
                 <YAxis
                   dataKey="name"
