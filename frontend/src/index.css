@@ -139,28 +139,28 @@ html.dark .shadow-xl { box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.65), 0 8px 10p
  * text colour (text-emerald-600 / text-blue-600 / …) is left
  * untouched and stays the recognisable accent.
  */
-html.dark .bg-emerald-50 { background-color: #022c22; }   /* emerald-950 */
-html.dark .bg-emerald-100 { background-color: #064e3b; }  /* emerald-900 */
-html.dark .bg-green-50 { background-color: #052e16; }     /* green-950 */
-html.dark .bg-green-100 { background-color: #14532d; }    /* green-900 */
-html.dark .bg-blue-50 { background-color: #172554; }      /* blue-950 */
-html.dark .bg-blue-100 { background-color: #1e3a8a; }     /* blue-900 */
-html.dark .bg-sky-50 { background-color: #082f49; }       /* sky-950 */
-html.dark .bg-sky-100 { background-color: #0c4a6e; }      /* sky-900 */
-html.dark .bg-indigo-50 { background-color: #1e1b4b; }    /* indigo-950 */
-html.dark .bg-indigo-100 { background-color: #312e81; }   /* indigo-900 */
-html.dark .bg-violet-50 { background-color: #2e1065; }    /* violet-950 */
-html.dark .bg-violet-100 { background-color: #4c1d95; }   /* violet-900 */
-html.dark .bg-purple-50 { background-color: #3b0764; }    /* purple-950 */
-html.dark .bg-purple-100 { background-color: #581c87; }   /* purple-900 */
-html.dark .bg-amber-50 { background-color: #451a03; }     /* amber-950 */
-html.dark .bg-amber-100 { background-color: #78350f; }    /* amber-900 */
-html.dark .bg-yellow-50 { background-color: #422006; }    /* yellow-950 */
-html.dark .bg-yellow-100 { background-color: #713f12; }   /* yellow-900 */
-html.dark .bg-orange-50 { background-color: #431407; }    /* orange-950 */
-html.dark .bg-orange-100 { background-color: #7c2d12; }   /* orange-900 */
-html.dark .bg-red-50 { background-color: #450a0a; }       /* red-950 */
-html.dark .bg-red-100 { background-color: #7f1d1d; }      /* red-900 */
+html.dark .bg-emerald-50 { background-color: #065f46; }   /* emerald-800 */
+html.dark .bg-emerald-100 { background-color: #047857; }  /* emerald-700 */
+html.dark .bg-green-50 { background-color: #166534; }     /* green-800 */
+html.dark .bg-green-100 { background-color: #15803d; }    /* green-700 */
+html.dark .bg-blue-50 { background-color: #1e40af; }      /* blue-800 */
+html.dark .bg-blue-100 { background-color: #1d4ed8; }     /* blue-700 */
+html.dark .bg-sky-50 { background-color: #075985; }       /* sky-800 */
+html.dark .bg-sky-100 { background-color: #0369a1; }      /* sky-700 */
+html.dark .bg-indigo-50 { background-color: #3730a3; }    /* indigo-800 */
+html.dark .bg-indigo-100 { background-color: #4338ca; }   /* indigo-700 */
+html.dark .bg-violet-50 { background-color: #5b21b6; }    /* violet-800 */
+html.dark .bg-violet-100 { background-color: #6d28d9; }   /* violet-700 */
+html.dark .bg-purple-50 { background-color: #6b21a8; }    /* purple-800 */
+html.dark .bg-purple-100 { background-color: #7e22ce; }   /* purple-700 */
+html.dark .bg-amber-50 { background-color: #92400e; }     /* amber-800 */
+html.dark .bg-amber-100 { background-color: #b45309; }    /* amber-700 */
+html.dark .bg-yellow-50 { background-color: #854d0e; }    /* yellow-800 */
+html.dark .bg-yellow-100 { background-color: #a16207; }   /* yellow-700 */
+html.dark .bg-orange-50 { background-color: #9a3412; }    /* orange-800 */
+html.dark .bg-orange-100 { background-color: #c2410c; }   /* orange-700 */
+html.dark .bg-red-50 { background-color: #991b1b; }       /* red-800 */
+html.dark .bg-red-100 { background-color: #b91c1c; }      /* red-700 */
 /* Tailwind opacity-modifier variants used as row tints (e.g.
    `bg-red-50/40` on OpenBao auth-failure rows) keep alpha because
    they sit ON TOP of striped table rows — a solid swatch would
@@ -169,14 +169,14 @@ html.dark .bg-red-50\/40 { background-color: rgb(127 29 29 / 0.55); }
 html.dark .bg-red-50\/50 { background-color: rgb(127 29 29 / 0.65); }
 html.dark .bg-amber-50\/40 { background-color: rgb(120 53 15 / 0.55); }
 html.dark .bg-emerald-50\/40 { background-color: rgb(6 78 59 / 0.55); }
-html.dark .bg-rose-50 { background-color: #4c0519; }      /* rose-950 */
-html.dark .bg-rose-100 { background-color: #881337; }     /* rose-900 */
-html.dark .bg-pink-50 { background-color: #500724; }      /* pink-950 */
-html.dark .bg-pink-100 { background-color: #831843; }     /* pink-900 */
-html.dark .bg-teal-50 { background-color: #042f2e; }      /* teal-950 */
-html.dark .bg-teal-100 { background-color: #134e4a; }     /* teal-900 */
-html.dark .bg-cyan-50 { background-color: #083344; }      /* cyan-950 */
-html.dark .bg-cyan-100 { background-color: #164e63; }     /* cyan-900 */
+html.dark .bg-rose-50 { background-color: #9f1239; }      /* rose-800 */
+html.dark .bg-rose-100 { background-color: #be123c; }     /* rose-700 */
+html.dark .bg-pink-50 { background-color: #9d174d; }      /* pink-800 */
+html.dark .bg-pink-100 { background-color: #be185d; }     /* pink-700 */
+html.dark .bg-teal-50 { background-color: #115e59; }      /* teal-800 */
+html.dark .bg-teal-100 { background-color: #0f766e; }     /* teal-700 */
+html.dark .bg-cyan-50 { background-color: #155e75; }      /* cyan-800 */
+html.dark .bg-cyan-100 { background-color: #0e7490; }     /* cyan-700 */
 html.dark .bg-gray-50 { background-color: var(--app-2); }
 html.dark .bg-gray-100 { background-color: var(--app-2); }
 
