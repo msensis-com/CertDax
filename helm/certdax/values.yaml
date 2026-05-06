@@ -299,6 +299,11 @@ acmeServer:
     pullPolicy: Always
   replicaCount: 1
   resolverDomain: "acme.certdax.internal"
+  # Reachable IP(s) of the resolver itself (comma-separated for
+  # v4 + v6). When set, the resolver synthesizes A/AAAA glue for
+  # ``ns.<zone>`` so lego's pre-flight NS resolution succeeds
+  # without extra LAN-side DNS plumbing.
+  resolverIP: ""
   # Shared secret with the backend. Generate with:
   #   openssl rand -hex 32
   # When empty, a random token is generated at install time and

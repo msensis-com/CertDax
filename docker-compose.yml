@@ -349,6 +349,11 @@ services:
       # Generate with: openssl rand -hex 32
       CERTDAX_ACME_SERVER_TOKEN: ${CERTDAX_ACME_SERVER_TOKEN:-}
       CERTDAX_ACME_RESOLVER_DOMAIN: ${CERTDAX_ACME_RESOLVER_DOMAIN:-acme.certdax.internal}
+      # Reachable IP(s) of the resolver itself (comma-separated for
+      # v4 + v6). Used to synthesize A/AAAA glue for ``ns.<zone>``
+      # so lego's pre-flight "resolve the authoritative NS" step
+      # works without any extra DNS plumbing on the LAN.
+      CERTDAX_ACME_RESOLVER_IP: ${CERTDAX_ACME_RESOLVER_IP:-}
     ports:
       - "${ACME_RESOLVER_DNS_PORT:-53}:53/udp"
       - "${ACME_RESOLVER_DNS_PORT:-53}:53/tcp"

@@ -45,6 +45,7 @@ type config struct {
 	HTTPAddr           string // e.g. ":8053"
 	MetricsAddr        string // e.g. ":9090"
 	ResolverDomain     string // e.g. "acme.certdax.intern"
+	ResolverIPs        []net.IP
 	InsecureSkipVerify bool
 	HTTPClientTimeout  time.Duration
 }
@@ -59,6 +60,21 @@ func loadConfig() (*config, error) {
 		ResolverDomain:     env("CERTDAX_ACME_RESOLVER_DOMAIN", ""),
 		InsecureSkipVerify: env("CERTDAX_TLS_INSECURE_SKIP_VERIFY", "0") == "1",
 		HTTPClientTimeout:  5 * time.Second,
+	}
+	// CERTDAX_ACME_RESOLVER_IP is the resolver's own reachable address
+	// (comma-separated allowed for v4+v6). When set, we synthesize A/AAAA
+	// glue for ``ns.<zone>``, the in-zone NS hostname we hand out in SOA
+	// and NS responses. Without it lego's pre-flight "resolve the
+	// authoritative NS" step fails on networks where the LAN resolver
+	// can't reach us by name.
+	for _, raw := range strings.Split(env("CERTDAX_ACME_RESOLVER_IP", ""), ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if ip := net.ParseIP(raw); ip != nil {
+			c.ResolverIPs = append(c.ResolverIPs, ip)
+		}
 	}
 	// Empty ServerToken is allowed: the resolver still starts and
 	// answers /health so Compose / Helm probes stay green, but every
@@ -408,10 +424,12 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		defer cancel()
 		if resp, err := h.resolveZone(ctx, name, "SOA"); err == nil && len(resp.Answers) > 0 {
 			apex := dns.Fqdn(resp.Answers[0].Value)
-			ns := dns.Fqdn(h.cfg.ResolverDomain)
-			if ns == "." {
-				ns = apex
-			}
+			// Always hand out an in-zone NS hostname so a single
+			// query path (the same resolver) can produce both the SOA
+			// and the A glue for the NS — lego's pre-flight resolves
+			// the NS via its own configured DNS, which won't know
+			// CERTDAX_ACME_RESOLVER_DOMAIN if that's an org-private name.
+			ns := "ns." + apex
 			soa := &dns.SOA{
 				Hdr:     dns.RR_Header{Name: apex, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
 				Ns:      ns,
@@ -440,10 +458,7 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		defer cancel()
 		if resp, err := h.resolveZone(ctx, name, "NS"); err == nil && len(resp.Answers) > 0 {
 			apex := dns.Fqdn(resp.Answers[0].Value)
-			target := dns.Fqdn(h.cfg.ResolverDomain)
-			if target == "." {
-				target = apex
-			}
+			target := "ns." + apex
 			ns := &dns.NS{
 				Hdr: dns.RR_Header{Name: apex, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 60},
 				Ns:  target,
@@ -491,6 +506,34 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 		fallthrough
 	case dns.TypeA, dns.TypeAAAA, dns.TypeCNAME:
 		qtype := dns.TypeToString[q.Qtype]
+		// Synthetic glue: A/AAAA for ``ns.<zone>`` returns the
+		// resolver's own configured IP(s) so lego (or any other
+		// recursor) can reach us when following the NS we just
+		// handed out in SOA/NS responses.
+		if (q.Qtype == dns.TypeA || q.Qtype == dns.TypeAAAA) && len(h.cfg.ResolverIPs) > 0 && strings.HasPrefix(name, "ns.") {
+			zoneName := strings.TrimPrefix(name, "ns.")
+			ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+			defer cancel()
+			if resp, err := h.resolveZone(ctx, zoneName, "SOA"); err == nil && len(resp.Answers) > 0 {
+				for _, ip := range h.cfg.ResolverIPs {
+					if q.Qtype == dns.TypeA && ip.To4() != nil {
+						m.Answer = append(m.Answer, &dns.A{
+							Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+							A:   ip.To4(),
+						})
+					} else if q.Qtype == dns.TypeAAAA && ip.To4() == nil {
+						m.Answer = append(m.Answer, &dns.AAAA{
+							Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
+							AAAA: ip,
+						})
+					}
+				}
+				if len(m.Answer) > 0 {
+					w.WriteMsg(m)
+					return
+				}
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		resp, err := h.resolveZone(ctx, name, qtype)
