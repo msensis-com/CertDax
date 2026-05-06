@@ -262,15 +262,12 @@ services:
       # Default host port is 10443 (8443 is commonly taken by mailcow,
       # other Docker stacks, etc). Override with FRONTEND_HTTPS_PORT.
       - "${FRONTEND_HTTPS_PORT:-10443}:8443"
-      # Dedicated Internal ACME Server listener. Container binds
-      # port 81; host port defaults to 10430 (the 800x range is
-      # commonly taken by other stacks). The listener is a strict
-      # allow-list of ACME-protocol + public CA bundle paths, gated
-      # by a marker file the backend toggles. When the Internal ACME
-      # Server toggle is off the port stays bound but every request
-      # returns 404 — physically separated from the dashboard /
-      # install bootstrap traffic on :80.
-      - "${FRONTEND_ACME_PORT:-10430}:81"
+      # NOTE: the dedicated Internal ACME Server listener (container
+      # :81, host ${FRONTEND_ACME_PORT:-10430}) was removed in
+      # v2.18.0. lego now talks both ACME (`/v1/pki_acme/…`) and
+      # acme-dns (`/acme-dns/{register,update}`) on the same
+      # dashboard hostname, so external reverse proxies only need
+      # to forward to one CertDax port instead of two.
       # PROXY-protocol listener (TLS pass-through behind an upstream
       # stream proxy). Bound to ${STREAM_PROXY_BIND:-127.0.0.1} so it
       # is reachable from a host-local nginx `stream{}` block but not

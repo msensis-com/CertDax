@@ -65,12 +65,19 @@ RESOLVER_IP="${RESOLVER_IP:-127.0.0.11}"
 # release-prefixed names like certdax-backend / certdax-openbao).
 BACKEND_UPSTREAM="${BACKEND_UPSTREAM:-http://backend:8000}"
 OPENBAO_UPSTREAM="${OPENBAO_UPSTREAM:-http://openbao:8200}"
+# certdax-acme-server is the built-in DNS resolver companion that
+# also exposes an acme-dns-protocol HTTP API on :8053. We proxy
+# /acme-dns/{register,update} to it from the dashboard listeners,
+# so lego can drive dns-01 on the ACME hostname itself instead of a
+# separate exposed port. Override for Helm / sidecar deployments.
+ACME_SERVER_UPSTREAM="${ACME_SERVER_UPSTREAM:-http://certdax-acme-server:8053}"
 RESOLVER_SNIPPET=/etc/nginx/snippets/resolver.conf
 mkdir -p /etc/nginx/snippets
 cat > "$RESOLVER_SNIPPET" <<EOF
 resolver $RESOLVER_IP valid=10s ipv6=off;
 set \$backend_upstream "$BACKEND_UPSTREAM";
 set \$openbao_upstream "$OPENBAO_UPSTREAM";
+set \$acme_server_upstream "$ACME_SERVER_UPSTREAM";
 EOF
 
 # Render the mTLS listener mode. Two modes:
@@ -188,6 +195,40 @@ location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
     client_max_body_size 1m;
 }
 
+# acme-dns-protocol API on the dashboard hostname (v2.18.0+).
+# Two paths: /acme-dns/register and /acme-dns/update. lego talks
+# acme-dns to here when --dns acme-dns is used, so the operator's
+# external nginx can keep pointing at a single CertDax port instead
+# of an extra dedicated mapping.
+#
+# Defense-in-depth gates (in order):
+#   1. ACME runtime toggle marker — same as pki_acme above.
+#   2. POST only — /register and /update are both POST; everything
+#      else (GET, OPTIONS, …) gets 405 before reaching the resolver.
+#   3. EAB headers must be present. The actual KID/HMAC verification
+#      happens in the backend (certdax-acme-server forwards them on
+#      to /api/internal-acme/txt). The presence check is a cheap
+#      filter that drops the bulk of internet noise / scanners
+#      without burning a backend round-trip.
+location ~ ^/acme-dns/(register|update)$ {
+    if (!-f /var/lib/certdax/acme/enabled) { return 404; }
+    if ($request_method != POST) { return 405; }
+    if ($http_x_api_user = "") { return 401; }
+    if ($http_x_api_key = "") { return 401; }
+
+    include /etc/nginx/snippets/resolver.conf;
+    rewrite ^/acme-dns/(.*)$ /$1 break;
+    proxy_pass $acme_server_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 30s;
+    client_max_body_size 64k;
+}
+
 # Cache static assets. NOTE: any add_header in a location{} block
 # overrides ALL server-level add_header directives, so we must
 # repeat the security headers here (and in `location /`) to keep
@@ -253,42 +294,14 @@ EOF
         ;;
 esac
 
-# Render the ACME-locations snippet. These paths proxy to OpenBao's
-# pki_acme mount and are exposed on the plain-HTTP listener so an
-# external reverse proxy can terminate TLS for the operator-chosen
-# ACME hostname (e.g. acme.example.com). The 8443 listener can't
-# serve them — it's mTLS-only and ACME clients have no client cert.
-# We render this file unconditionally so the include in nginx.conf
-# always resolves; the locations are inert until OpenBao's pki_acme
-# is bootstrapped and the operator enables Internal ACME from the
-# settings UI.
+# Render the ACME-locations snippet for legacy compatibility. As of
+# v2.18.0 the dedicated :81 ACME listener was removed and ACME paths
+# are served on the same listeners as the dashboard / install
+# bootstrap (see dashboard-locations.conf and http-mode.conf above).
+# The snippet is rendered as an empty file so any third-party
+# `include` left over in custom configs still resolves cleanly.
 ACME_LOCATIONS=/etc/nginx/snippets/acme-locations.conf
-cat > "$ACME_LOCATIONS" <<'EOF'
-location ~ ^/v1/pki_acme/(acme/|ca$|ca/pem$|ca_chain$|issuer/) {
-    include /etc/nginx/snippets/resolver.conf;
-    proxy_pass $openbao_upstream;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
-    proxy_set_header X-SSL-Client-Verify "";
-    proxy_set_header X-SSL-Client-S-DN "";
-    proxy_read_timeout 60s;
-    client_max_body_size 1m;
-}
-location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
-    include /etc/nginx/snippets/resolver.conf;
-    proxy_pass $openbao_upstream;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
-    proxy_set_header X-SSL-Client-Verify "";
-    proxy_set_header X-SSL-Client-S-DN "";
-    proxy_read_timeout 60s;
-    client_max_body_size 1m;
-}
-EOF
+: > "$ACME_LOCATIONS"
 
 # Render the HTTP listener's main routing block. Two modes:
 #
@@ -383,6 +396,29 @@ location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
     proxy_set_header X-SSL-Client-S-DN "";
     proxy_read_timeout 60s;
     client_max_body_size 1m;
+}
+
+# acme-dns-protocol API on the dashboard hostname (v2.18.0+).
+# See dashboard-locations.conf above for the full rationale; the
+# defense-in-depth gates (toggle marker, POST-only, EAB headers
+# present) are duplicated here so the proxied :80 listener has
+# the same surface as the direct :8443 listener.
+location ~ ^/acme-dns/(register|update)$ {
+    if (!-f /var/lib/certdax/acme/enabled) { return 404; }
+    if ($request_method != POST) { return 405; }
+    if ($http_x_api_user = "") { return 401; }
+    if ($http_x_api_key = "") { return 401; }
+
+    rewrite ^/acme-dns/(.*)$ /$1 break;
+    proxy_pass $acme_server_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 30s;
+    client_max_body_size 64k;
 }
 
 location ~ ^/(health|version) {

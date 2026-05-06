@@ -30,9 +30,12 @@ export default function Providers() {
   const [gcpProjectId, setGcpProjectId] = useState('');
   const [gcpServiceAccount, setGcpServiceAccount] = useState('');
   // acme-dns-protocol provider (works with joohoi/acme-dns and the
-  // built-in certdax-acme-server). For the built-in resolver in Compose
-  // the api_base defaults to the Compose service name on :8053.
-  const [acmednsApiBase, setAcmednsApiBase] = useState('http://certdax-acme-server:8053');
+  // built-in certdax-acme-server). The default api_base is fetched
+  // from /settings/internal-acme so it tracks the operator-configured
+  // ACME hostname (v2.18.0+: lego talks to /acme-dns on the dashboard
+  // domain itself instead of the dropped :81 listener).
+  const [acmednsApiBase, setAcmednsApiBase] = useState('');
+  const [acmednsApiBaseDefault, setAcmednsApiBaseDefault] = useState('');
   const [acmednsUsername, setAcmednsUsername] = useState('');
   const [acmednsPassword, setAcmednsPassword] = useState('');
   const [acmednsSubdomain, setAcmednsSubdomain] = useState('');
@@ -57,6 +60,19 @@ export default function Providers() {
 
   useEffect(() => {
     fetchData();
+    // Pull the configured acme-dns API base so the form prefills with
+    // a working URL on the operator's deployment instead of the
+    // hardcoded compose service name.
+    api
+      .get('/settings/internal-acme')
+      .then((res) => {
+        const base: string = res.data?.acme_dns_api_base || '';
+        setAcmednsApiBaseDefault(base);
+        setAcmednsApiBase(base);
+      })
+      .catch(() => {
+        /* settings unavailable (non-admin / vault down) — leave blank */
+      });
   }, []);
 
   const resetDnsForm = () => {
@@ -75,7 +91,7 @@ export default function Providers() {
     setR53SecretKey('');
     setGcpProjectId('');
     setGcpServiceAccount('');
-    setAcmednsApiBase('http://certdax-acme-server:8053');
+    setAcmednsApiBase(acmednsApiBaseDefault);
     setAcmednsUsername('');
     setAcmednsPassword('');
     setAcmednsSubdomain('');
