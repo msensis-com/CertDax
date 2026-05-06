@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, AlertCircle, Eye, X, Filter } from 'lucide-react';
+import { RefreshCw, AlertCircle, Eye, X, Filter, Download, ArrowLeft, History } from 'lucide-react';
 import api from '../services/api';
 
 // Mirrors backend app/models/openbao_event.py CATEGORIES tuple.
@@ -83,6 +83,76 @@ export default function OpenBaoActivity() {
   const [successFilter, setSuccessFilter] = useState<'' | 'true' | 'false'>('');
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [selected, setSelected] = useState<OpenBaoEvent | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+  const buildExportParams = (): Record<string, string> => {
+    const params: Record<string, string> = {};
+    if (category) params.category = category;
+    if (search) params.search = search;
+    if (successFilter) params.success = successFilter;
+    return params;
+  };
+
+  const fetchExportBlob = async (): Promise<Blob> => {
+    // PDF generation can take longer than the default 10s axios
+    // timeout when the audit log spans many days; mirror the audit
+    // log export and bump it to 5 minutes.
+    const res = await api.get('/openbao-events/export.pdf', {
+      params: buildExportParams(),
+      responseType: 'blob',
+      timeout: 300_000,
+    });
+    return res.data as Blob;
+  };
+
+  const handlePreview = async () => {
+    setError(null);
+    setExporting(true);
+    try {
+      const blob = await fetchExportBlob();
+      const url = window.URL.createObjectURL(blob);
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(url);
+    } catch {
+      setError('Could not generate OpenBao activity preview.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setError(null);
+    setExporting(true);
+    try {
+      const blob = await fetchExportBlob();
+      const url = window.URL.createObjectURL(blob);
+      const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `certdax-openbao-activity-${stamp}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => window.URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError('Could not export OpenBao activity.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const closePreview = () => {
+    if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function load() {
     setLoading(true);
@@ -116,6 +186,51 @@ export default function OpenBaoActivity() {
   }, [page, category, successFilter, search]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  if (previewUrl) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
+              <History className="w-6 h-6 text-emerald-500" />
+              OpenBao activity preview
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              PDF of the current filtered view. Use Export to save it.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export PDF
+            </button>
+            <button
+              type="button"
+              onClick={closePreview}
+              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back
+            </button>
+          </div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <iframe
+            src={previewUrl}
+            title="OpenBao activity preview"
+            className="w-full"
+            style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -214,6 +329,26 @@ export default function OpenBaoActivity() {
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
+          </button>
+          <button
+            type="button"
+            onClick={handlePreview}
+            disabled={exporting}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-sm font-medium transition-colors"
+            title="Preview a PDF of the current view"
+          >
+            <Eye className="w-4 h-4" />
+            Preview PDF
+          </button>
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exporting}
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-medium transition-colors"
+            title="Download a PDF of the current view"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
           </button>
         </div>
       </div>

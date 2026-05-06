@@ -182,9 +182,12 @@ def main() -> int:
     # Every function below is idempotent and may need to track config
     # changes between releases:
     #
-    #   * ``_enable_engines`` / ``_enable_audit`` no-op when already
-    #     enabled (e.g. ``kubernetes/`` auth gets added if a docker
-    #     install is migrated to Helm).
+    #   * ``_enable_engines`` no-ops when already enabled (e.g.
+    #     ``kubernetes/`` auth gets added if a docker install is
+    #     migrated to Helm). The file audit device is configured
+    #     declaratively in ``openbao/server.hcl`` (OpenBao 2.5+
+    #     disabled enabling audit devices over the API), so we don't
+    #     touch it here.
     #   * ``_setup_pki`` re-applies the ``frontend`` PKI role with the
     #     current ``FRONTEND_HOSTNAME`` / ``FRONTEND_ALT_NAMES``, so
     #     changing ``ingress.host`` actually takes effect.
@@ -200,7 +203,6 @@ def main() -> int:
     # run on the first bootstrap, gated by the state marker below.
     # ----------------------------------------------------------------
     _enable_engines(client)
-    _enable_audit(client)
     _setup_pki(client)
     _setup_acme_pki(client)
     _setup_transit(client)
@@ -365,18 +367,11 @@ def _enable_engines(client: hvac.Client) -> None:
 
 
 def _enable_audit(client: hvac.Client) -> None:
-    devices = client.sys.list_enabled_audit_devices().get("data", {})
-    if "file/" in devices:
-        return
-    log_path = os.environ.get("VAULT_AUDIT_LOG_PATH", "/openbao/audit/audit.log")
-    try:
-        logger.info("Enabling file audit device at %s", log_path)
-        client.sys.enable_audit_device(
-            device_type="file", path="file", options={"file_path": log_path}
-        )
-    except InvalidRequest as exc:
-        # Dev mode often runs without writable /openbao; don't crash.
-        logger.warning("Audit device not enabled: %s", exc)
+    """Deprecated. The file audit device is configured declaratively
+    in ``openbao/server.hcl``; OpenBao 2.5+ rejects enabling audit
+    devices via the ``sys/audit`` API. Kept as a no-op so older
+    callers (and tests) don't break."""
+    return None
 
 
 def _setup_pki(client: hvac.Client) -> None:

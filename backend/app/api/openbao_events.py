@@ -8,10 +8,12 @@ leak to ordinary tenants.
 
 from __future__ import annotations
 
+import io
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -19,6 +21,7 @@ from app.api.deps import require_admin
 from app.database import get_db
 from app.models.openbao_event import CATEGORIES, OpenBaoEvent
 from app.models.user import User
+from app.services import audit_service, openbao_pdf_service
 
 router = APIRouter()
 
@@ -125,3 +128,45 @@ def list_categories(user: User = Depends(require_admin)):
     """Static list of known categories — frontend uses this so we
     don't have to keep two enum copies in sync."""
     return list(CATEGORIES)
+
+
+@router.get("/export.pdf")
+def export_openbao_events_pdf(
+    request: Request,
+    category: str | None = Query(default=None),
+    success: bool | None = Query(default=None),
+    search: str | None = Query(default=None),
+    from_ts: datetime | None = Query(default=None, alias="from"),
+    to_ts: datetime | None = Query(default=None, alias="to"),
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Render the OpenBao activity log as a PDF using the same filters
+    as the list endpoint. Streams inline so the frontend can embed it
+    in an <iframe> for preview."""
+    pdf = openbao_pdf_service.export_openbao_events_pdf(
+        db,
+        category=category if category and category in CATEGORIES else None,
+        success=success,
+        search=search,
+        from_ts=from_ts,
+        to_ts=to_ts,
+    )
+    stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
+    filename = f"certdax-openbao-activity-{stamp}.pdf"
+    audit_service.log_action(
+        action="openbao_activity.export",
+        user=user,
+        resource_type="openbao_activity",
+        resource_name=filename,
+        request=request,
+        db=db,
+    )
+    return StreamingResponse(
+        io.BytesIO(pdf),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Length": str(len(pdf)),
+        },
+    )
