@@ -20,6 +20,7 @@ import {
   Plus,
   Trash2,
   Copy,
+  Download,
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -153,6 +154,16 @@ export default function Settings() {
   const [activityEvents, setActivityEvents] = useState<AcmeActivityEvent[]>([]);
   const [activityConnected, setActivityConnected] = useState(false);
 
+  // DNS zones served by the bundled certdax-acme-server. Operators
+  // pre-populate /etc/lego/acme-dns.json with one entry per FQDN they
+  // intend to request a certificate for, and the dashboard knows the
+  // authoritative zones already — surface them as a multi-select so
+  // the example snippet (and the downloadable acme-dns.json file)
+  // ship with the right defaults.
+  const [dnsZones, setDnsZones] = useState<{ id: number; name: string }[]>([]);
+  const [selectedZoneNames, setSelectedZoneNames] = useState<string[]>([]);
+  const [extraDomains, setExtraDomains] = useState('');
+
   useEffect(() => {
     api
       .get('/settings')
@@ -204,6 +215,13 @@ export default function Settings() {
       .finally(() => setAppSettingsLoading(false));
 
     api.get('/settings/timezones').then(({ data }) => setTimezones(data)).catch(() => {});
+
+    api
+      .get<{ id: number; name: string }[]>('/internal-dns/zones')
+      .then(({ data }) => setDnsZones(data || []))
+      .catch(() => {
+        /* zones endpoint requires admin; ignore on failure */
+      });
 
     Promise.all([
       api.get('/settings/internal-acme'),
@@ -317,6 +335,11 @@ export default function Settings() {
         acme_directory: data.acme_directory,
         name: data.name,
       });
+      // Pre-select every configured zone so the generated
+      // acme-dns.json covers the operator's full DNS footprint by
+      // default. They can untick what they don't need.
+      setSelectedZoneNames(dnsZones.map((z) => z.name));
+      setExtraDomains('');
       setNewEabName('');
       const list = await api.get('/acme/eab');
       setEabList(list.data || []);
@@ -1537,42 +1560,163 @@ export default function Settings() {
                   </div>
                 )}
                 <div className="text-xs text-violet-700 mt-3 pt-3 border-t border-violet-200">
-                  <p className="font-medium mb-1">Example lego command (dns-01 via the built-in acme-dns resolver):</p>
-                  <p className="text-[11px] text-violet-600/80 mb-2">
-                    The CertDax resolver does not implement <code>POST /register</code> — your EAB
-                    credentials below act as the acme-dns username and password. Pre-create the
-                    storage file so lego skips registration:
-                  </p>
-                  <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
-                    {`mkdir -p /etc/lego
+                  {(() => {
+                    const extraList = extraDomains
+                      .split(/[\s,]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    const merged = Array.from(
+                      new Set([...selectedZoneNames, ...extraList]),
+                    );
+                    const domains = merged.length ? merged : ['example.com'];
+                    const apiBase =
+                      acmeDnsApiBase || 'http://certdax-acme-server:8053';
+                    const directory =
+                      newEabResult.acme_directory || acmeDirectoryUrl;
+                    const storage = domains.reduce<Record<string, unknown>>(
+                      (acc, d) => {
+                        acc[d] = {
+                          username: newEabResult.kid,
+                          password: newEabResult.hmac_key,
+                          fulldomain: `_acme-challenge.${d}`,
+                          subdomain: `_acme-challenge.${d}`,
+                          allowfrom: [],
+                        };
+                        return acc;
+                      },
+                      {},
+                    );
+                    const storageJson = JSON.stringify(storage, null, 2);
+                    const legoArgs = domains.map((d) => `-d ${d}`).join(' ');
+                    const downloadJson = () => {
+                      const blob = new Blob([storageJson + '\n'], {
+                        type: 'application/json',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'acme-dns.json';
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      URL.revokeObjectURL(url);
+                    };
+                    const toggleZone = (name: string) => {
+                      setSelectedZoneNames((prev) =>
+                        prev.includes(name)
+                          ? prev.filter((n) => n !== name)
+                          : [...prev, name],
+                      );
+                    };
+                    return (
+                      <>
+                        <p className="font-medium mb-1">Example lego command (dns-01 via the built-in acme-dns resolver):</p>
+                        <p className="text-[11px] text-violet-600/80 mb-2">
+                          The CertDax resolver does not implement <code>POST /register</code> — your EAB
+                          credentials act as the acme-dns username and password. Pre-create the
+                          storage file so lego skips registration.
+                        </p>
+
+                        <div className="bg-white border border-violet-200 rounded p-3 mb-2 space-y-2">
+                          <p className="text-[11px] font-semibold text-violet-800">
+                            Domains to include in <code>acme-dns.json</code>
+                          </p>
+                          {dnsZones.length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {dnsZones.map((z) => {
+                                const active = selectedZoneNames.includes(z.name);
+                                return (
+                                  <button
+                                    key={z.id}
+                                    type="button"
+                                    onClick={() => toggleZone(z.name)}
+                                    className={
+                                      'px-2 py-1 rounded border text-[11px] font-mono transition-colors ' +
+                                      (active
+                                        ? 'bg-violet-600 text-white border-violet-600'
+                                        : 'bg-white text-violet-700 border-violet-200 hover:bg-violet-50')
+                                    }
+                                  >
+                                    {z.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-violet-600/80 italic">
+                              No DNS zones configured yet — add them under{' '}
+                              <a
+                                href="/dns"
+                                className="underline hover:text-violet-800"
+                              >
+                                DNS
+                              </a>{' '}
+                              or list extra FQDNs below.
+                            </p>
+                          )}
+                          <div>
+                            <label className="block text-[11px] font-semibold text-violet-800 mb-1">
+                              Additional FQDNs (one per line, comma- or space-separated)
+                            </label>
+                            <textarea
+                              value={extraDomains}
+                              onChange={(e) => setExtraDomains(e.target.value)}
+                              rows={2}
+                              placeholder="api.example.com&#10;www.example.com"
+                              className="w-full px-2 py-1 border border-violet-200 rounded text-[11px] font-mono outline-none focus:ring-1 focus:ring-violet-400"
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={downloadJson}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded bg-violet-600 text-white hover:bg-violet-700"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              Download acme-dns.json
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(storageJson)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded bg-white border border-violet-200 text-violet-700 hover:bg-violet-50"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              Copy JSON
+                            </button>
+                            <span className="text-[11px] text-violet-600/80">
+                              {domains.length} domain{domains.length === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
+                          {`# 1. Drop the storage file in place (or use the Download button above):
+mkdir -p /etc/lego
 cat > /etc/lego/acme-dns.json <<'EOF'
-{
-  "example.com": {
-    "username": "${newEabResult.kid}",
-    "password": "${newEabResult.hmac_key}",
-    "fulldomain": "_acme-challenge.example.com",
-    "subdomain": "_acme-challenge.example.com",
-    "allowfrom": []
-  }
-}
+${storageJson}
 EOF
 
-ACME_DNS_API_BASE=${acmeDnsApiBase || 'http://certdax-acme-server:8053'} \\
+# 2. Run lego — registration is skipped because the storage file is pre-populated:
+ACME_DNS_API_BASE=${apiBase} \\
 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\
-lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns -d example.com run`}
-                  </code>
-                  <p className="text-[11px] text-violet-600/80 mt-2">
-                    Replace <code>example.com</code> with the FQDN you want a certificate for. Add an
-                    entry per domain you'll request — the <code>fulldomain</code> must be
-                    <code>_acme-challenge.&lt;your-domain&gt;</code>. <code>ACME_DNS_API_BASE</code>
-                    must be reachable from the machine running lego.
-                  </p>
-                  <details className="mt-2">
-                    <summary className="cursor-pointer font-medium">Alternative: tls-alpn-01 (binds :443 on the target host)</summary>
-                    <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap mt-1">
-                      {`lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --tls -d example.com run`}
-                    </code>
-                  </details>
+lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns ${legoArgs} run`}
+                        </code>
+                        <p className="text-[11px] text-violet-600/80 mt-2">
+                          The <code>fulldomain</code> for each entry is{' '}
+                          <code>_acme-challenge.&lt;your-domain&gt;</code> — CertDax keys TXT
+                          records by the challenge FQDN, so no CNAME delegation is needed.{' '}
+                          <code>ACME_DNS_API_BASE</code> must be reachable from the machine
+                          running lego.
+                        </p>
+                        <details className="mt-2">
+                          <summary className="cursor-pointer font-medium">Alternative: tls-alpn-01 (binds :443 on the target host)</summary>
+                          <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap mt-1">
+                            {`lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --tls ${legoArgs} run`}
+                          </code>
+                        </details>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
