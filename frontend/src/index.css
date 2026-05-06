@@ -149,9 +149,9 @@ html.dark .bg-sky-50 { background-color: #075985; }       /* sky-800 */
 html.dark .bg-sky-100 { background-color: #0369a1; }      /* sky-700 */
 html.dark .bg-indigo-50 { background-color: #3730a3; }    /* indigo-800 */
 html.dark .bg-indigo-100 { background-color: #4338ca; }   /* indigo-700 */
-html.dark .bg-violet-50 { background-color: #5b21b6; }    /* violet-800 */
+html.dark .bg-violet-50 { background-color: rgba(139, 92, 246, 0.15); }  /* violet-500 @ 15% over surface */
 html.dark .bg-violet-100 { background-color: #6d28d9; }   /* violet-700 */
-html.dark .bg-purple-50 { background-color: #6b21a8; }    /* purple-800 */
+html.dark .bg-purple-50 { background-color: rgba(168, 85, 247, 0.15); }  /* purple-500 @ 15% over surface */
 html.dark .bg-purple-100 { background-color: #7e22ce; }   /* purple-700 */
 html.dark .bg-amber-50 { background-color: #92400e; }     /* amber-800 */
 html.dark .bg-amber-100 { background-color: #b45309; }    /* amber-700 */
