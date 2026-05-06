@@ -6,14 +6,29 @@ export default defineConfig({
   css: { devSourcemap: false },
   build: {
     sourcemap: false,
+    chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/react-router-dom') || id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {
+          if (id.includes('node_modules/recharts') || id.includes('node_modules/d3-')) {
+            return 'charts';
+          }
+          if (
+            id.includes('node_modules/react-router-dom') ||
+            id.includes('node_modules/react-dom') ||
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/scheduler')
+          ) {
             return 'vendor';
           }
-          if (id.includes('node_modules/recharts')) {
-            return 'charts';
+          if (id.includes('node_modules/lucide-react')) {
+            return 'icons';
+          }
+          if (id.includes('node_modules/date-fns')) {
+            return 'datefns';
+          }
+          if (id.includes('node_modules/axios')) {
+            return 'axios';
           }
         },
       },
