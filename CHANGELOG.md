@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.21.0 — 2026-05-06
+
+### ✨ Features
+- feat(dns): authoritative SOA/NS for dashboard zones + lego --dns.resolvers wiring (96d70b290)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.20.2...v2.21.0)
+
+---
+
+
 ## v2.20.2 — 2026-05-06
 
 ### 🐛 Fixes
