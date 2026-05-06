@@ -2,8 +2,8 @@ apiVersion: v2
 name: certdax-operator
 description: CertDax Kubernetes Operator - Sync certificates from CertDax to Kubernetes TLS secrets
 type: application
-version: 0.8.68
-appVersion: "2.18.1"
+version: 0.8.69
+appVersion: "2.18.2"
 keywords:
   - certificates
   - tls
