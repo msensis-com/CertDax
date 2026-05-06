@@ -42,5 +42,14 @@ audit "file" "audit-log" {
   description = "File audit device for the docker-compose deployment"
   options = {
     file_path = "/openbao/audit/audit.log"
+    // World-readable so the certdax-backend container (which runs
+    // as a different unprivileged user than the openbao server)
+    // can tail the log for the OpenBao activity dashboard. The
+    // contents are already HMAC-shrouded by OpenBao (tokens,
+    // accessors, request bodies) and the openbao-audit volume is
+    // only mounted by the openbao server (rw) and the backend (ro)
+    // — never bind-mounted to the host — so no other process on
+    // the host can reach it.
+    mode = "0644"
   }
 }
