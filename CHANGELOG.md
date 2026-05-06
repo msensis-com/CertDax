@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.13.5 — 2026-05-06
+
+### 🐛 Fixes
+- fix(nginx): expose ACME endpoints on dashboard listener (9c1984483)
+
+### 🏗️ Chores & maintenance
+- docs(internal-acme): rewrite for v2.13.x architecture (c399c6e78)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.4...v2.13.5)
+
+---
+
+
 ## v2.13.4 — 2026-05-06
 
 ### 🐛 Fixes
