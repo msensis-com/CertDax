@@ -1,32 +1,42 @@
 import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import api from './services/api';
 import Layout from './components/Layout';
-import Dashboard from './pages/Dashboard';
-import Certificates from './pages/Certificates';
-import CertificateDetail from './pages/CertificateDetail';
-import RequestCertificate from './pages/RequestCertificate';
-import Providers from './pages/Providers';
-import Dns from './pages/Dns';
-import Deployments from './pages/Deployments';
-import Agents from './pages/Agents';
-import AgentDetail from './pages/AgentDetail';
-import AgentGroups from './pages/AgentGroups';
-import AgentGroupDetail from './pages/AgentGroupDetail';
-import K8sOperators from './pages/K8sOperators';
-import K8sOperatorDetail from './pages/K8sOperatorDetail';
-import SelfSigned from './pages/SelfSigned';
-import SelfSignedDetail from './pages/SelfSignedDetail';
-import Users from './pages/Users';
-import Profile from './pages/Profile';
-import Settings from './pages/Settings';
-import EmailTemplates from './pages/EmailTemplates';
-import ApiDashboard from './pages/ApiDashboard';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
 import Setup from './pages/Setup';
-import Reports from './pages/Reports';
-import AuditLog from './pages/AuditLog';
+
+// Route-based code splitting: each authenticated page becomes its own chunk.
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const Certificates = lazy(() => import('./pages/Certificates'));
+const CertificateDetail = lazy(() => import('./pages/CertificateDetail'));
+const RequestCertificate = lazy(() => import('./pages/RequestCertificate'));
+const Providers = lazy(() => import('./pages/Providers'));
+const Dns = lazy(() => import('./pages/Dns'));
+const Deployments = lazy(() => import('./pages/Deployments'));
+const Agents = lazy(() => import('./pages/Agents'));
+const AgentDetail = lazy(() => import('./pages/AgentDetail'));
+const AgentGroups = lazy(() => import('./pages/AgentGroups'));
+const AgentGroupDetail = lazy(() => import('./pages/AgentGroupDetail'));
+const K8sOperators = lazy(() => import('./pages/K8sOperators'));
+const K8sOperatorDetail = lazy(() => import('./pages/K8sOperatorDetail'));
+const SelfSigned = lazy(() => import('./pages/SelfSigned'));
+const SelfSignedDetail = lazy(() => import('./pages/SelfSignedDetail'));
+const Users = lazy(() => import('./pages/Users'));
+const Profile = lazy(() => import('./pages/Profile'));
+const Settings = lazy(() => import('./pages/Settings'));
+const EmailTemplates = lazy(() => import('./pages/EmailTemplates'));
+const ApiDashboard = lazy(() => import('./pages/ApiDashboard'));
+const Reports = lazy(() => import('./pages/Reports'));
+const AuditLog = lazy(() => import('./pages/AuditLog'));
+
+function RouteFallback() {
+  return (
+    <div className="flex items-center justify-center py-20">
+      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500" />
+    </div>
+  );
+}
 
 function StartingUpScreen() {
   return (
@@ -86,28 +96,30 @@ export default function App() {
       <Route path="/reset-password" element={<ResetPassword />} />
       <Route element={<ProtectedRoute />}>
         <Route element={<Layout />}>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/certificates" element={<Certificates />} />
-          <Route path="/certificates/new" element={<RequestCertificate />} />
-          <Route path="/certificates/:id" element={<CertificateDetail />} />
-          <Route path="/providers" element={<Providers />} />
-          <Route path="/dns" element={<Dns />} />
-          <Route path="/agents" element={<Agents />} />
-          <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/agent-groups" element={<AgentGroups />} />
-          <Route path="/agent-groups/:id" element={<AgentGroupDetail />} />
-          <Route path="/k8s-operators" element={<K8sOperators />} />
-          <Route path="/k8s-operators/:id" element={<K8sOperatorDetail />} />
-          <Route path="/deployments" element={<Deployments />} />
-          <Route path="/self-signed" element={<SelfSigned />} />
-          <Route path="/self-signed/:id" element={<SelfSignedDetail />} />
-          <Route path="/users" element={<Users />} />
-          <Route path="/settings" element={<Settings />} />
-          <Route path="/email-templates" element={<EmailTemplates />} />
-          <Route path="/api-keys" element={<ApiDashboard />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/audit-log" element={<AuditLog />} />
-          <Route path="/profile" element={<Profile />} />
+          <Route element={<Suspense fallback={<RouteFallback />}><Outlet /></Suspense>}>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/certificates" element={<Certificates />} />
+            <Route path="/certificates/new" element={<RequestCertificate />} />
+            <Route path="/certificates/:id" element={<CertificateDetail />} />
+            <Route path="/providers" element={<Providers />} />
+            <Route path="/dns" element={<Dns />} />
+            <Route path="/agents" element={<Agents />} />
+            <Route path="/agents/:id" element={<AgentDetail />} />
+            <Route path="/agent-groups" element={<AgentGroups />} />
+            <Route path="/agent-groups/:id" element={<AgentGroupDetail />} />
+            <Route path="/k8s-operators" element={<K8sOperators />} />
+            <Route path="/k8s-operators/:id" element={<K8sOperatorDetail />} />
+            <Route path="/deployments" element={<Deployments />} />
+            <Route path="/self-signed" element={<SelfSigned />} />
+            <Route path="/self-signed/:id" element={<SelfSignedDetail />} />
+            <Route path="/users" element={<Users />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/email-templates" element={<EmailTemplates />} />
+            <Route path="/api-keys" element={<ApiDashboard />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/audit-log" element={<AuditLog />} />
+            <Route path="/profile" element={<Profile />} />
+          </Route>
         </Route>
       </Route>
     </Routes>

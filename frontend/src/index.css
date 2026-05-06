@@ -2,11 +2,123 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Theme tokens. CertDax v2.16 introduced light/dark mode without
+ * touching every page: the design system is expressed as CSS
+ * variables, and the `html.dark` rules below remap the existing
+ * Tailwind utilities (bg-white, bg-slate-50/100, text-slate-{400-900},
+ * border-slate-{100-300}) to those variables. Pages keep their
+ * original utility classes; new pages get dark mode for free.
+ *
+ * Accent colours (emerald / red / amber / sky / violet / indigo) are
+ * deliberately NOT remapped — they remain the same hue in both modes.
+ */
+
+:root {
+  --app: #f8fafc;          /* slate-50 — page background */
+  --app-2: #f1f5f9;        /* slate-100 — secondary fill / muted bg */
+  --surface: #ffffff;      /* card background */
+  --surface-hover: #f8fafc;
+  --text: #0f172a;         /* slate-900 — primary text */
+  --text-strong: #0f172a;
+  --text-muted: #475569;   /* slate-600 — secondary text */
+  --text-subtle: #94a3b8;  /* slate-400 — placeholders / hints */
+  --border: #e2e8f0;       /* slate-200 — card borders */
+  --border-strong: #cbd5e1;/* slate-300 — input borders */
+}
+
+html.dark {
+  --app: #0f172a;            /* slate-900 — page background */
+  --app-2: #1e293b;          /* slate-800 — secondary fill */
+  --surface: #1e293b;        /* slate-800 — cards (lighter than page) */
+  --surface-hover: #334155;  /* slate-700 */
+  --text: #f1f5f9;           /* slate-100 */
+  --text-strong: #f8fafc;
+  --text-muted: #cbd5e1;     /* slate-300 */
+  --text-subtle: #94a3b8;    /* slate-400 */
+  --border: #334155;         /* slate-700 */
+  --border-strong: #475569;  /* slate-600 */
+}
+
 html,
 body {
-  background-color: #f8fafc; /* slate-50 */
+  background-color: var(--app);
+  color: var(--text);
 }
 
 body {
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
 }
+
+/*
+ * Dark-mode utility overrides.
+ *
+ * Specificity: `html.dark .foo` (0,0,2,1) beats `.foo` (0,0,1,0) so
+ * we don't need !important. Hover selectors get an extra :hover
+ * pseudo and still win on specificity.
+ *
+ * We deliberately scope these tightly to the slate / neutral utility
+ * names actually used in the codebase. Coloured accent classes
+ * (bg-emerald-50, text-red-600, …) are left untouched so badges and
+ * status pills look the same in both modes.
+ */
+
+html.dark .bg-white { background-color: var(--surface); }
+html.dark .bg-slate-50 { background-color: var(--app); }
+html.dark .bg-slate-100 { background-color: var(--app-2); }
+html.dark .bg-slate-200 { background-color: var(--app-2); }
+
+html.dark .hover\:bg-white:hover { background-color: var(--surface); }
+html.dark .hover\:bg-slate-50:hover { background-color: var(--surface-hover); }
+html.dark .hover\:bg-slate-100:hover { background-color: var(--surface-hover); }
+
+html.dark .text-slate-900,
+html.dark .text-slate-800 { color: var(--text); }
+html.dark .text-slate-700,
+html.dark .text-slate-600 { color: var(--text-muted); }
+html.dark .text-slate-500,
+html.dark .text-slate-400 { color: var(--text-subtle); }
+
+html.dark .hover\:text-slate-900:hover,
+html.dark .hover\:text-slate-800:hover { color: var(--text); }
+html.dark .hover\:text-slate-700:hover,
+html.dark .hover\:text-slate-600:hover { color: var(--text-muted); }
+
+html.dark .border-slate-100 { border-color: var(--border); }
+html.dark .border-slate-200 { border-color: var(--border); }
+html.dark .border-slate-300 { border-color: var(--border-strong); }
+
+html.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: var(--border); }
+html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color: var(--border); }
+
+html.dark .ring-slate-200 { --tw-ring-color: var(--border); }
+html.dark .ring-slate-300 { --tw-ring-color: var(--border-strong); }
+
+/*
+ * Form controls: native <input>/<select> on dark backgrounds need
+ * their own background otherwise they render as bright white boxes.
+ * We target only the unstyled cases — pages that explicitly set
+ * bg-slate-* will already be remapped by the rules above.
+ */
+html.dark input:not([type='checkbox']):not([type='radio']):not([type='range']):not([class*='bg-']),
+html.dark select:not([class*='bg-']),
+html.dark textarea:not([class*='bg-']) {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: var(--text-subtle);
+}
+
+/*
+ * Tailwind shadow utilities are tuned for light mode (rgba(0,0,0,…)).
+ * On dark backgrounds they're invisible. Soften them a touch so cards
+ * stay distinct from the page background in dark mode.
+ */
+html.dark .shadow-sm { box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.4); }
+html.dark .shadow { box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.5), 0 1px 2px -1px rgb(0 0 0 / 0.5); }
+html.dark .shadow-md { box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.55), 0 2px 4px -2px rgb(0 0 0 / 0.55); }
+html.dark .shadow-lg { box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.6), 0 4px 6px -4px rgb(0 0 0 / 0.6); }
+html.dark .shadow-xl { box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.65), 0 8px 10px -6px rgb(0 0 0 / 0.65); }

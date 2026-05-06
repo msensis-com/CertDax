@@ -20,10 +20,33 @@ import {
   FileText,
   History,
   Globe2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
 import NotificationBell from './NotificationBell';
+import { useTheme } from '../theme';
+
+// Compact light/dark toggle rendered in the topbar next to the
+// notification bell. The icon represents the *target* mode (Sun
+// when currently dark, Moon when currently light) so it reads as
+// "click here to switch to that mode".
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const dark = theme === 'dark';
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 transition-colors"
+      title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      aria-label="Toggle theme"
+    >
+      {dark ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
+    </button>
+  );
+}
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -295,6 +318,7 @@ export default function Layout() {
           {currentUser && (
             <div className="flex items-center gap-2 ml-auto">
               <NotificationBell />
+              <ThemeToggle />
               <div className="relative" ref={menuRef}>
               <button
                 onClick={() => setShowProfileMenu(!showProfileMenu)}
