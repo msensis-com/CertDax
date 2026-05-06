@@ -23,6 +23,7 @@ from app.models.acme_dns_record import AcmeDnsRecord
 from app.models.acme_activity import AcmeActivity
 from app.models.dns_zone import DnsZone, DnsRecord
 from app.models.openbao_event import OpenBaoEvent, OpenBaoAuditCursor
+from app.models.domain_ownership import DomainOwnershipToken
 
 __all__ = [
     "Group",

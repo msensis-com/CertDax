@@ -77,6 +77,18 @@ class Certificate(Base):
     organization: Mapped[str | None] = mapped_column(String(200), nullable=True)
     organizational_unit: Mapped[str | None] = mapped_column(String(200), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # JSON-encoded list of {fqdn, name, value} objects describing the
+    # CertDax domain-ownership TXT records the operator still needs to
+    # publish before the ACME aanvraag kan doorgaan. Populated when a
+    # cert request lands on a domain that has no verified
+    # DomainOwnershipToken yet; cleared once all tokens validate.
+    pending_ownership_tokens: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the cert first entered ``awaiting_dns_ownership``. Used by
+    # the polling sweeper to fail orders that have been waiting too
+    # long (default 1 hour, see ``DOMAIN_OWNERSHIP_TIMEOUT_MINUTES``).
+    awaiting_dns_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     group_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("groups.id"), nullable=True
     )

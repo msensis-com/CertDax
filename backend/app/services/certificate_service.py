@@ -28,12 +28,18 @@ logger = logging.getLogger(__name__)
 async def process_certificate_request(cert_id: int):
     db = SessionLocal()
     try:
-        # Atomic status transition: only proceed if status is still pending/renewing
+        # Atomic status transition: only proceed if status is still
+        # pending / renewing / awaiting_dns_ownership. The
+        # awaiting-ownership state is included so the scheduler tick
+        # can re-enter this same function once the operator's
+        # _certdax-verify TXT shows up in public DNS.
         rows = (
             db.query(Certificate)
             .filter(
                 Certificate.id == cert_id,
-                Certificate.status.in_(["pending", "renewing"]),
+                Certificate.status.in_(
+                    ["pending", "renewing", "awaiting_dns_ownership"]
+                ),
             )
             .update({"status": "processing"}, synchronize_session="fetch")
         )
@@ -98,6 +104,65 @@ async def process_certificate_request(cert_id: int):
                 ca.account_key_pem = secret_store.store_acme_ca_account_key(
                     ca.id, serialize_private_key(account_key)
                 )
+            db.commit()
+
+        # ----- CertDax domain-ownership pre-check ---------------------
+        # Validate that the requesting group still owns each FQDN
+        # before we burn an ACME order. Skipped for API-credentialed
+        # DNS providers (Cloudflare/Route53/etc.) and the bundled
+        # certdax-acme-server — see domain_ownership.needs_ownership_check.
+        from app.services import domain_ownership
+
+        prov_type: str | None = None
+        prov_api_base: str | None = None
+        if cert.dns_provider_id:
+            _prov = (
+                db.query(DnsProvider)
+                .filter(DnsProvider.id == cert.dns_provider_id)
+                .first()
+            )
+            if _prov:
+                prov_type = _prov.provider_type
+                if _prov.credentials_encrypted:
+                    _raw = secret_store.read_provider_credentials(_prov.id)
+                    if _raw:
+                        try:
+                            prov_api_base = json.loads(_raw).get("api_base")
+                        except Exception:
+                            prov_api_base = None
+        else:
+            prov_type = "manual"
+
+        if cert.challenge_type == "dns-01" and domain_ownership.needs_ownership_check(
+            prov_type, prov_api_base
+        ):
+            _domains_for_check = [cert.common_name]
+            if cert.san_domains:
+                for d in json.loads(cert.san_domains):
+                    if d != cert.common_name:
+                        _domains_for_check.append(d)
+            pending = domain_ownership.collect_pending(
+                db, _domains_for_check, cert.group_id
+            )
+            if pending:
+                # First entry into awaiting state — stamp the deadline.
+                if not cert.awaiting_dns_started_at:
+                    cert.awaiting_dns_started_at = datetime.now(timezone.utc)
+                cert.pending_ownership_tokens = json.dumps(pending)
+                cert.status = "awaiting_dns_ownership"
+                cert.error_message = (
+                    "Awaiting CertDax domain-ownership TXT record(s)"
+                )
+                db.commit()
+                logger.info(
+                    "Certificate %s waiting for ownership TXT on %d domain(s)",
+                    cert_id,
+                    len(pending),
+                )
+                return
+            # All verified — clear the staging columns.
+            cert.pending_ownership_tokens = None
+            cert.awaiting_dns_started_at = None
             db.commit()
 
         acme = AcmeClient(ca.directory_url)

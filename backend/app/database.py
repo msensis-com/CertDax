@@ -139,6 +139,19 @@ def _migrate_db():
         if "custom_oids" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE certificates ADD COLUMN custom_oids TEXT"))
+        # CertDax domain-ownership pre-check (v2.25.0+): permanent TXT
+        # validation before the ACME order is submitted. Both columns
+        # are nullable and ignored for existing pre-validated rows.
+        if "pending_ownership_tokens" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN pending_ownership_tokens TEXT"
+                ))
+        if "awaiting_dns_started_at" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN awaiting_dns_started_at TIMESTAMP"
+                ))
 
     if "self_signed_certificates" in existing_tables:
         existing_cols = {c["name"] for c in inspector.get_columns("self_signed_certificates")}
