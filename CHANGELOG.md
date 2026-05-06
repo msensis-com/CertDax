@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.5 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): brighten dark-mode pill backgrounds to -700/-800 (692718345)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.4...v2.17.5)
+
+---
+
+
 ## v2.17.4 — 2026-05-06
 
 ### 🐛 Fixes
