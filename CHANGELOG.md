@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.20.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(lego): skip SOA pre-check for private TLDs (033832559)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.20.0...v2.20.1)
+
+---
+
+
 ## v2.20.0 — 2026-05-06
 
 ### ✨ Features
