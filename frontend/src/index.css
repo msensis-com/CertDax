@@ -137,6 +137,21 @@ html.dark textarea::placeholder {
 }
 
 /*
+ * Table headers: the `thead.bg-slate-50` pattern is used everywhere
+ * (Agents, Providers, Audit, Reports, …). In dark mode the slate-50
+ * mapping was the page background, which made the header invisible
+ * against the surface card behind it. Pin thead to a slightly
+ * darker-than-surface tone (slate-900) for that recessed look,
+ * and lift the th text/borders for readability.
+ */
+html.dark thead.bg-slate-50,
+html.dark thead.bg-slate-100 {
+  background-color: #0f172a;        /* slate-900 */
+}
+html.dark thead th { color: #cbd5e1; }   /* slate-300 */
+html.dark thead { border-bottom: 1px solid var(--border); }
+
+/*
  * Browser autofill: WebKit/Chromium paints an opaque yellowish-tan
  * background on autofilled inputs that ignores our background-color.
  * Mask it with a giant inset box-shadow that matches the surface,
