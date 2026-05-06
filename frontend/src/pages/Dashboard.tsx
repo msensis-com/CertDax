@@ -241,6 +241,7 @@ export default function Dashboard() {
                   tick={{ fontSize: 12 }}
                 />
                 <Tooltip
+                  cursor={{ fill: 'transparent' }}
                   content={({ active, payload }) => {
                     if (!active || !payload?.[0]) return null;
                     const data = payload[0].payload as (typeof expiryData)[0];
