@@ -663,6 +663,10 @@ class InternalAcmeSettingsResponse(BaseModel):
     domain: str
     description: str
     directory_url: str
+    # acme-dns-protocol API endpoint, derived from ``domain``. lego
+    # uses this as ``ACME_DNS_API_BASE`` when ``--dns acme-dns`` is
+    # selected. Empty string when no domain is configured.
+    acme_dns_api_base: str
     runtime_enabled: bool
     dns_resolver: str = ""
 
@@ -682,6 +686,21 @@ def _acme_directory_url(domain: str) -> str:
     if "://" in host:
         return f"{host.rstrip('/')}/v1/{_s.VAULT_PKI_ACME_MOUNT}/acme/directory"
     return f"https://{host}/v1/{_s.VAULT_PKI_ACME_MOUNT}/acme/directory"
+
+
+def _acme_dns_api_base(domain: str) -> str:
+    """Return the public acme-dns API base for ``domain``.
+
+    The frontend nginx serves /acme-dns/{register,update} on the
+    same hostname as the ACME directory (v2.18.0+), so we just
+    append the path to whatever the operator configured.
+    """
+    if not domain:
+        return ""
+    host = domain.strip().rstrip("/")
+    if "://" in host:
+        return f"{host.rstrip('/')}/acme-dns"
+    return f"https://{host}/acme-dns"
 
 
 @router.get("/internal-acme", response_model=InternalAcmeSettingsResponse)
@@ -710,6 +729,7 @@ def get_internal_acme_settings(
         domain=domain,
         description=description,
         directory_url=_acme_directory_url(domain),
+        acme_dns_api_base=_acme_dns_api_base(domain),
         runtime_enabled=runtime_enabled,
         dns_resolver=(s.internal_acme_dns_resolver if s else "") or "",
     )
@@ -780,6 +800,7 @@ def save_internal_acme_settings(
         domain=s.internal_acme_domain or "",
         description=s.internal_acme_description or "",
         directory_url=_acme_directory_url(s.internal_acme_domain or ""),
+        acme_dns_api_base=_acme_dns_api_base(s.internal_acme_domain or ""),
         runtime_enabled=runtime_enabled,
         dns_resolver=s.internal_acme_dns_resolver or "",
     )
