@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.22.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(dashboard): hide recharts default tooltip cursor on expiry chart (d750fc3d2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.22.0...v2.22.1)
+
+---
+
+
 ## v2.22.0 — 2026-05-06
 
 ### ✨ Features
