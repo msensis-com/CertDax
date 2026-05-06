@@ -7,6 +7,7 @@ import Certificates from './pages/Certificates';
 import CertificateDetail from './pages/CertificateDetail';
 import RequestCertificate from './pages/RequestCertificate';
 import Providers from './pages/Providers';
+import Dns from './pages/Dns';
 import Deployments from './pages/Deployments';
 import Agents from './pages/Agents';
 import AgentDetail from './pages/AgentDetail';
@@ -90,6 +91,7 @@ export default function App() {
           <Route path="/certificates/new" element={<RequestCertificate />} />
           <Route path="/certificates/:id" element={<CertificateDetail />} />
           <Route path="/providers" element={<Providers />} />
+          <Route path="/dns" element={<Dns />} />
           <Route path="/agents" element={<Agents />} />
           <Route path="/agents/:id" element={<AgentDetail />} />
           <Route path="/agent-groups" element={<AgentGroups />} />

@@ -21,6 +21,7 @@ from app.models.monthly_report import MonthlyReport
 from app.models.acme_eab import AcmeEabCredential
 from app.models.acme_dns_record import AcmeDnsRecord
 from app.models.acme_activity import AcmeActivity
+from app.models.dns_zone import DnsZone, DnsRecord
 
 __all__ = [
     "Group",
@@ -49,4 +50,6 @@ __all__ = [
     "AcmeEabCredential",
     "AcmeDnsRecord",
     "AcmeActivity",
+    "DnsZone",
+    "DnsRecord",
 ]

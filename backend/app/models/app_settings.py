@@ -36,6 +36,18 @@ class AppSettings(Base):
     internal_acme_dns_resolver: Mapped[str | None] = mapped_column(
         String(255), nullable=True, default=None
     )
+    # certdax-acme-server forwarders. When set, queries for names that
+    # don't match an authoritative zone or _acme-challenge.* record
+    # are forwarded to one of these upstreams (round-robin / failover).
+    # Format: "ip" or "ip:port". Empty/NULL = NXDOMAIN for unknown
+    # names (autoritative-only mode). Capped to two slots in the API
+    # layer to keep the resolver simple.
+    dns_forwarder_1: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None
+    )
+    dns_forwarder_2: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, default=None
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
