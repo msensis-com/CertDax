@@ -29,6 +29,81 @@ class ManualDnsProvider(DnsProviderBase):
         logger.info(f"[MANUAL] You can now remove the TXT record: {name}")
 
 
+class AcmeDnsProvider(DnsProviderBase):
+    """
+    acme-dns-protocol-compatible provider.
+
+    Works against:
+      - joohoi/acme-dns (the upstream reference implementation)
+      - CertDax's built-in ``certdax-acme-server`` resolver
+
+    Credentials map to acme-dns' standard headers:
+
+      ``api_base``  HTTP(S) URL of the acme-dns ``/update`` endpoint host
+                    (e.g. ``http://certdax-acme-server:8053`` for Compose,
+                    or ``https://acme-dns.example.com``).
+      ``username``  ``X-Api-User`` value. For the built-in resolver this
+                    is the EAB KID issued in Settings.
+      ``password``  ``X-Api-Key`` value. For the built-in resolver this
+                    is the EAB HMAC key.
+      ``subdomain`` Optional. Pre-registered acme-dns UUID for the
+                    target FQDN. Required for joohoi/acme-dns (which is
+                    keyed by UUID + CNAME). Leave empty for the
+                    CertDax built-in resolver, which keys by FQDN.
+
+    Deletes are best-effort: the acme-dns wire protocol has no DELETE
+    verb, so we rely on the resolver's own TTL-based expiry.
+    """
+
+    def __init__(
+        self,
+        api_base: str,
+        username: str,
+        password: str,
+        subdomain: str = "",
+    ):
+        self.api_base = api_base.rstrip("/")
+        self.username = username
+        self.password = password
+        self.subdomain = subdomain.strip()
+        self.client = httpx.AsyncClient(
+            timeout=15.0,
+            headers={
+                "X-Api-User": self.username,
+                "X-Api-Key": self.password,
+            },
+        )
+
+    def _subdomain_for(self, name: str) -> str:
+        if self.subdomain:
+            return self.subdomain
+        # CertDax built-in resolver keys by FQDN. Strip the leading
+        # _acme-challenge. label so the stored key matches the cert
+        # subject the operator sees in the dashboard.
+        n = name.rstrip(".")
+        if n.startswith("_acme-challenge."):
+            n = n[len("_acme-challenge.") :]
+        return n
+
+    async def create_txt_record(self, domain: str, name: str, value: str):
+        resp = await self.client.post(
+            f"{self.api_base}/update",
+            json={"subdomain": self._subdomain_for(name), "txt": value},
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(
+                f"acme-dns /update failed: HTTP {resp.status_code} {resp.text}"
+            )
+        logger.info(f"acme-dns TXT pushed for {name}")
+
+    async def delete_txt_record(self, domain: str, name: str, value: str):
+        # acme-dns wire protocol has no delete; resolvers expire on TTL.
+        # Logged for traceability.
+        logger.info(
+            f"acme-dns TXT for {name} left to TTL expiry (no delete in protocol)"
+        )
+
+
 class CloudflareDnsProvider(DnsProviderBase):
     def __init__(self, api_token: str):
         self.api_token = api_token
@@ -678,5 +753,12 @@ def get_dns_provider(provider_type: str, credentials: dict) -> DnsProviderBase:
         )
     elif provider_type == "manual":
         return ManualDnsProvider()
+    elif provider_type == "acmedns":
+        return AcmeDnsProvider(
+            api_base=credentials["api_base"],
+            username=credentials["username"],
+            password=credentials["password"],
+            subdomain=credentials.get("subdomain", ""),
+        )
     else:
         raise ValueError(f"Unsupported DNS provider type: {provider_type}")

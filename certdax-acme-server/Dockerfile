@@ -1,5 +1,9 @@
 ARG BASE_REGISTRY=docker.io/library
-FROM ${BASE_REGISTRY}/golang:1.24-alpine AS builder
+# Pinned to 1.26-alpine to pick up the Go stdlib fixes for
+# CVE-2026-25679, CVE-2026-32280, CVE-2026-32281 and CVE-2026-32283
+# (all fixed in 1.26.2). Bump on every release so the floating
+# alpine tag does not silently drift behind a published advisory.
+FROM ${BASE_REGISTRY}/golang:1.26-alpine AS builder
 
 RUN apk upgrade --no-cache
 
