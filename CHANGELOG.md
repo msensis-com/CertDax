@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.18.2 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): drop X-Api-User/X-Api-Key gate on /acme-dns/register (0bde55da6)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.18.1...v2.18.2)
+
+---
+
+
 ## v2.18.1 — 2026-05-06
 
 ### 🐛 Fixes
