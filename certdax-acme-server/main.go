@@ -400,6 +400,29 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 
 	switch q.Qtype {
 	case dns.TypeSOA:
+		// Try the backend first so any zone the operator added in the
+		// dashboard (e.g. example.home) gets an authoritative SOA. The
+		// hard-coded ResolverDomain branch below is a fallback for the
+		// resolver's own apex, which doesn't live in the zones table.
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		if resp, err := h.resolveZone(ctx, name, "SOA"); err == nil && len(resp.Answers) > 0 {
+			apex := dns.Fqdn(resp.Answers[0].Value)
+			ns := dns.Fqdn(h.cfg.ResolverDomain)
+			if ns == "." {
+				ns = apex
+			}
+			soa := &dns.SOA{
+				Hdr:     dns.RR_Header{Name: apex, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
+				Ns:      ns,
+				Mbox:    "hostmaster." + apex,
+				Serial:  uint32(time.Now().Unix()),
+				Refresh: 3600, Retry: 600, Expire: 86400, Minttl: 60,
+			}
+			m.Answer = append(m.Answer, soa)
+			w.WriteMsg(m)
+			return
+		}
 		if h.cfg.ResolverDomain != "" && strings.HasSuffix(name, dns.Fqdn(h.cfg.ResolverDomain)) {
 			soa := &dns.SOA{
 				Hdr:     dns.RR_Header{Name: q.Name, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
@@ -413,6 +436,22 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 			return
 		}
 	case dns.TypeNS:
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		if resp, err := h.resolveZone(ctx, name, "NS"); err == nil && len(resp.Answers) > 0 {
+			apex := dns.Fqdn(resp.Answers[0].Value)
+			target := dns.Fqdn(h.cfg.ResolverDomain)
+			if target == "." {
+				target = apex
+			}
+			ns := &dns.NS{
+				Hdr: dns.RR_Header{Name: apex, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 60},
+				Ns:  target,
+			}
+			m.Answer = append(m.Answer, ns)
+			w.WriteMsg(m)
+			return
+		}
 		if h.cfg.ResolverDomain != "" && strings.HasSuffix(name, dns.Fqdn(h.cfg.ResolverDomain)) {
 			ns := &dns.NS{
 				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 60},

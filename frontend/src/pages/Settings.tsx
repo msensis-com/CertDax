@@ -163,6 +163,12 @@ export default function Settings() {
   const [dnsZones, setDnsZones] = useState<{ id: number; name: string }[]>([]);
   const [selectedZoneNames, setSelectedZoneNames] = useState<string[]>([]);
   const [extraDomains, setExtraDomains] = useState('');
+  // Optional ip[:port] of certdax-acme-server reachable from the lego
+  // host. When set we tell lego to do the SOA/TXT pre-check against
+  // it directly via --dns.resolvers, which is the right answer for
+  // private TLDs that public DNS doesn't know about. Empty falls back
+  // to --dns.disable-cp.
+  const [legoResolverHost, setLegoResolverHost] = useState('');
 
   useEffect(() => {
     api
@@ -1609,9 +1615,23 @@ export default function Settings() {
                       const tld = d.split('.').pop() || '';
                       return PRIVATE_TLDS.has(tld.toLowerCase());
                     });
-                    const legoFlags = hasPrivateTld
-                      ? '--dns acme-dns --dns.disable-cp'
-                      : '--dns acme-dns';
+                    // Resolver host normalisation: bare IP / hostname →
+                    // append :53. lego accepts comma-separated lists too,
+                    // so we leave that intact.
+                    const resolverHost = legoResolverHost.trim();
+                    const normalisedResolvers = resolverHost
+                      ? resolverHost
+                          .split(',')
+                          .map((h) => h.trim())
+                          .filter(Boolean)
+                          .map((h) => (h.includes(':') ? h : `${h}:53`))
+                          .join(',')
+                      : '';
+                    const legoFlags = normalisedResolvers
+                      ? `--dns acme-dns --dns.resolvers ${normalisedResolvers}`
+                      : hasPrivateTld
+                        ? '--dns acme-dns --dns.disable-cp'
+                        : '--dns acme-dns';
                     const downloadJson = () => {
                       const blob = new Blob([storageJson + '\n'], {
                         type: 'application/json',
@@ -1690,6 +1710,21 @@ export default function Settings() {
                               className="w-full px-2 py-1 border border-violet-200 rounded text-[11px] font-mono outline-none focus:ring-1 focus:ring-violet-400"
                             />
                           </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-violet-800 mb-1">
+                              certdax-acme-server reachable from the lego host{' '}
+                              <span className="text-violet-500 font-normal">
+                                (optional, ip[:53] — keeps lego's pre-check working for private TLDs)
+                              </span>
+                            </label>
+                            <input
+                              type="text"
+                              value={legoResolverHost}
+                              onChange={(e) => setLegoResolverHost(e.target.value)}
+                              placeholder="10.0.0.5  or  resolver.lan:53"
+                              className="w-full px-2 py-1 border border-violet-200 rounded text-[11px] font-mono outline-none focus:ring-1 focus:ring-violet-400"
+                            />
+                          </div>
                           <div className="flex flex-wrap items-center gap-2 pt-1">
                             <button
                               type="button"
@@ -1725,14 +1760,23 @@ ACME_DNS_API_BASE=${apiBase} \\
 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\
 lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com ${legoFlags} ${legoArgs} run`}
                         </code>
-                        {hasPrivateTld && (
+                        {hasPrivateTld && !normalisedResolvers && (
                           <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mt-2">
                             <strong>Private TLD detected.</strong> Added{' '}
                             <code>--dns.disable-cp</code> so lego skips the public-resolver
                             SOA pre-check (which always returns NXDOMAIN for{' '}
                             <code>.home</code>, <code>.local</code>, <code>.lan</code>,{' '}
-                            <code>.internal</code>, etc.). The TXT record is still written
-                            to CertDax — only the cosmetic propagation check is bypassed.
+                            <code>.internal</code>, etc.). For a real propagation check,
+                            fill in the resolver host above so lego queries{' '}
+                            <code>certdax-acme-server</code> directly.
+                          </p>
+                        )}
+                        {normalisedResolvers && (
+                          <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1.5 mt-2">
+                            Pre-check enabled via{' '}
+                            <code>--dns.resolvers {normalisedResolvers}</code>. lego will
+                            verify the TXT record against{' '}
+                            <code>certdax-acme-server</code> instead of public DNS.
                           </p>
                         )}
                         <p className="text-[11px] text-violet-600/80 mt-2">

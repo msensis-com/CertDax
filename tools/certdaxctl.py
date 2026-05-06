@@ -169,7 +169,18 @@ def cmd_eab_create(args: argparse.Namespace) -> int:
         has_private = any(
             d.rsplit(".", 1)[-1].lower() in private_tlds for d in deduped
         )
-        dns_flag = "--dns acme-dns --dns.disable-cp" if has_private else "--dns acme-dns"
+        resolver = (args.resolver or "").strip()
+        if resolver:
+            normalised = ",".join(
+                (h if ":" in h else f"{h}:53")
+                for h in (s.strip() for s in resolver.split(","))
+                if h
+            )
+            dns_flag = f"--dns acme-dns --dns.resolvers {normalised}"
+        else:
+            dns_flag = (
+                "--dns acme-dns --dns.disable-cp" if has_private else "--dns acme-dns"
+            )
         sys.stderr.write("\n# Environment for lego:\n")
         sys.stderr.write(f"export ACME_DNS_STORAGE_PATH={args.output}\n")
         if directory:
@@ -188,9 +199,14 @@ def cmd_eab_create(args: argparse.Namespace) -> int:
                 + " ".join(f"-d {d}" for d in deduped)
                 + " run\n"
             )
-            if has_private:
+            if resolver:
                 sys.stderr.write(
-                    "# (--dns.disable-cp added: private TLD detected, skipping SOA pre-check)\n"
+                    f"# (--dns.resolvers {normalised}: pre-check goes via certdax-acme-server)\n"
+                )
+            elif has_private:
+                sys.stderr.write(
+                    "# (--dns.disable-cp added: private TLD detected, skipping SOA pre-check.\n"
+                    "#  pass --resolver <ip> to keep the pre-check via certdax-acme-server)\n"
                 )
     return 0
 
@@ -246,6 +262,17 @@ def main() -> int:
         "--print-env",
         action="store_true",
         help="also print ACME_DNS_API_BASE / ACME_DNS_STORAGE_PATH on stderr",
+    )
+    create.add_argument(
+        "--resolver",
+        default="",
+        help=(
+            "ip[:port] (or comma-separated list) of certdax-acme-server "
+            "reachable from this host. When set the example lego command "
+            "uses --dns.resolvers so the pre-check is satisfied for "
+            "private TLDs; otherwise --dns.disable-cp is added when a "
+            "private TLD is in the domain set."
+        ),
     )
     create.set_defaults(func=cmd_eab_create)
 
