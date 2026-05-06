@@ -504,6 +504,15 @@ def _migrate_db():
                 )
             """))
 
+    # --- ACME EAB: encrypted HMAC for re-display (RFC 0002) ---
+    if "acme_eab_credentials" in inspector.get_table_names():
+        existing_cols = {c["name"] for c in inspector.get_columns("acme_eab_credentials")}
+        if "hmac_ciphertext" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE acme_eab_credentials ADD COLUMN hmac_ciphertext TEXT"
+                ))
+
 
 def init_db():
     import app.models  # noqa: F401

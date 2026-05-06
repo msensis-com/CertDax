@@ -19,6 +19,8 @@ from app.models.notification import Notification
 from app.models.audit_log import AuditLog
 from app.models.monthly_report import MonthlyReport
 from app.models.acme_eab import AcmeEabCredential
+from app.models.acme_dns_record import AcmeDnsRecord
+from app.models.acme_activity import AcmeActivity
 
 __all__ = [
     "Group",
@@ -45,4 +47,6 @@ __all__ = [
     "AuditLog",
     "MonthlyReport",
     "AcmeEabCredential",
+    "AcmeDnsRecord",
+    "AcmeActivity",
 ]
