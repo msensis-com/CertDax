@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.6 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): lighten violet/purple info panels in dark mode (3a716b6d6)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.5...v2.17.6)
+
+---
+
+
 ## v2.17.5 — 2026-05-06
 
 ### 🐛 Fixes
