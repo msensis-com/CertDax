@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.4 — 2026-05-06
+
+### 🐛 Fixes
+- fix(acme): close dns_resolver IP-drift window with pre-flight check on EAB mint (2dc5603a8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.23.3...v2.23.4)
+
+---
+
+
 ## v2.23.3 — 2026-05-06
 
 ### ✨ Features
