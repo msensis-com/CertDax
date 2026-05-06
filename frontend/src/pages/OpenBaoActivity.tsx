@@ -16,15 +16,15 @@ interface CategoryMeta {
 }
 
 const CATEGORY_META: CategoryMeta[] = [
-  { key: 'pki_issue', label: 'PKI issue', cls: 'bg-emerald-100 text-emerald-800' },
-  { key: 'pki_revoke', label: 'PKI revoke', cls: 'bg-amber-100 text-amber-800' },
-  { key: 'pki_crl', label: 'PKI CRL', cls: 'bg-amber-100 text-amber-700' },
-  { key: 'auth_login', label: 'Auth login', cls: 'bg-sky-100 text-sky-800' },
-  { key: 'auth_failure', label: 'Auth failure', cls: 'bg-red-100 text-red-800' },
-  { key: 'kv', label: 'KV', cls: 'bg-violet-100 text-violet-800' },
-  { key: 'seal', label: 'Seal', cls: 'bg-slate-200 text-slate-800' },
-  { key: 'policy', label: 'Policy', cls: 'bg-indigo-100 text-indigo-800' },
-  { key: 'other', label: 'Other', cls: 'bg-slate-100 text-slate-700' },
+  { key: 'pki_issue', label: 'PKI issue', cls: 'bg-emerald-50 text-emerald-600' },
+  { key: 'pki_revoke', label: 'PKI revoke', cls: 'bg-amber-50 text-amber-600' },
+  { key: 'pki_crl', label: 'PKI CRL', cls: 'bg-amber-50 text-amber-600' },
+  { key: 'auth_login', label: 'Auth login', cls: 'bg-blue-50 text-blue-600' },
+  { key: 'auth_failure', label: 'Auth failure', cls: 'bg-red-50 text-red-600' },
+  { key: 'kv', label: 'KV', cls: 'bg-violet-50 text-violet-600' },
+  { key: 'seal', label: 'Seal', cls: 'bg-slate-100 text-slate-700' },
+  { key: 'policy', label: 'Policy', cls: 'bg-indigo-50 text-indigo-600' },
+  { key: 'other', label: 'Other', cls: 'bg-slate-50 text-slate-600' },
 ];
 
 interface OpenBaoEvent {
