@@ -43,6 +43,10 @@ spec:
               value: ":8053"
             - name: CERTDAX_ACME_RESOLVER_DOMAIN
               value: {{ .Values.acmeServer.resolverDomain | quote }}
+            {{- with .Values.acmeServer.resolverIP }}
+            - name: CERTDAX_ACME_RESOLVER_IP
+              value: {{ . | quote }}
+            {{- end }}
           ports:
             - name: dns-udp
               containerPort: 53
