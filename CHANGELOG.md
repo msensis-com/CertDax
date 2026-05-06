@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.18.0 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): subtle pastel pills in dark mode (mirror light theme) (76cb9458f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.10...v2.18.0)
+
+---
+
+
 ## v2.17.10 — 2026-05-06
 
 ### 🐛 Fixes
