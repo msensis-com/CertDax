@@ -233,6 +233,13 @@ services:
       # disables the resolver lookup endpoint; set on both the
       # backend and the certdax-acme-server containers identically.
       CERTDAX_ACME_SERVER_TOKEN: ${CERTDAX_ACME_SERVER_TOKEN:-}
+      # Hostname:port of the bundled ACME DNS resolver service that
+      # OpenBao should consult when validating dns-01 challenges.
+      # The backend resolves this to an IP literal at write time
+      # because OpenBao's pki_acme/config/acme rejects hostnames.
+      # Override only if you run a custom DNS that must be authoritative
+      # for ``_acme-challenge.*`` instead.
+      CERTDAX_ACME_DNS_RESOLVER: ${CERTDAX_ACME_DNS_RESOLVER:-certdax-acme-server:53}
     depends_on:
       db:
         condition: service_healthy
