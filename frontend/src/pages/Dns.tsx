@@ -405,14 +405,14 @@ export default function Dns() {
                         <tr
                           key={r.id}
                           className={`border-t border-slate-100 ${
-                            isSystem ? 'text-slate-500 bg-slate-50/60' : 'text-slate-800'
+                            isSystem ? 'text-slate-400 italic' : 'text-slate-800'
                           }`}
                         >
                           <td className="py-2 pr-2 font-mono">{r.name}</td>
                           <td className="py-2 pr-2">
                             {r.type}
                             {isSystem && (
-                              <span className="ml-2 inline-block text-[10px] uppercase tracking-wide bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
+                              <span className="ml-2 inline-block text-[10px] uppercase tracking-wide bg-slate-100 text-slate-500 border border-slate-200 px-1.5 py-0.5 rounded not-italic">
                                 auto
                               </span>
                             )}
