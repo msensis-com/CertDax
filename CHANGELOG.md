@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.20.2 — 2026-05-06
+
+### 🐛 Fixes
+- fix(dns): allow '@' as CNAME target shorthand for zone apex (7fe7109c2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.20.1...v2.20.2)
+
+---
+
+
 ## v2.20.1 — 2026-05-06
 
 ### 🐛 Fixes
