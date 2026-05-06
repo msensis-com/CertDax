@@ -71,6 +71,7 @@ $installBootstrapUrl = ''
 $streamProxyEnabled = 'false'
 $streamProxyTrustedIps = ''
 $streamProxyBind = ''
+$acmeResolverIp = ''
 
 if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
     Write-Host ''
@@ -162,6 +163,54 @@ if ([Environment]::UserInteractive -and -not $env:NON_INTERACTIVE) {
     } else {
         Write-Host 'Skipping stream-proxy setup; agent mTLS stays on :8443/:10443 only.'
     }
+
+    # ── Internal ACME resolver IP picker ──────────────────────────
+    # The bundled certdax-acme-server hands out A/AAAA glue for
+    # ns.<zone> so lego's authoritative-NS pre-flight works on
+    # private TLDs. The glue must point at this host's reachable
+    # IP, not a Docker-bridge IP. Enumerate interfaces and let the
+    # operator pick one.
+    Write-Host ''
+    Write-Host 'The Internal ACME server hands out DNS glue records pointing'
+    Write-Host 'at this machine so lego can find its authoritative NS. Pick'
+    Write-Host 'the IP this host is reachable on from clients running lego:'
+    Write-Host ''
+    $candidates = @()
+    try {
+        $candidates = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
+            Where-Object {
+                $_.IPAddress -notlike '127.*' -and
+                $_.IPAddress -notlike '169.254.*' -and
+                $_.PrefixOrigin -ne 'WellKnown' -and
+                $_.AddressState -eq 'Preferred'
+            } |
+            Sort-Object InterfaceAlias |
+            Select-Object InterfaceAlias, IPAddress
+    } catch {
+        # Get-NetIPAddress isn't available (older Windows / non-Windows
+        # PowerShell on macOS). Fall through with empty list.
+    }
+    if ($candidates.Count -gt 0) {
+        for ($i = 0; $i -lt $candidates.Count; $i++) {
+            $c = $candidates[$i]
+            Write-Host ("  {0}) {1,-30} -> {2}" -f ($i + 1), $c.InterfaceAlias, $c.IPAddress)
+        }
+        Write-Host '  s) Skip (configure later in .env)'
+        $reply = Read-Host 'Selection [s]'
+        if ($reply -and $reply -ne 's' -and $reply -ne 'S') {
+            $idx = 0
+            if ([int]::TryParse($reply, [ref]$idx) -and $idx -ge 1 -and $idx -le $candidates.Count) {
+                $acmeResolverIp = $candidates[$idx - 1].IPAddress
+                Write-Host "Configured: CERTDAX_ACME_RESOLVER_IP=$acmeResolverIp"
+            } else {
+                Write-Host 'Invalid selection; skipping.'
+            }
+        } else {
+            Write-Host 'Skipping; set CERTDAX_ACME_RESOLVER_IP later in .env to enable lego pre-flight.'
+        }
+    } else {
+        Write-Host 'Could not enumerate IPv4 interfaces. Set CERTDAX_ACME_RESOLVER_IP manually in .env.'
+    }
 }
 
 if (Test-Path -LiteralPath $Target) {
@@ -179,6 +228,7 @@ $replacements = @{
     '^INSTALL_BOOTSTRAP_URL=' = "INSTALL_BOOTSTRAP_URL=$installBootstrapUrl"
     '^STREAM_PROXY_ENABLED='  = "STREAM_PROXY_ENABLED=$streamProxyEnabled"
     '^STREAM_PROXY_TRUSTED_IPS=' = "STREAM_PROXY_TRUSTED_IPS=$streamProxyTrustedIps"
+    '^CERTDAX_ACME_RESOLVER_IP=' = "CERTDAX_ACME_RESOLVER_IP=$acmeResolverIp"
 }
 
 # Read the example file line-by-line so comments + ordering are preserved.

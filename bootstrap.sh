@@ -73,6 +73,7 @@ INSTALL_BOOTSTRAP_URL=""
 STREAM_PROXY_ENABLED="false"
 STREAM_PROXY_TRUSTED_IPS=""
 STREAM_PROXY_BIND=""
+ACME_RESOLVER_IP=""
 
 if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
   echo
@@ -179,6 +180,46 @@ if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
       echo "Skipping stream-proxy setup; agent mTLS stays on :8443/:10443 only."
       ;;
   esac
+
+  # ── Internal ACME resolver IP picker ──────────────────────────────
+  # The bundled certdax-acme-server hands out A/AAAA glue for
+  # ``ns.<zone>`` so lego's "resolve the authoritative NS" pre-flight
+  # works on private TLDs. The glue must point at this host's
+  # reachable IP, not a Docker-bridge IP. Walk through the host's
+  # interfaces and let the operator pick one.
+  echo
+  echo "The Internal ACME server hands out DNS glue records pointing"
+  echo "at this machine so lego can find its authoritative NS. Pick"
+  echo "the IP this host is reachable on from clients running lego:"
+  echo
+  iface_list=""
+  if command -v ip >/dev/null 2>&1; then
+    iface_list=$(ip -o -4 addr show scope global 2>/dev/null \
+      | awk '{split($4,a,"/"); print NR") "$2" -> "a[1]}')
+  elif command -v ifconfig >/dev/null 2>&1; then
+    iface_list=$(ifconfig 2>/dev/null \
+      | awk '/^[a-z]/ {ifn=$1; sub(":","",ifn)} /inet / && $2 != "127.0.0.1" {print NR") "ifn" -> "$2}')
+  fi
+  if [ -n "$iface_list" ]; then
+    echo "$iface_list"
+    echo "  s) Skip (configure later in .env)"
+    printf 'Selection [s]: '
+    read -r reply
+    if [ -n "$reply" ] && [ "$reply" != "s" ] && [ "$reply" != "S" ]; then
+      ACME_RESOLVER_IP=$(printf '%s\n' "$iface_list" \
+        | awk -v want="$reply" '{ n=$1; sub(/\)/,"",n); if (n==want) { print $4; exit } }')
+      if [ -z "$ACME_RESOLVER_IP" ]; then
+        echo "Invalid selection; skipping."
+      else
+        echo "Configured: CERTDAX_ACME_RESOLVER_IP=${ACME_RESOLVER_IP}"
+      fi
+    else
+      echo "Skipping; set CERTDAX_ACME_RESOLVER_IP later in .env to enable lego pre-flight."
+    fi
+  else
+    echo "Could not enumerate interfaces (ip/ifconfig missing). Skipping;"
+    echo "set CERTDAX_ACME_RESOLVER_IP manually in .env."
+  fi
 fi
 
 if [ -f "$TARGET" ]; then
@@ -213,6 +254,7 @@ awk \
   -v spe="$STREAM_PROXY_ENABLED_ESC" \
   -v spt="$STREAM_PROXY_TRUSTED_IPS_ESC" \
   -v spb="$STREAM_PROXY_BIND_ESC" \
+  -v arip="$(escape "$ACME_RESOLVER_IP")" \
   '
   /^SECRET_KEY=/             { print "SECRET_KEY=" sk; next }
   /^DB_PASSWORD=/            { print "DB_PASSWORD=" dbp; next }
@@ -225,6 +267,7 @@ awk \
   /^STREAM_PROXY_TRUSTED_IPS=/ { print "STREAM_PROXY_TRUSTED_IPS=" spt; next }
   /^# *STREAM_PROXY_BIND=/   { if (spb != "") print "STREAM_PROXY_BIND=" spb; else print; next }
   /^STREAM_PROXY_BIND=/      { if (spb != "") print "STREAM_PROXY_BIND=" spb; else print; next }
+  /^CERTDAX_ACME_RESOLVER_IP=/ { print "CERTDAX_ACME_RESOLVER_IP=" arip; next }
   { print }
   ' "$EXAMPLE" > "$TARGET"
 
