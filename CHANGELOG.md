@@ -12,6 +12,18 @@
 ---
 
 
+## v2.17.10 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): white text for -600 pill combinations + visible table headers (7c3ed99e6)
+- fix(frontend): make table headers visible in dark mode (43340686a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.9...v2.17.10)
+
+---
+
+
 ## v2.17.9 — 2026-05-06
 
 ### 🐛 Fixes
