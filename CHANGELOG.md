@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.8 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): brighten muted icons + clean autofill on enabled inputs (9b26b6f99)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.7...v2.17.8)
+
+---
+
+
 ## v2.17.7 — 2026-05-06
 
 ### 🐛 Fixes
