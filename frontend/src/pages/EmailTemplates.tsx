@@ -629,7 +629,7 @@ export default function EmailTemplates() {
                   </div>
 
                   {previewKey === tpl.key ? (
-                    <div className="border border-slate-300 rounded-lg p-4 bg-white min-h-[200px]">
+                    <div className="email-preview border border-slate-300 rounded-lg p-4 bg-white min-h-[200px]">
                       <div
                         dangerouslySetInnerHTML={{
                           __html: renderPreview(editBody),
