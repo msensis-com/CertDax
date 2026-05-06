@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): brighten dark-mode page bg + accent pills (4620b8192)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.0...v2.17.1)
+
+---
+
+
 ## v2.17.0 — 2026-05-06
 
 ### ✨ Features
