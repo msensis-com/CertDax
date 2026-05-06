@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.14.0 — 2026-05-06
+
+### ✨ Features
+- feat(dns): operator-managed authoritative zones + 2-slot forwarder mode (ef80a33af)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.6...v2.14.0)
+
+---
+
+
 ## v2.13.6 — 2026-05-06
 
 ### 🐛 Fixes
