@@ -150,10 +150,29 @@ def cmd_eab_create(args: argparse.Namespace) -> int:
 
     if args.print_env:
         directory = result.get("acme_directory", "")
+        # Detect private TLDs the way the dashboard does — lego does a
+        # public-resolver SOA pre-check before /update and aborts on
+        # NXDOMAIN, which always happens for .home / .local / .lan /
+        # .internal / .corp / .test. Append --dns.disable-cp for
+        # those so the pre-check is skipped (the TXT itself still
+        # lands at CertDax).
+        private_tlds = {
+            "home",
+            "local",
+            "lan",
+            "internal",
+            "corp",
+            "test",
+            "intranet",
+            "private",
+        }
+        has_private = any(
+            d.rsplit(".", 1)[-1].lower() in private_tlds for d in deduped
+        )
+        dns_flag = "--dns acme-dns --dns.disable-cp" if has_private else "--dns acme-dns"
         sys.stderr.write("\n# Environment for lego:\n")
         sys.stderr.write(f"export ACME_DNS_STORAGE_PATH={args.output}\n")
         if directory:
-            # ACME_DNS_API_BASE is colocated with the directory host.
             from urllib.parse import urlparse
 
             host = urlparse(directory)
@@ -163,10 +182,16 @@ def cmd_eab_create(args: argparse.Namespace) -> int:
             sys.stderr.write(f"# lego --server {directory} --eab \\\n")
             sys.stderr.write(f"#      --kid {kid} --hmac {hmac_key} \\\n")
             sys.stderr.write(
-                "#      --email ops@example.com --dns acme-dns "
+                "#      --email ops@example.com "
+                + dns_flag
+                + " "
                 + " ".join(f"-d {d}" for d in deduped)
                 + " run\n"
             )
+            if has_private:
+                sys.stderr.write(
+                    "# (--dns.disable-cp added: private TLD detected, skipping SOA pre-check)\n"
+                )
     return 0
 
 

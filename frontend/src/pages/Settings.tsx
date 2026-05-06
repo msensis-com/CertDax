@@ -1588,6 +1588,30 @@ export default function Settings() {
                     );
                     const storageJson = JSON.stringify(storage, null, 2);
                     const legoArgs = domains.map((d) => `-d ${d}`).join(' ');
+                    // Detect non-public TLDs. lego performs a SOA
+                    // pre-check against public resolvers before it
+                    // even calls /update; for .home / .local / .lan /
+                    // .internal / .corp / .test that lookup returns
+                    // NXDOMAIN and the run aborts before CertDax ever
+                    // sees the challenge. --dns.disable-cp skips the
+                    // pre-check for those zones.
+                    const PRIVATE_TLDS = new Set([
+                      'home',
+                      'local',
+                      'lan',
+                      'internal',
+                      'corp',
+                      'test',
+                      'intranet',
+                      'private',
+                    ]);
+                    const hasPrivateTld = domains.some((d) => {
+                      const tld = d.split('.').pop() || '';
+                      return PRIVATE_TLDS.has(tld.toLowerCase());
+                    });
+                    const legoFlags = hasPrivateTld
+                      ? '--dns acme-dns --dns.disable-cp'
+                      : '--dns acme-dns';
                     const downloadJson = () => {
                       const blob = new Blob([storageJson + '\n'], {
                         type: 'application/json',
@@ -1699,8 +1723,18 @@ EOF
 # 2. Run lego — registration is skipped because the storage file is pre-populated:
 ACME_DNS_API_BASE=${apiBase} \\
 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\
-lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns ${legoArgs} run`}
+lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com ${legoFlags} ${legoArgs} run`}
                         </code>
+                        {hasPrivateTld && (
+                          <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mt-2">
+                            <strong>Private TLD detected.</strong> Added{' '}
+                            <code>--dns.disable-cp</code> so lego skips the public-resolver
+                            SOA pre-check (which always returns NXDOMAIN for{' '}
+                            <code>.home</code>, <code>.local</code>, <code>.lan</code>,{' '}
+                            <code>.internal</code>, etc.). The TXT record is still written
+                            to CertDax — only the cosmetic propagation check is bypassed.
+                          </p>
+                        )}
                         <p className="text-[11px] text-violet-600/80 mt-2">
                           The <code>fulldomain</code> for each entry is{' '}
                           <code>_acme-challenge.&lt;your-domain&gt;</code> — CertDax keys TXT
