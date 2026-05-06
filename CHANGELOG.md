@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.15.0 — 2026-05-06
+
+### ✨ Features
+- feat: openbao activity dashboard + dns-01 lego example (f968073ef)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.14.0...v2.15.0)
+
+---
+
+
 ## v2.14.0 — 2026-05-06
 
 ### ✨ Features
