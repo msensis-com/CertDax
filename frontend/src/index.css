@@ -209,6 +209,7 @@ html.dark .bg-red-50\/40 { background-color: rgb(127 29 29 / 0.55); }
 html.dark .bg-red-50\/50 { background-color: rgb(127 29 29 / 0.65); }
 html.dark .bg-amber-50\/40 { background-color: rgb(120 53 15 / 0.55); }
 html.dark .bg-emerald-50\/40 { background-color: rgb(6 78 59 / 0.55); }
+html.dark .bg-emerald-50\/50 { background-color: rgb(6 78 59 / 0.65); }
 html.dark .bg-rose-50 { background-color: #9f1239; }      /* rose-800 */
 html.dark .bg-rose-100 { background-color: #be123c; }     /* rose-700 */
 html.dark .bg-pink-50 { background-color: #9d174d; }      /* pink-800 */
