@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.0 — 2026-05-06
+
+### ✨ Features
+- feat: OpenBao audit polish + activity PDF export + dark-mode fixes (9772830ce)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.16.0...v2.17.0)
+
+---
+
+
 ## v2.16.0 — 2026-05-06
 
 ### ✨ Features
