@@ -22,6 +22,7 @@ from app.models.acme_eab import AcmeEabCredential
 from app.models.acme_dns_record import AcmeDnsRecord
 from app.models.acme_activity import AcmeActivity
 from app.models.dns_zone import DnsZone, DnsRecord
+from app.models.openbao_event import OpenBaoEvent, OpenBaoAuditCursor
 
 __all__ = [
     "Group",
@@ -52,4 +53,6 @@ __all__ = [
     "AcmeActivity",
     "DnsZone",
     "DnsRecord",
+    "OpenBaoEvent",
+    "OpenBaoAuditCursor",
 ]

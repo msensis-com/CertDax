@@ -22,6 +22,7 @@ from app.api.audit_logs import router as audit_logs_router
 from app.api.acme_eab import router as acme_eab_router
 from app.api.internal_acme_dns import router as internal_acme_dns_router
 from app.api.internal_dns import router as internal_dns_router
+from app.api.openbao_events import router as openbao_events_router
 
 api_router = APIRouter()
 api_router.include_router(setup_router, prefix="/setup", tags=["setup"])
@@ -46,3 +47,4 @@ api_router.include_router(audit_logs_router, prefix="/audit-logs", tags=["audit-
 api_router.include_router(acme_eab_router, prefix="/acme/eab", tags=["acme-eab"])
 api_router.include_router(internal_acme_dns_router, prefix="/internal-acme", tags=["internal-acme"])
 api_router.include_router(internal_dns_router, prefix="/internal-dns", tags=["internal-dns"])
+api_router.include_router(openbao_events_router, prefix="/openbao-events", tags=["openbao-events"])

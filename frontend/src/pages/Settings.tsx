@@ -1533,13 +1533,23 @@ export default function Settings() {
                   </div>
                 )}
                 <div className="text-xs text-violet-700 mt-3 pt-3 border-t border-violet-200">
-                  <p className="font-medium mb-1">Example lego command (tls-alpn-01):</p>
+                  <p className="font-medium mb-1">Example lego command (dns-01 via the built-in acme-dns resolver):</p>
                   <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
-                    {`lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --tls -d example.com run`}
+                    {`ACME_DNS_API_BASE=http://certdax-acme-server:8053 \\
+ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\
+lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns -d example.com run`}
                   </code>
                   <p className="text-[11px] text-violet-600/80 mt-2">
-                    For <code>dns-01</code> challenges, configure an <strong>ACME-DNS</strong> provider on the Providers page pointing at the built-in resolver (<code>http://certdax-acme-server:8053</code>) using this KID/HMAC, or any compatible joohoi/acme-dns instance.
+                    No port 443 needed on the target host. <code>ACME_DNS_API_BASE</code> must be reachable from the
+                    machine running lego — point it at the bundled <code>certdax-acme-server</code> (Compose default
+                    above) or any other <code>joohoi/acme-dns</code>-compatible endpoint.
                   </p>
+                  <details className="mt-2">
+                    <summary className="cursor-pointer font-medium">Alternative: tls-alpn-01 (binds :443 on the target host)</summary>
+                    <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap mt-1">
+                      {`lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --tls -d example.com run`}
+                    </code>
+                  </details>
                 </div>
               </div>
             </div>
