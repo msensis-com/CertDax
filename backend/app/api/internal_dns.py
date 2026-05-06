@@ -84,6 +84,13 @@ def _validate_value(rtype: str, value: str) -> str:
         except ValueError as e:
             raise HTTPException(status_code=400, detail="Invalid IPv6 address.") from e
     elif rtype == "CNAME":
+        # Accept "@" as shorthand for the zone apex (standard zone-file
+        # convention). The caller is expected to expand it to the
+        # actual zone name before storing — here we just permit the
+        # token to make it past validation; expansion happens in
+        # create_record / update_record.
+        if v == "@":
+            return v
         if not HOSTNAME_RE.match(v.rstrip(".")):
             raise HTTPException(status_code=400, detail="Invalid CNAME target.")
         v = v.rstrip(".")
@@ -347,6 +354,8 @@ def create_record(
         raise HTTPException(status_code=404, detail="Zone not found.")
     name = _clean_label(body.name)
     value = _validate_value(body.type, body.value)
+    if body.type == "CNAME" and value == "@":
+        value = z.name
     # CNAME and other types can't coexist on the same name (RFC 1034).
     same_name = [r for r in z.records if r.name == name]
     if any(r.type == "CNAME" for r in same_name) and body.type != "CNAME":
@@ -395,7 +404,10 @@ def update_record(
     if rec is None:
         raise HTTPException(status_code=404, detail="Record not found.")
     if body.value is not None:
-        rec.value = _validate_value(rec.type, body.value)
+        new_value = _validate_value(rec.type, body.value)
+        if rec.type == "CNAME" and new_value == "@":
+            new_value = rec.zone.name
+        rec.value = new_value
     if body.ttl is not None:
         rec.ttl = body.ttl
     db.commit()
