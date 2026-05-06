@@ -127,10 +127,20 @@ def configure_acme(
             "default_directory_policy": "role:acme",
             "eab_policy": "always-required",
             "allowed_challenges": challenges,
-            # Always send the resolver so we can clear it when the
-            # operator empties the field. Empty string = system
-            # resolver (OpenBao default).
-            "dns_resolver": (dns_resolver or "").strip(),
+            # OpenBao validates each ``_acme-challenge.*`` TXT itself
+            # before issuing the cert. By default it asks the
+            # container's system DNS (``127.0.0.11`` under Docker),
+            # which doesn't know about operator-managed private
+            # zones served by the bundled resolver. Default to the
+            # in-cluster service name so the validation just works
+            # out of the box; the operator can override via the
+            # ``CERTDAX_ACME_DNS_RESOLVER`` env var for non-Compose
+            # deployments.
+            "dns_resolver": (
+                (dns_resolver or "").strip()
+                or settings.CERTDAX_ACME_DNS_RESOLVER
+                or "acme-server:53"
+            ),
         }
         client.write_data(f"{mount}/config/acme", data=acme_config)
         _set_marker(True)
