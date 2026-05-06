@@ -1,12 +1,14 @@
 import json
+from urllib.parse import urlparse
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, visible_group_ids
+from app.config import settings as app_settings
 from app.database import get_db
 from app.models.ca_group_account import CaGroupAccount
 from app.models.certificate import Certificate, CertificateAuthority
@@ -293,10 +295,61 @@ class AcmeDnsRegisterResponse(BaseModel):
     fulldomain: str
 
 
+def _api_base_is_self(api_base: str, request: Request) -> bool:
+    """Detect whether ``api_base`` points at the bundled CertDax host.
+
+    True when the api_base hostname matches the request's own host
+    (the dashboard is making the call from the same origin) — that
+    means the operator typed our public URL into the form and we
+    should mint a UUID-mode account locally instead of issuing a
+    real HTTP /register that would 410.
+    """
+    try:
+        parsed = urlparse(api_base)
+    except Exception:
+        return False
+    if not parsed.hostname:
+        return False
+    own = (request.url.hostname or "").lower()
+    return parsed.hostname.lower() == own
+
+
+async def _mint_bundled_acmedns_account(
+    *, user: User, request: Request, db: Session
+) -> "AcmeDnsRegisterResponse":
+    """Create a UUID-mode account and return it in /register shape.
+
+    Reuses the same code path as ``POST /api/acmedns/accounts`` so
+    auditing, validation, and credential generation all match.
+    """
+    # Local import to avoid a circular import at module load time
+    # (acmedns_accounts imports from this app and vice-versa via
+    # the router registration in app.api.router).
+    from app.api.acmedns_accounts import (
+        AcmeDnsAccountCreateRequest,
+        create_account,
+    )
+
+    created = create_account(
+        req=AcmeDnsAccountCreateRequest(label="bundled-register"),
+        request=request,
+        user=user,
+        db=db,
+    )
+    return AcmeDnsRegisterResponse(
+        username=created.username,
+        password=created.password,
+        subdomain=created.subdomain,
+        fulldomain=created.fulldomain,
+    )
+
+
 @router.post("/dns/acmedns/register", response_model=AcmeDnsRegisterResponse)
 async def register_acmedns_account(
     req: AcmeDnsRegisterRequest,
+    request: Request,
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     api_base = req.api_base.strip().rstrip("/")
     if not api_base:
@@ -306,6 +359,14 @@ async def register_acmedns_account(
             status_code=400,
             detail="api_base must start with http:// or https://",
         )
+
+    # ----- bundled-mode short-circuit (RFC 0003) -----
+    # When the operator points at the bundled CertDax acme-dns server
+    # we mint a UUID-mode account directly in the database instead of
+    # calling our own /register endpoint over HTTP (which would just
+    # 410 — the bundled server has no joohoi-style /register handler).
+    if app_settings.CERTDAX_ACMEDNS_AUTH_ZONE and _api_base_is_self(api_base, request):
+        return await _mint_bundled_acmedns_account(user=user, request=request, db=db)
 
     payload: dict = {}
     if req.allowfrom:

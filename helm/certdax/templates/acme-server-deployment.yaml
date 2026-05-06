@@ -47,6 +47,10 @@ spec:
             - name: CERTDAX_ACME_RESOLVER_IP
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.acmeServer.acmednsAuthZone }}
+            - name: CERTDAX_ACMEDNS_AUTH_ZONE
+              value: {{ . | quote }}
+            {{- end }}
           ports:
             - name: dns-udp
               containerPort: 53
