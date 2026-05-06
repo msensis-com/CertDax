@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.9 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): dark-mode tint for unread notification rows (73060deab)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.8...v2.17.9)
+
+---
+
+
 ## v2.17.8 — 2026-05-06
 
 ### 🐛 Fixes
