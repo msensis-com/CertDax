@@ -148,6 +148,13 @@ spec:
             # always succeeds, regardless of release name.
             - name: CERTDAX_ACME_DNS_RESOLVER
               value: "{{ include "certdax.fullname" . }}-acme-server.{{ .Release.Namespace }}.svc.cluster.local:53"
+            {{- with .Values.acmeServer.acmednsAuthZone }}
+            # Joohoi-mode auth-zone (RFC 0003). Backend uses this to
+            # mint UUID-mode acme-dns accounts and to advertise the
+            # bundled register flow on the dashboard.
+            - name: CERTDAX_ACMEDNS_AUTH_ZONE
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- with .Values.backend.extraEnv }}
             # Extra env from values.yaml backend.extraEnv (e.g.

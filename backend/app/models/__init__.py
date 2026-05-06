@@ -24,6 +24,7 @@ from app.models.acme_activity import AcmeActivity
 from app.models.dns_zone import DnsZone, DnsRecord
 from app.models.openbao_event import OpenBaoEvent, OpenBaoAuditCursor
 from app.models.domain_ownership import DomainOwnershipToken
+from app.models.acmedns_account import AcmeDnsAccount
 
 __all__ = [
     "Group",
@@ -56,4 +57,6 @@ __all__ = [
     "DnsRecord",
     "OpenBaoEvent",
     "OpenBaoAuditCursor",
+    "DomainOwnershipToken",
+    "AcmeDnsAccount",
 ]

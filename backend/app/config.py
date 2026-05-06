@@ -127,6 +127,15 @@ class Settings(BaseSettings):
     # cluster network and can't reach the Service by name.
     CERTDAX_ACME_DNS_RESOLVER: str = ""
 
+    # Public auth-zone for joohoi-mode (RFC 0003). When empty (default)
+    # the joohoi flow stays disabled and the API refuses to mint
+    # acme-dns accounts. Set this to the publicly NS-delegated zone
+    # the bundled certdax-acme-server is authoritative for, e.g.
+    # ``auth.certdax.example.com``. Operators then add a single
+    # ``_acme-challenge.<fqdn> CNAME <uuid>.auth.certdax.example.com``
+    # per FQDN.
+    CERTDAX_ACMEDNS_AUTH_ZONE: str = ""
+
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
 

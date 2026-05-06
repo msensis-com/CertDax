@@ -240,6 +240,10 @@ services:
       # Override only if you run a custom DNS that must be authoritative
       # for ``_acme-challenge.*`` instead.
       CERTDAX_ACME_DNS_RESOLVER: ${CERTDAX_ACME_DNS_RESOLVER:-certdax-acme-server:53}
+      # Joohoi-mode auth-zone (RFC 0003). Must match the value the
+      # resolver advertises so /api/acmedns/accounts can mint
+      # ``<uuid>.<auth-zone>`` accounts that are actually answerable.
+      CERTDAX_ACMEDNS_AUTH_ZONE: ${CERTDAX_ACMEDNS_AUTH_ZONE:-}
     depends_on:
       db:
         condition: service_healthy
@@ -361,6 +365,12 @@ services:
       # so lego's pre-flight "resolve the authoritative NS" step
       # works without any extra DNS plumbing on the LAN.
       CERTDAX_ACME_RESOLVER_IP: ${CERTDAX_ACME_RESOLVER_IP:-}
+      # Joohoi-mode auth-zone (RFC 0003). When set, the resolver is
+      # authoritative for this zone and answers TXT for
+      # ``<uuid>.<auth-zone>``. Operators add a one-time CNAME
+      # ``_acme-challenge.<fqdn> -> <uuid>.<auth-zone>`` per FQDN
+      # to use public Let's Encrypt via dns-01.
+      CERTDAX_ACMEDNS_AUTH_ZONE: ${CERTDAX_ACMEDNS_AUTH_ZONE:-}
     ports:
       - "${ACME_RESOLVER_DNS_PORT:-53}:53/udp"
       - "${ACME_RESOLVER_DNS_PORT:-53}:53/tcp"

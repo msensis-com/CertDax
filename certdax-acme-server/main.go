@@ -46,6 +46,7 @@ type config struct {
 	MetricsAddr        string // e.g. ":9090"
 	ResolverDomain     string // e.g. "acme.certdax.intern"
 	ResolverIPs        []net.IP
+	AcmednsAuthZone    string // e.g. "auth.certdax.example.com" (RFC 0003)
 	InsecureSkipVerify bool
 	HTTPClientTimeout  time.Duration
 }
@@ -58,6 +59,7 @@ func loadConfig() (*config, error) {
 		HTTPAddr:           env("CERTDAX_ACME_HTTP_ADDR", ":8053"),
 		MetricsAddr:        env("CERTDAX_ACME_METRICS_ADDR", ":9090"),
 		ResolverDomain:     env("CERTDAX_ACME_RESOLVER_DOMAIN", ""),
+		AcmednsAuthZone:    strings.ToLower(strings.Trim(env("CERTDAX_ACMEDNS_AUTH_ZONE", ""), ". ")),
 		InsecureSkipVerify: env("CERTDAX_TLS_INSECURE_SKIP_VERIFY", "0") == "1",
 		HTTPClientTimeout:  5 * time.Second,
 	}
@@ -216,6 +218,70 @@ func (b *backendClient) ForwardUpdate(ctx context.Context, kid, hmacKey string, 
 	return resp.StatusCode, respBody, nil
 }
 
+// AcmednsUpdate forwards a UUID-mode /update payload to the backend
+// (RFC 0003). The backend verifies the bcrypt password and persists
+// the TXT atomically; the resolver never touches password material.
+func (b *backendClient) AcmednsUpdate(ctx context.Context, username, password, subdomain, txt string) (int, []byte, error) {
+	if b.cfg.ServerToken == "" {
+		return 0, nil, fmt.Errorf("server token not configured")
+	}
+	body, _ := json.Marshal(map[string]string{
+		"username":  username,
+		"password":  password,
+		"subdomain": subdomain,
+		"txt":       txt,
+	})
+	url := strings.TrimRight(b.cfg.BackendURL, "/") + "/api/internal-acme/acmedns/update"
+	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(body)))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, respBody, nil
+}
+
+// AcmednsLookupTXT calls GET /api/internal-acme/acmedns/txt/{uuid}
+// to fetch the active TXT values the DNS handler should serve. A
+// 404 is translated to (nil, nil) — caller renders NXDOMAIN.
+func (b *backendClient) AcmednsLookupTXT(ctx context.Context, uuid string) ([]string, error) {
+	if b.cfg.ServerToken == "" {
+		return nil, nil
+	}
+	url := strings.TrimRight(b.cfg.BackendURL, "/") + "/api/internal-acme/acmedns/txt/" + uuid
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == 404 {
+		return nil, nil
+	}
+	if resp.StatusCode != 200 {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("backend returned %d: %s", resp.StatusCode, string(body))
+	}
+	var out struct {
+		UUID   string   `json:"uuid"`
+		Values []string `json:"values"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out.Values, nil
+}
+
 // ---------------------------------------------------------------------
 // HTTP listener (acme-dns compatible)
 // ---------------------------------------------------------------------
@@ -251,6 +317,23 @@ func (h *httpHandler) update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected {subdomain, txt}", http.StatusBadRequest)
 		return
 	}
+	// Joohoi-mode (RFC 0003): when the X-Api-User looks like a UUID we
+	// hand the request to the dedicated acmedns endpoint, which
+	// verifies the HTTP-Basic password and persists the TXT atomically.
+	// Otherwise we fall through to the EAB-mode forwarder below.
+	if isUUID(kid) {
+		ctx := r.Context()
+		status, respBody, err := h.backend.AcmednsUpdate(ctx, kid, key, payload.Subdomain, payload.Txt)
+		if err != nil {
+			log.Printf("acmedns update: %v", err)
+			http.Error(w, "backend unreachable", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write(respBody)
+		return
+	}
 	status, respBody, err := h.backend.ForwardUpdate(r.Context(), kid, key, body)
 	if err != nil {
 		log.Printf("forward /update: %v", err)
@@ -260,6 +343,28 @@ func (h *httpHandler) update(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	w.Write(respBody)
+}
+
+// isUUID returns true for canonical 8-4-4-4-12 lowercase/uppercase
+// hex UUIDs. Used to discriminate joohoi-mode credentials from
+// EAB-mode KIDs in the /update path without parsing imports.
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (h *httpHandler) health(w http.ResponseWriter, _ *http.Request) {
@@ -413,6 +518,19 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	}
 	q := r.Question[0]
 	name := strings.ToLower(q.Name)
+
+	// ----- joohoi-mode auth-zone (RFC 0003) -----
+	// When CERTDAX_ACMEDNS_AUTH_ZONE is set, we are authoritative for
+	// the entire zone. A TXT query for `<uuid>.<auth-zone>` resolves
+	// to the account's current TXT slots; SOA/NS for the apex are
+	// served locally so resolvers can reach us.
+	if zone := h.cfg.AcmednsAuthZone; zone != "" {
+		fz := dns.Fqdn(zone)
+		if name == fz || strings.HasSuffix(name, "."+fz) {
+			h.serveAuthZone(w, m, r, q, name, fz)
+			return
+		}
+	}
 
 	switch q.Qtype {
 	case dns.TypeSOA:
@@ -587,6 +705,113 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	w.WriteMsg(m)
 }
 
+// serveAuthZone answers queries inside the joohoi auth-zone (RFC 0003).
+//
+// Layout:
+//
+//	<auth-zone>            SOA, NS, optional A/AAAA glue
+//	ns.<auth-zone>         A/AAAA → CERTDAX_ACME_RESOLVER_IP
+//	<uuid>.<auth-zone>     TXT    → backend lookup by uuid
+//
+// Anything else inside the zone returns NXDOMAIN; we never forward
+// queries from inside our own zone.
+func (h *dnsHandler) serveAuthZone(w dns.ResponseWriter, m *dns.Msg, _ *dns.Msg, q dns.Question, name, fz string) {
+	apex := strings.TrimSuffix(fz, ".")
+	nsName := "ns." + fz
+
+	switch q.Qtype {
+	case dns.TypeSOA:
+		if name == fz {
+			m.Answer = append(m.Answer, &dns.SOA{
+				Hdr:     dns.RR_Header{Name: fz, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
+				Ns:      nsName,
+				Mbox:    "hostmaster." + fz,
+				Serial:  uint32(time.Now().Unix()),
+				Refresh: 3600, Retry: 600, Expire: 86400, Minttl: 60,
+			})
+			w.WriteMsg(m)
+			return
+		}
+	case dns.TypeNS:
+		if name == fz {
+			m.Answer = append(m.Answer, &dns.NS{
+				Hdr: dns.RR_Header{Name: fz, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 60},
+				Ns:  nsName,
+			})
+			w.WriteMsg(m)
+			return
+		}
+	case dns.TypeA, dns.TypeAAAA:
+		if name == nsName && len(h.cfg.ResolverIPs) > 0 {
+			for _, ip := range h.cfg.ResolverIPs {
+				if q.Qtype == dns.TypeA && ip.To4() != nil {
+					m.Answer = append(m.Answer, &dns.A{
+						Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+						A:   ip.To4(),
+					})
+				} else if q.Qtype == dns.TypeAAAA && ip.To4() == nil {
+					m.Answer = append(m.Answer, &dns.AAAA{
+						Hdr:  dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 60},
+						AAAA: ip,
+					})
+				}
+			}
+			w.WriteMsg(m)
+			return
+		}
+	case dns.TypeTXT:
+		// Strip the trailing zone (with separating dot) to recover
+		// the host label, which must be a UUID.
+		host := strings.TrimSuffix(strings.TrimSuffix(name, fz), ".")
+		if host != "" && isUUID(host) {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			values, err := h.backend.AcmednsLookupTXT(ctx, host)
+			if err != nil {
+				log.Printf("acmedns lookup %s: %v", host, err)
+				m.Rcode = dns.RcodeServerFailure
+				w.WriteMsg(m)
+				return
+			}
+			if len(values) == 0 {
+				// NOERROR/NODATA — record exists conceptually but has
+				// no current value. NXDOMAIN would also work for lego
+				// but NODATA is more accurate.
+				m.Ns = append(m.Ns, &dns.SOA{
+					Hdr:     dns.RR_Header{Name: fz, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 30},
+					Ns:      nsName,
+					Mbox:    "hostmaster." + fz,
+					Serial:  uint32(time.Now().Unix()),
+					Refresh: 3600, Retry: 600, Expire: 86400, Minttl: 30,
+				})
+				w.WriteMsg(m)
+				return
+			}
+			for _, v := range values {
+				m.Answer = append(m.Answer, &dns.TXT{
+					Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 30},
+					Txt: []string{v},
+				})
+			}
+			w.WriteMsg(m)
+			return
+		}
+	}
+
+	// Anything else under our zone is NXDOMAIN with an authoritative
+	// SOA in the authority section so resolvers cache the negative.
+	m.Rcode = dns.RcodeNameError
+	m.Ns = append(m.Ns, &dns.SOA{
+		Hdr:     dns.RR_Header{Name: fz, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 30},
+		Ns:      nsName,
+		Mbox:    "hostmaster." + fz,
+		Serial:  uint32(time.Now().Unix()),
+		Refresh: 3600, Retry: 600, Expire: 86400, Minttl: 30,
+	})
+	_ = apex
+	w.WriteMsg(m)
+}
+
 // buildRR converts a backend ResolvedAnswer into a miekg/dns RR.
 // Returns nil for malformed answers; the caller drops them silently
 // rather than failing the whole response.
@@ -632,8 +857,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	log.Printf("certdax-acme-server starting: dns=%s http=%s backend=%s domain=%s",
-		cfg.DNSAddr, cfg.HTTPAddr, cfg.BackendURL, cfg.ResolverDomain)
+	log.Printf("certdax-acme-server starting: dns=%s http=%s backend=%s domain=%s acmedns_zone=%s",
+		cfg.DNSAddr, cfg.HTTPAddr, cfg.BackendURL, cfg.ResolverDomain, cfg.AcmednsAuthZone)
 
 	backend := newBackendClient(cfg)
 

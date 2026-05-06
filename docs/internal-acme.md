@@ -126,6 +126,45 @@ lego --server "$CERTDAX_ACME_DIR" \
      --dns acme-dns -d example.com run
 ```
 
+## Public Let's Encrypt via dns-01 (joohoi-mode, RFC 0003)
+
+The bundled resolver also speaks the **joohoi/acme-dns** protocol for
+operators who want certificates from a *public* CA (e.g. Let's
+Encrypt) without exposing CertDax to the internet. Each FQDN gets a
+permanent CNAME pointing into the auth-zone, and that's it — no
+periodic dashboard touches once the CNAME is in place.
+
+### Platform-owner setup (one-time)
+
+1. Pick an auth-zone you own — typically a sub of your CertDax host,
+   e.g. `auth.certdax.example.com`.
+2. At your public DNS provider, delegate the zone to the resolver:
+   - `auth.certdax.example.com.   NS   ns.auth.certdax.example.com.`
+   - `ns.auth.certdax.example.com. A   <resolver-public-ip>`
+3. Set the env var on **both** the backend and `certdax-acme-server`
+   so they agree on the zone:
+   - Compose: `CERTDAX_ACMEDNS_AUTH_ZONE=auth.certdax.example.com`
+   - Helm: `acmeServer.acmednsAuthZone: auth.certdax.example.com`
+4. Expose the resolver's UDP/TCP :53 to the public internet (direct
+   NAT, an L4 load balancer, or a sidecar — your choice).
+
+### Operator workflow (per FQDN)
+
+1. **Providers → Add DNS provider → acme-dns** and click **Register**
+   while the API base is still pointing at your CertDax dashboard
+   host. The dashboard mints a UUID-mode account and shows
+   `username`, `password`, `subdomain`, and the CNAME target
+   (`<uuid>.<auth-zone>`).
+2. Add **one** CNAME at the operator's authoritative DNS:
+   `_acme-challenge.<fqdn>   CNAME   <uuid>.auth.certdax.example.com.`
+3. Issue with lego / cert-manager / Traefik using the credentials
+   from step 1. Future renewals reuse the same CNAME — no further
+   DNS changes required.
+
+EAB-mode (the internal CA path described above) and joohoi-mode
+coexist on the same `/update` endpoint; the resolver dispatches based
+on whether `X-Api-User` is a UUID.
+
 ## Architecture
 
 ```

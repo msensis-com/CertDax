@@ -22,6 +22,7 @@ import asyncio
 import json
 from typing import AsyncIterator
 
+import bcrypt as _bcrypt
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -249,3 +250,208 @@ async def stream_events(
                 sub_task.cancel()
 
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+# ---------------------------------------------------------------------
+# joohoi-mode (RFC 0003)
+#
+# These endpoints back the per-FQDN UUID accounts that operators use
+# for public ACME (e.g. Let's Encrypt) via the bundled DNS server.
+# Authenticated with the same shared resolver token as the EAB
+# lookups above — they are server-to-server only.
+# ---------------------------------------------------------------------
+
+
+class AcmednsLookupResponse(BaseModel):
+    uuid: str
+    username: str
+    password_hash: str
+    fulldomain: str
+
+
+class AcmednsUpdateRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+    subdomain: str = Field(..., min_length=1, max_length=64)
+    txt: str = Field(..., min_length=1, max_length=512)
+
+
+class AcmednsUpdateResponse(BaseModel):
+    uuid: str
+    fulldomain: str
+    txt: str
+
+
+class AcmednsTxtUpdateRequest(BaseModel):
+    txt: str = Field(..., min_length=1, max_length=512)
+
+
+class AcmednsTxtResponse(BaseModel):
+    uuid: str
+    values: list[str]
+
+
+@router.get("/acmedns/lookup/{username}", response_model=AcmednsLookupResponse)
+def acmedns_lookup(
+    username: str,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Resolve a HTTP-Basic ``username`` to its bcrypt hash so the
+    Go server can verify the password without holding the DB itself.
+    """
+    _auth_server_token(authorization)
+    from app.models.acmedns_account import AcmeDnsAccount
+
+    row = (
+        db.query(AcmeDnsAccount)
+        .filter(AcmeDnsAccount.username == username)
+        .filter(AcmeDnsAccount.revoked_at.is_(None))
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    return AcmednsLookupResponse(
+        uuid=row.uuid,
+        username=row.username,
+        password_hash=row.password_hash,
+        fulldomain=row.fulldomain,
+    )
+
+
+@router.post("/acmedns/update", response_model=AcmednsUpdateResponse)
+def acmedns_update(
+    body: AcmednsUpdateRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Verify HTTP-Basic credentials and persist a TXT atomically.
+
+    Called by ``certdax-acme-server`` whenever lego POSTs ``/update``
+    with a UUID-shaped ``X-Api-User``. The Go side does not need to
+    handle bcrypt — only this endpoint touches the password hash.
+
+    ``subdomain`` from the lego payload must equal the account's
+    UUID (joohoi semantics) — anything else is rejected so a stolen
+    credential cannot write under a different operator's UUID.
+    """
+    _auth_server_token(authorization)
+    from datetime import datetime, timezone
+
+    from app.models.acmedns_account import AcmeDnsAccount
+
+    row = (
+        db.query(AcmeDnsAccount)
+        .filter(AcmeDnsAccount.username == body.username)
+        .filter(AcmeDnsAccount.revoked_at.is_(None))
+        .first()
+    )
+    # Constant-time-ish: still hash a dummy password if no row exists
+    # so timing doesn't reveal valid vs. invalid usernames.
+    if not row:
+        try:
+            _bcrypt.checkpw(b"x", _bcrypt.hashpw(b"x", _bcrypt.gensalt(rounds=4)))
+        except Exception:
+            pass
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not _bcrypt.checkpw(body.password.encode("utf-8"), row.password_hash.encode("ascii")):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if body.subdomain != row.uuid:
+        raise HTTPException(status_code=403, detail="subdomain does not match account")
+
+    if row.last_txt and row.last_txt != body.txt:
+        row.prev_txt = row.last_txt
+    row.last_txt = body.txt
+    row.last_update_at = datetime.now(timezone.utc)
+    db.commit()
+
+    acme_dns_service.record_activity(
+        db,
+        kind="acmedns_txt_set",
+        fqdn=row.fulldomain,
+        eab_kid=None,
+        source_ip=(request.client.host if request.client else None),
+        success=True,
+        details={"uuid": row.uuid, "username": row.username},
+    )
+
+    return AcmednsUpdateResponse(
+        uuid=row.uuid,
+        fulldomain=row.fulldomain,
+        txt=body.txt,
+    )
+
+
+@router.post("/acmedns/txt/{account_uuid}", response_model=AcmednsTxtResponse)
+def acmedns_set_txt(
+    account_uuid: str,
+    body: AcmednsTxtUpdateRequest,
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Persist a TXT value posted by lego via ``/update``.
+
+    Rotates ``last_txt`` → ``prev_txt`` so two overlapping ACME
+    orders for the same FQDN both validate. Mirrors joohoi behaviour.
+    """
+    _auth_server_token(authorization)
+    from datetime import datetime, timezone
+
+    from app.models.acmedns_account import AcmeDnsAccount
+
+    row = (
+        db.query(AcmeDnsAccount)
+        .filter(AcmeDnsAccount.uuid == account_uuid)
+        .filter(AcmeDnsAccount.revoked_at.is_(None))
+        .first()
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Unknown account")
+    if row.last_txt and row.last_txt != body.txt:
+        row.prev_txt = row.last_txt
+    row.last_txt = body.txt
+    row.last_update_at = datetime.now(timezone.utc)
+    db.commit()
+
+    acme_dns_service.record_activity(
+        db,
+        kind="acmedns_txt_set",
+        fqdn=row.fulldomain,
+        eab_kid=None,
+        source_ip=(request.client.host if request.client else None),
+        success=True,
+        details={"uuid": row.uuid},
+    )
+
+    return AcmednsTxtResponse(
+        uuid=row.uuid,
+        values=[v for v in (row.last_txt, row.prev_txt) if v],
+    )
+
+
+@router.get("/acmedns/txt/{account_uuid}", response_model=AcmednsTxtResponse)
+def acmedns_get_txt(
+    account_uuid: str,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    """Return the TXTs the DNS handler should serve for this UUID."""
+    _auth_server_token(authorization)
+    from app.models.acmedns_account import AcmeDnsAccount
+
+    row = (
+        db.query(AcmeDnsAccount)
+        .filter(AcmeDnsAccount.uuid == account_uuid)
+        .filter(AcmeDnsAccount.revoked_at.is_(None))
+        .first()
+    )
+    if not row:
+        # Distinguish from a transient empty state — the DNS handler
+        # turns 404 into NXDOMAIN, 200+empty into NOERROR/NODATA.
+        raise HTTPException(status_code=404, detail="Unknown account")
+    return AcmednsTxtResponse(
+        uuid=row.uuid,
+        values=[v for v in (row.last_txt, row.prev_txt) if v],
+    )
