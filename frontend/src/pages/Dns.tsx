@@ -156,32 +156,32 @@ export default function Dns() {
   };
 
   if (loading) {
-    return <div className="p-8 text-slate-400">Loading DNS configuration…</div>;
+    return <div className="p-8 text-slate-500">Loading DNS configuration…</div>;
   }
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">DNS</h1>
-        <p className="text-slate-400 text-sm">
+        <h1 className="text-2xl font-bold text-slate-900">DNS</h1>
+        <p className="text-slate-500 text-sm">
           Authoritative zones served by the built-in CertDax resolver, plus
           upstream forwarders for queries outside those zones.
         </p>
       </div>
 
       {error && (
-        <div className="bg-red-900/40 border border-red-800 text-red-200 rounded-lg px-4 py-2 text-sm">
+        <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-2 text-sm">
           {error}
         </div>
       )}
 
       {/* Forwarders */}
-      <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
+      <div className="bg-white border border-slate-200 shadow-sm rounded-xl p-5">
         <div className="flex items-center gap-2 mb-3">
-          <Server className="w-5 h-5 text-emerald-400" />
-          <h2 className="text-lg font-semibold text-white">Forwarders</h2>
+          <Server className="w-5 h-5 text-emerald-500" />
+          <h2 className="text-lg font-semibold text-slate-900">Forwarders</h2>
         </div>
-        <p className="text-slate-400 text-sm mb-4">
+        <p className="text-slate-500 text-sm mb-4">
           The resolver answers authoritatively for the zones below and the
           built-in <code>_acme-challenge.*</code> TXT records. For everything
           else it forwards to these upstreams (max 2). Leave both empty for
@@ -189,33 +189,33 @@ export default function Dns() {
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
-            <label className="block text-sm text-slate-300 mb-1">Primary</label>
+            <label className="block text-sm text-slate-600 mb-1">Primary</label>
             <input
               value={fw1}
               onChange={(e) => setFw1(e.target.value)}
               placeholder="1.1.1.1 or 1.1.1.1:53"
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 text-sm"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
           <div>
-            <label className="block text-sm text-slate-300 mb-1">Secondary</label>
+            <label className="block text-sm text-slate-600 mb-1">Secondary</label>
             <input
               value={fw2}
               onChange={(e) => setFw2(e.target.value)}
               placeholder="9.9.9.9"
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 text-sm"
+              className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
         </div>
         <div className="mt-3 flex items-center gap-3">
           <button
             onClick={saveForwarders}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium"
+            className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm font-medium"
           >
             Save forwarders
           </button>
           {fwSaved && (
-            <span className="text-emerald-400 text-sm">Saved.</span>
+            <span className="text-emerald-600 text-sm">Saved.</span>
           )}
         </div>
       </div>
@@ -223,38 +223,38 @@ export default function Dns() {
       {/* Zones + records */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Zones */}
-        <div className="bg-slate-800 border border-slate-700 rounded-xl p-5">
+        <div className="bg-white border border-slate-200 shadow-sm rounded-xl p-5">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Globe2 className="w-5 h-5 text-emerald-400" />
-              <h2 className="text-lg font-semibold text-white">Zones</h2>
+              <Globe2 className="w-5 h-5 text-emerald-500" />
+              <h2 className="text-lg font-semibold text-slate-900">Zones</h2>
             </div>
             <button
               onClick={() => setShowZoneForm(true)}
-              className="text-emerald-400 hover:text-emerald-300 text-sm flex items-center gap-1"
+              className="text-emerald-600 hover:text-emerald-700 text-sm flex items-center gap-1"
             >
               <Plus className="w-4 h-4" /> Add
             </button>
           </div>
 
           {showZoneForm && (
-            <div className="bg-slate-900 border border-slate-700 rounded-lg p-3 mb-3 space-y-2">
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-3 space-y-2">
               <input
                 value={zoneName}
                 onChange={(e) => setZoneName(e.target.value)}
                 placeholder="example.home"
-                className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-slate-100 text-sm"
+                className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
               <input
                 value={zoneDesc}
                 onChange={(e) => setZoneDesc(e.target.value)}
                 placeholder="Description (optional)"
-                className="w-full bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-slate-100 text-sm"
+                className="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
               <div className="flex gap-2">
                 <button
                   onClick={createZone}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded text-sm"
+                  className="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1 rounded text-sm"
                 >
                   Create
                 </button>
@@ -264,7 +264,7 @@ export default function Dns() {
                     setZoneName('');
                     setZoneDesc('');
                   }}
-                  className="text-slate-400 hover:text-slate-200 text-sm px-3 py-1"
+                  className="text-slate-500 hover:text-slate-700 text-sm px-3 py-1"
                 >
                   Cancel
                 </button>
@@ -282,12 +282,12 @@ export default function Dns() {
                     onClick={() => setSelectedId(z.id)}
                     className={`w-full text-left rounded-lg px-3 py-2 flex items-center justify-between ${
                       selectedId === z.id
-                        ? 'bg-emerald-900/40 border border-emerald-700'
-                        : 'hover:bg-slate-700/40'
+                        ? 'bg-emerald-50 border border-emerald-200'
+                        : 'hover:bg-slate-50'
                     }`}
                   >
                     <div>
-                      <div className="text-slate-100 text-sm font-mono">
+                      <div className="text-slate-900 text-sm font-mono">
                         {z.name}
                       </div>
                       <div className="text-slate-500 text-xs">
@@ -295,7 +295,7 @@ export default function Dns() {
                       </div>
                     </div>
                     <Trash2
-                      className="w-4 h-4 text-slate-500 hover:text-red-400"
+                      className="w-4 h-4 text-slate-400 hover:text-red-600"
                       onClick={(e) => {
                         e.stopPropagation();
                         deleteZone(z.id);
@@ -309,12 +309,12 @@ export default function Dns() {
         </div>
 
         {/* Records */}
-        <div className="lg:col-span-2 bg-slate-800 border border-slate-700 rounded-xl p-5">
+        <div className="lg:col-span-2 bg-white border border-slate-200 shadow-sm rounded-xl p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-semibold text-white">
+            <h2 className="text-lg font-semibold text-slate-900">
               Records{' '}
               {selectedZone && (
-                <span className="text-slate-400 text-sm font-normal font-mono">
+                <span className="text-slate-500 text-sm font-normal font-mono">
                   · {selectedZone.name}
                 </span>
               )}
@@ -322,7 +322,7 @@ export default function Dns() {
             {selectedZone && (
               <button
                 onClick={() => setShowRecForm(true)}
-                className="text-emerald-400 hover:text-emerald-300 text-sm flex items-center gap-1"
+                className="text-emerald-600 hover:text-emerald-700 text-sm flex items-center gap-1"
               >
                 <Plus className="w-4 h-4" /> Add record
               </button>
@@ -336,17 +336,17 @@ export default function Dns() {
           ) : (
             <>
               {showRecForm && (
-                <div className="bg-slate-900 border border-slate-700 rounded-lg p-3 mb-3 grid grid-cols-1 md:grid-cols-5 gap-2">
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 mb-3 grid grid-cols-1 md:grid-cols-5 gap-2">
                   <input
                     value={recName}
                     onChange={(e) => setRecName(e.target.value)}
                     placeholder="@ or sub"
-                    className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-slate-100 text-sm font-mono"
+                    className="bg-white border border-slate-300 rounded px-2 py-1.5 text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <select
                     value={recType}
                     onChange={(e) => setRecType(e.target.value as Record['type'])}
-                    className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-slate-100 text-sm"
+                    className="bg-white border border-slate-300 rounded px-2 py-1.5 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     {TYPES.map((t) => (
                       <option key={t} value={t}>
@@ -358,7 +358,7 @@ export default function Dns() {
                     value={recValue}
                     onChange={(e) => setRecValue(e.target.value)}
                     placeholder="value"
-                    className="md:col-span-2 bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-slate-100 text-sm font-mono"
+                    className="md:col-span-2 bg-white border border-slate-300 rounded px-2 py-1.5 text-slate-900 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <input
                     type="number"
@@ -366,18 +366,18 @@ export default function Dns() {
                     min={30}
                     max={3600}
                     onChange={(e) => setRecTtl(parseInt(e.target.value) || 300)}
-                    className="bg-slate-800 border border-slate-700 rounded px-2 py-1.5 text-slate-100 text-sm"
+                    className="bg-white border border-slate-300 rounded px-2 py-1.5 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <div className="md:col-span-5 flex gap-2">
                     <button
                       onClick={createRecord}
-                      className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1 rounded text-sm"
+                      className="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1 rounded text-sm"
                     >
                       Create
                     </button>
                     <button
                       onClick={() => setShowRecForm(false)}
-                      className="text-slate-400 hover:text-slate-200 text-sm px-3 py-1"
+                      className="text-slate-500 hover:text-slate-700 text-sm px-3 py-1"
                     >
                       Cancel
                     </button>
@@ -390,7 +390,7 @@ export default function Dns() {
               ) : (
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-slate-400 text-left">
+                    <tr className="text-slate-500 text-left">
                       <th className="py-2 pr-2">Name</th>
                       <th className="py-2 pr-2">Type</th>
                       <th className="py-2 pr-2">Value</th>
@@ -402,7 +402,7 @@ export default function Dns() {
                     {records.map((r) => (
                       <tr
                         key={r.id}
-                        className="border-t border-slate-700/60 text-slate-100"
+                        className="border-t border-slate-100 text-slate-800"
                       >
                         <td className="py-2 pr-2 font-mono">{r.name}</td>
                         <td className="py-2 pr-2">{r.type}</td>
@@ -413,7 +413,7 @@ export default function Dns() {
                         <td className="py-2 pr-2 text-right">
                           <button
                             onClick={() => deleteRecord(r.id)}
-                            className="text-slate-500 hover:text-red-400"
+                            className="text-slate-400 hover:text-red-600"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
