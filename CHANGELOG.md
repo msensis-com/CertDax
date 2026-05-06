@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.15.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): align Dns and OpenBao activity styling with the rest of the dashboard (900c9cacc)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.15.0...v2.15.1)
+
+---
+
+
 ## v2.15.0 — 2026-05-06
 
 ### ✨ Features
