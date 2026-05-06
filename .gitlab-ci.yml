@@ -296,6 +296,7 @@ variables:
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
+  ACME_SERVER_IMAGE: ghcr.certdax.com/certdax/certdax/acme-server
 
 # ---------------------------------------------------------------------------
 
@@ -463,10 +464,23 @@ update-version-and-build:
         kubernetes-operator/ &
       OPERATOR_PID=$!
 
+      docker buildx build \
+        --pull \
+        --platform linux/amd64,linux/arm64 \
+        --provenance=false \
+        --push \
+        --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
+        --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
+        -t "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
+        -t "${ACME_SERVER_IMAGE}:latest" \
+        certdax-acme-server/ &
+      ACME_PID=$!
+
       FAIL=0
       wait $BACKEND_PID  || { echo "Backend build failed";  FAIL=1; }
       wait $FRONTEND_PID || { echo "Frontend build failed"; FAIL=1; }
       wait $OPERATOR_PID || { echo "Operator build failed"; FAIL=1; }
+      wait $ACME_PID     || { echo "ACME-server build failed"; FAIL=1; }
       [ $FAIL -eq 0 ] || exit 1
 
     # Commit updated version files back to default branch
@@ -631,6 +645,7 @@ cve-scan:
         "${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
         "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
         "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+        "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
       )
 
       mkdir -p reports

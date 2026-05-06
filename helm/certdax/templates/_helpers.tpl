@@ -64,6 +64,14 @@ app.kubernetes.io/component: postgresql
 {{- end }}
 
 {{/*
+ACME-server selector labels (RFC 0002)
+*/}}
+{{- define "certdax.acmeServerSelectorLabels" -}}
+{{ include "certdax.selectorLabels" . }}
+app.kubernetes.io/component: acme-server
+{{- end }}
+
+{{/*
 Service account name
 */}}
 {{- define "certdax.serviceAccountName" -}}

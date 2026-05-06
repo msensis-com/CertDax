@@ -224,6 +224,11 @@ services:
       VAULT_BOOTSTRAP_DIR: /vault-bootstrap
       AGENT_BACKEND_URL: ${AGENT_BACKEND_URL:-https://localhost:10443}
       INSTALL_BOOTSTRAP_URL: ${INSTALL_BOOTSTRAP_URL:-http://localhost:8081}
+      # Shared secret used by certdax-acme-server (RFC 0002) to read
+      # TXT records via /api/internal-acme/txt/{fqdn}. Empty value
+      # disables the resolver lookup endpoint; set on both the
+      # backend and the certdax-acme-server containers identically.
+      CERTDAX_ACME_SERVER_TOKEN: ${CERTDAX_ACME_SERVER_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
@@ -314,6 +319,39 @@ services:
         condition: service_started
       openbao-bootstrap:
         condition: service_completed_successfully
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Internal ACME DNS resolver companion (RFC 0002). Disabled by
+  # default — opt in with `--profile internal-acme`. Operators using
+  # `tls-alpn-01` only do not need this service.
+  certdax-acme-server:
+    image: ghcr.certdax.com/certdax/certdax/acme-server:latest
+    build:
+      context: ./certdax-acme-server
+      dockerfile: Dockerfile
+    profiles: ["internal-acme"]
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    environment:
+      CERTDAX_BACKEND_URL: http://backend:8000
+      CERTDAX_ACME_SERVER_TOKEN: ${CERTDAX_ACME_SERVER_TOKEN:?set CERTDAX_ACME_SERVER_TOKEN in .env (openssl rand -hex 32)}
+      CERTDAX_ACME_RESOLVER_DOMAIN: ${CERTDAX_ACME_RESOLVER_DOMAIN:-acme.certdax.internal}
+    ports:
+      - "${ACME_RESOLVER_DNS_PORT:-53}:53/udp"
+      - "${ACME_RESOLVER_DNS_PORT:-53}:53/tcp"
+    expose:
+      - "8053"
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    read_only: true
     logging:
       driver: json-file
       options:

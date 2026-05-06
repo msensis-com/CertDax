@@ -122,6 +122,32 @@ export default function Settings() {
     { kid: string; hmac_key: string; acme_directory: string; name: string } | null
   >(null);
 
+  // EAB HMAC reveal state (RFC 0002 — internal-only HMAC re-display
+  // gated by admin password re-auth + audit log).
+  type RevealState = {
+    kid: string;
+    name: string;
+    password: string;
+    hmac_key?: string;
+    error?: string;
+    busy: boolean;
+  };
+  const [revealState, setRevealState] = useState<RevealState | null>(null);
+
+  // Live ACME activity feed (SSE).
+  type AcmeActivityEvent = {
+    id?: number;
+    occurred_at: string;
+    kind: string;
+    fqdn?: string | null;
+    eab_kid?: string | null;
+    source_ip?: string | null;
+    success?: boolean | null;
+    details?: Record<string, unknown> | null;
+  };
+  const [activityEvents, setActivityEvents] = useState<AcmeActivityEvent[]>([]);
+  const [activityConnected, setActivityConnected] = useState(false);
+
   useEffect(() => {
     api
       .get('/settings')
@@ -321,6 +347,76 @@ export default function Settings() {
   const copyToClipboard = (text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
   };
+
+  const handleEabRevealOpen = (eab: EabCredential) => {
+    setRevealState({ kid: eab.kid, name: eab.name, password: '', busy: false });
+  };
+
+  const handleEabRevealSubmit = async () => {
+    if (!revealState) return;
+    setRevealState({ ...revealState, busy: true, error: undefined });
+    try {
+      const { data } = await api.post(`/acme/eab/${encodeURIComponent(revealState.kid)}/reveal-hmac`, {
+        password: revealState.password,
+      });
+      setRevealState({ ...revealState, busy: false, hmac_key: data.hmac_key, password: '' });
+    } catch (err: unknown) {
+      let detail = 'Reveal failed';
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        detail = axiosErr.response?.data?.detail || detail;
+      }
+      setRevealState({ ...revealState, busy: false, error: detail });
+    }
+  };
+
+  // ACME activity SSE — open while the page is mounted and the
+  // ACME server toggle is on. EventSource cannot send custom
+  // headers, so we use fetch + a streaming reader and feed
+  // `data:` lines into a JSON parser.
+  useEffect(() => {
+    if (!acmeEnabled) {
+      setActivityEvents([]);
+      setActivityConnected(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = localStorage.getItem('token') || '';
+        const resp = await fetch('/api/internal-acme/events', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ctrl.signal,
+        });
+        if (!resp.ok || !resp.body) return;
+        setActivityConnected(true);
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx;
+          while ((idx = buf.indexOf('\n\n')) !== -1) {
+            const chunk = buf.slice(0, idx);
+            buf = buf.slice(idx + 2);
+            for (const line of chunk.split('\n')) {
+              if (!line.startsWith('data:')) continue;
+              try {
+                const ev = JSON.parse(line.slice(5).trim()) as AcmeActivityEvent;
+                setActivityEvents((prev) => [ev, ...prev].slice(0, 200));
+              } catch { /* ignore malformed */ }
+            }
+          }
+        }
+      } catch { /* aborted or transport error */ } finally {
+        setActivityConnected(false);
+      }
+    })();
+    return () => { cancelled = true; ctrl.abort(); };
+  }, [acmeEnabled]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1518,14 +1614,24 @@ export default function Settings() {
                       </td>
                       <td className="py-3 text-right">
                         {!eab.revoked_at && (
-                          <button
-                            type="button"
-                            onClick={() => handleEabRevoke(eab.kid)}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Revoke
-                          </button>
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleEabRevealOpen(eab)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-100"
+                              title="Re-display HMAC (admin password required)"
+                            >
+                              Show HMAC
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEabRevoke(eab.kid)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Revoke
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -1535,6 +1641,159 @@ export default function Settings() {
             </div>
           )}
         </div>
+
+        {/* ACME Activity (RFC 0002) — live SSE stream of TXT pushes,
+            DNS lookups, validations and auth failures. Renders only
+            when the ACME server is enabled. */}
+        <div className="bg-white shadow rounded-lg p-6 mt-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">ACME Activity</h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Live tail of TXT updates, DNS queries and validation outcomes from the resolver.
+              </p>
+            </div>
+            <span
+              className={
+                'text-xs font-medium px-2 py-0.5 rounded-full ' +
+                (activityConnected
+                  ? 'bg-emerald-50 text-emerald-700'
+                  : 'bg-slate-100 text-slate-500')
+              }
+            >
+              {activityConnected ? 'Connected' : 'Disconnected'}
+            </span>
+          </div>
+          {activityEvents.length === 0 ? (
+            <p className="text-sm text-slate-500 text-center py-8">
+              No events yet. Activity appears here as soon as the resolver
+              receives a TXT update or a DNS query.
+            </p>
+          ) : (
+            <div className="max-h-96 overflow-y-auto">
+              <table className="min-w-full divide-y divide-slate-200">
+                <thead className="sticky top-0 bg-white">
+                  <tr>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Time</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Kind</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">FQDN</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">EAB</th>
+                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">From</th>
+                    <th className="text-right text-xs font-medium text-slate-500 uppercase tracking-wider py-2"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {activityEvents.map((ev, i) => (
+                    <tr key={`${ev.id ?? i}-${ev.occurred_at}`}>
+                      <td className="py-2 pr-4 text-xs text-slate-500 font-mono">
+                        {new Date(ev.occurred_at).toLocaleTimeString()}
+                      </td>
+                      <td className="py-2 pr-4 text-xs">
+                        <span
+                          className={
+                            'font-medium px-2 py-0.5 rounded-full ' +
+                            (ev.success === false
+                              ? 'bg-rose-50 text-rose-700'
+                              : ev.kind === 'dns_query'
+                              ? 'bg-sky-50 text-sky-700'
+                              : ev.kind === 'txt_set'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-700')
+                          }
+                        >
+                          {ev.kind}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-4 text-xs text-slate-700 font-mono break-all max-w-xs">{ev.fqdn || '—'}</td>
+                      <td className="py-2 pr-4 text-xs text-slate-500 font-mono">
+                        {ev.eab_kid ? ev.eab_kid.slice(0, 12) + '…' : '—'}
+                      </td>
+                      <td className="py-2 pr-4 text-xs text-slate-500 font-mono">{ev.source_ip || '—'}</td>
+                      <td className="py-2 text-right text-xs text-slate-400">
+                        {ev.details ? JSON.stringify(ev.details) : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* HMAC reveal modal */}
+        {revealState && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+            <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6">
+              <h3 className="text-lg font-semibold text-slate-900">Reveal EAB HMAC</h3>
+              <p className="text-sm text-slate-600 mt-1">
+                Re-displays the HMAC for <span className="font-medium">{revealState.name}</span>.
+                This action is recorded in the audit log.
+              </p>
+              {revealState.hmac_key ? (
+                <div className="mt-4 space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider">KID</label>
+                    <p className="font-mono text-xs text-slate-700 break-all bg-slate-50 p-2 rounded mt-1">{revealState.kid}</p>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider">HMAC Key</label>
+                    <p className="font-mono text-xs text-slate-700 break-all bg-amber-50 p-2 rounded mt-1">{revealState.hmac_key}</p>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(revealState.hmac_key!)}
+                      className="px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded"
+                    >
+                      Copy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRevealState(null)}
+                      className="px-3 py-1.5 text-sm bg-slate-900 hover:bg-slate-800 text-white rounded"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider">Confirm with your password</label>
+                    <input
+                      type="password"
+                      autoFocus
+                      value={revealState.password}
+                      onChange={(e) => setRevealState({ ...revealState, password: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleEabRevealSubmit(); }}
+                      className="mt-1 w-full border border-slate-300 rounded px-3 py-2 text-sm"
+                    />
+                  </div>
+                  {revealState.error && (
+                    <p className="text-sm text-rose-700 bg-rose-50 px-2 py-1.5 rounded">{revealState.error}</p>
+                  )}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setRevealState(null)}
+                      className="px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 rounded"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={revealState.busy || !revealState.password}
+                      onClick={handleEabRevealSubmit}
+                      className="px-3 py-1.5 text-sm bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white rounded"
+                    >
+                      {revealState.busy ? 'Verifying…' : 'Reveal'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
       )}
     </div>

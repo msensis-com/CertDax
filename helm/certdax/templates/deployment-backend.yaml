@@ -132,6 +132,16 @@ spec:
               value: {{ .Values.vault.transitMount | quote }}
             - name: VAULT_PKI_MOUNT
               value: {{ .Values.vault.pkiMount | quote }}
+            {{- if .Values.acmeServer.enabled }}
+            # Shared bearer token for the certdax-acme-server
+            # resolver (RFC 0002) — only the resolver may call
+            # GET /api/internal-acme/txt/{fqdn}.
+            - name: CERTDAX_ACME_SERVER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server
+                  key: token
+            {{- end }}
             {{- with .Values.backend.extraEnv }}
             # Extra env from values.yaml backend.extraEnv (e.g.
             # AGENT_BACKEND_URL, INSTALL_BOOTSTRAP_URL, API_BASE_URL

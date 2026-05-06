@@ -1,0 +1,26 @@
+{{- if .Values.acmeServer.enabled -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "certdax.fullname" . }}-acme-server
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: acme-server
+spec:
+  type: {{ .Values.acmeServer.service.type }}
+  selector:
+    {{- include "certdax.acmeServerSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: dns-udp
+      port: {{ .Values.acmeServer.service.dnsPort }}
+      targetPort: dns-udp
+      protocol: UDP
+    - name: dns-tcp
+      port: {{ .Values.acmeServer.service.dnsPort }}
+      targetPort: dns-tcp
+      protocol: TCP
+    - name: http
+      port: {{ .Values.acmeServer.service.httpPort }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

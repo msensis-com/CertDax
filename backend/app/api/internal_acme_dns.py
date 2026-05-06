@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
+from app.config import settings as app_settings
 from app.database import get_db
 from app.models.user import User
 from app.services import acme_dns_service
@@ -147,12 +148,35 @@ def clear_txt(
 # ---------------------------------------------------------------------
 # Resolver lookup (called by certdax-acme-server :53 listener)
 #
-# Read-only, idempotent, no side effects beyond an activity event.
-# Auth here is server-to-server mTLS (Phase 2). For Phase 1 we expose
-# it under the same EAB header for parity until mTLS is wired up — a
-# resolver running on the trusted Compose network reading TXTs is a
-# strictly weaker capability than EAB-authenticated writes.
+# Read-only, idempotent. Authenticated by a shared server token
+# (CERTDAX_ACME_SERVER_TOKEN) carried in an Authorization: Bearer
+# header. EAB credentials are *not* applicable here because the
+# resolver answers DNS queries from OpenBao on behalf of *every* EAB.
+# Phase 2's mTLS-binding (pki_internal) supersedes the bearer; until
+# then, an internal-only Compose/ClusterIP exposure is the boundary.
 # ---------------------------------------------------------------------
+
+
+def _auth_server_token(authorization: str | None) -> None:
+    expected = (app_settings.CERTDAX_ACME_SERVER_TOKEN or "").strip()
+    if not expected:
+        # Misconfiguration is treated as a hard 503 rather than a 401:
+        # the operator has not configured the resolver companion yet,
+        # so calls to this endpoint are not expected.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Resolver lookup is not configured.",
+        )
+    presented = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        presented = authorization.split(" ", 1)[1].strip()
+    import hmac as _hmac
+
+    if not _hmac.compare_digest(expected.encode(), presented.encode()):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid resolver token.",
+        )
 
 
 class TxtLookupResponse(BaseModel):
@@ -164,17 +188,15 @@ class TxtLookupResponse(BaseModel):
 def lookup_txt(
     fqdn: str,
     request: Request,
-    x_api_user: str | None = Header(default=None),
-    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    _auth_eab(db, x_api_user, x_api_key, request)
+    _auth_server_token(authorization)
     values = acme_dns_service.list_txt(db, fqdn=fqdn)
     acme_dns_service.record_activity(
         db,
         kind="dns_query",
         fqdn=fqdn,
-        eab_kid=(x_api_user or None),
         source_ip=(request.client.host if request.client else None),
         success=True,
         details={"answers": len(values)},

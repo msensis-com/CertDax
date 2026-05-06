@@ -283,6 +283,44 @@ ingress:
     secretName: ""
 
 # ============================================================
+# Internal ACME DNS resolver (RFC 0002)
+# ============================================================
+# Off by default — enable when you want CertDax to issue internal
+# certificates via dns-01 without an external acme-dns deployment.
+# When enabled, deploys ``certdax-acme-server`` as a small Go service
+# that exposes UDP/TCP :53 (authoritative for ``_acme-challenge.*``)
+# and an acme-dns-compatible HTTP API on :8053. Both ports are
+# ClusterIP-only by default.
+acmeServer:
+  enabled: false
+  image:
+    repository: ghcr.certdax.com/certdax/certdax/acme-server
+    tag: latest
+    pullPolicy: Always
+  replicaCount: 1
+  resolverDomain: "acme.certdax.internal"
+  # Shared secret with the backend. Generate with:
+  #   openssl rand -hex 32
+  # When empty, a random token is generated at install time and
+  # rendered into a Secret. Provide your own to keep upgrades
+  # idempotent across `helm upgrade --reuse-values`.
+  serverToken: ""
+  service:
+    # ClusterIP keeps the resolver internal-only. Switch to
+    # LoadBalancer if external DNS clients need to forward queries
+    # to it directly.
+    type: ClusterIP
+    dnsPort: 53
+    httpPort: 8053
+  resources:
+    limits:
+      cpu: 200m
+      memory: 64Mi
+    requests:
+      cpu: 20m
+      memory: 16Mi
+
+# ============================================================
 # General
 # ============================================================
 imagePullSecrets: []

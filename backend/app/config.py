@@ -100,6 +100,15 @@ class Settings(BaseSettings):
     # default because it requires opening port 80.
     CERTDAX_ACME_ALLOWED_CHALLENGES: str = "tls-alpn-01"
 
+    # Shared secret used by ``certdax-acme-server`` to read TXT
+    # records from the backend (RFC 0002). The resolver presents this
+    # token in an ``Authorization: Bearer …`` header on
+    # ``GET /api/internal-acme/txt/{fqdn}``. Empty value means the
+    # resolver lookup endpoint is disabled — the ACME server companion
+    # cannot run without it. Generate with ``openssl rand -hex 32``
+    # and configure on **both** sides identically.
+    CERTDAX_ACME_SERVER_TOKEN: str = ""
+
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
 
