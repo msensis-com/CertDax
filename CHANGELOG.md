@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.22.0 — 2026-05-06
+
+### ✨ Features
+- feat(dns): surface SOA, NS and _acme-challenge as auto-managed rows (f68f5adef)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.21.1...v2.22.0)
+
+---
+
+
 ## v2.21.1 — 2026-05-06
 
 ### 🏗️ Chores & maintenance
