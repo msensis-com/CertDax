@@ -485,6 +485,39 @@ def _renew_vault_token() -> None:
         logger.exception("Unexpected error during Vault token renewal")
 
 
+def _refresh_acme_dns_resolver() -> None:
+    """Periodically re-resolve the ACME ``dns_resolver`` host and re-push
+    if its IP changed. OpenBao only accepts IPs in that field, so we
+    cache the resolved literal in its config — but a Service IP can
+    change across delete/recreate cycles in Kubernetes. Re-checking
+    every 10 minutes makes that self-healing without operator action,
+    while staying lightweight (one DNS lookup + one Vault write only
+    when the IP actually moves).
+    """
+    try:
+        from app.database import SessionLocal
+        from app.models.app_settings import AppSettings
+        from app.services import internal_acme_service
+
+        db = SessionLocal()
+        try:
+            row = db.query(AppSettings).first()
+            if not row or not row.internal_acme_enabled:
+                return
+            domain = (row.internal_acme_domain or "").strip()
+            if not domain:
+                return
+            internal_acme_service.configure_acme(
+                enabled=True,
+                public_domain=domain,
+                dns_resolver=(row.internal_acme_dns_resolver or None),
+            )
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("ACME dns_resolver refresh tick failed")
+
+
 def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
@@ -552,6 +585,13 @@ def start_scheduler():
         hour=3,
         minute=15,
         id="openbao_audit_cleanup",
+    )
+    _scheduler.add_job(
+        _refresh_acme_dns_resolver,
+        "interval",
+        minutes=10,
+        id="refresh_acme_dns_resolver",
+        next_run_time=datetime.now(timezone.utc) + timedelta(minutes=10),
     )
     _scheduler.start()
     logger.info("Scheduler started")

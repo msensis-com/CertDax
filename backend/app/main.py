@@ -31,6 +31,7 @@ async def lifespan(app: FastAPI):
     init_db()
     seed_default_cas()
     _sync_acme_marker()
+    _refresh_acme_dns_resolver()
     start_scheduler()
     yield
     stop_scheduler()
@@ -61,6 +62,44 @@ def _sync_acme_marker() -> None:
         import logging
         logging.getLogger(__name__).exception(
             "Failed to sync ACME marker on startup"
+        )
+
+
+def _refresh_acme_dns_resolver() -> None:
+    """Re-push the ACME runtime config on every boot so OpenBao's
+    ``dns_resolver`` always reflects the *current* IP of the bundled
+    resolver service. Cluster IPs are stable for a Service's lifetime
+    but can change across deletes/recreates (Helm release replaces,
+    namespace migrations, manual ``kubectl delete svc``). Re-resolving
+    at startup makes those events self-healing without operator action.
+
+    Best-effort: a failure here must not block boot \u2014 the operator can
+    still fix the value from the dashboard.
+    """
+    try:
+        from app.database import SessionLocal
+        from app.models.app_settings import AppSettings
+        from app.services import internal_acme_service
+
+        db = SessionLocal()
+        try:
+            row = db.query(AppSettings).first()
+            if not row or not row.internal_acme_enabled:
+                return
+            domain = (row.internal_acme_domain or "").strip()
+            if not domain:
+                return
+            internal_acme_service.configure_acme(
+                enabled=True,
+                public_domain=domain,
+                dns_resolver=(row.internal_acme_dns_resolver or None),
+            )
+        finally:
+            db.close()
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception(
+            "Failed to refresh ACME dns_resolver on startup"
         )
 
 
