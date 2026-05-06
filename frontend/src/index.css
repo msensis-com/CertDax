@@ -185,73 +185,69 @@ html.dark .shadow-xl { box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.65), 0 8px 10p
 /*
  * Accent badge / chip backgrounds.
  *
- * In light mode pages use `bg-{accent}-50` (or `-100`) as a soft
- * tint behind a coloured label/icon: e.g. `bg-emerald-50 text-emerald-600`
- * for a "Windows" OS pill or a DNS zone row. Those near-white tints
- * are unreadable in dark mode (white-on-near-white). We remap them
- * to solid deep variants of the same hue (Tailwind's -900 / -950
- * range) so the accent has a clear, opaque background while the
- * text colour (text-emerald-600 / text-blue-600 / …) is left
- * untouched and stays the recognisable accent.
+ * The light theme uses very soft tints (`bg-{c}-50` / `-100`) with
+ * a saturated coloured label (`text-{c}-600` / `-700`). To preserve
+ * that same subtle vibe in dark mode we render the bg as a low-alpha
+ * overlay of the hue's -500 swatch on top of the slate-800 card and
+ * remap the dark text utilities to the matching light tint (-300)
+ * so the contrast pairing stays "soft pastel surface + bright accent
+ * text" instead of "saturated block + white text".
  */
-html.dark .bg-emerald-50 { background-color: #065f46; }   /* emerald-800 */
-html.dark .bg-emerald-100 { background-color: #047857; }  /* emerald-700 */
-html.dark .bg-green-50 { background-color: #166534; }     /* green-800 */
-html.dark .bg-green-100 { background-color: #15803d; }    /* green-700 */
-html.dark .bg-blue-50 { background-color: #1e40af; }      /* blue-800 */
-html.dark .bg-blue-100 { background-color: #1d4ed8; }     /* blue-700 */
-html.dark .bg-sky-50 { background-color: #075985; }       /* sky-800 */
-html.dark .bg-sky-100 { background-color: #0369a1; }      /* sky-700 */
-html.dark .bg-indigo-50 { background-color: #3730a3; }    /* indigo-800 */
-html.dark .bg-indigo-100 { background-color: #4338ca; }   /* indigo-700 */
-html.dark .bg-violet-50 { background-color: rgba(139, 92, 246, 0.15); }  /* violet-500 @ 15% over surface */
-html.dark .bg-violet-100 { background-color: #6d28d9; }   /* violet-700 */
-html.dark .bg-purple-50 { background-color: rgba(168, 85, 247, 0.15); }  /* purple-500 @ 15% over surface */
-html.dark .bg-purple-100 { background-color: #7e22ce; }   /* purple-700 */
-html.dark .bg-amber-50 { background-color: #92400e; }     /* amber-800 */
-html.dark .bg-amber-100 { background-color: #b45309; }    /* amber-700 */
-html.dark .bg-yellow-50 { background-color: #854d0e; }    /* yellow-800 */
-html.dark .bg-yellow-100 { background-color: #a16207; }   /* yellow-700 */
-html.dark .bg-orange-50 { background-color: #9a3412; }    /* orange-800 */
-html.dark .bg-orange-100 { background-color: #c2410c; }   /* orange-700 */
-html.dark .bg-red-50 { background-color: #991b1b; }       /* red-800 */
-html.dark .bg-red-100 { background-color: #b91c1c; }      /* red-700 */
+html.dark .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.12); }
+html.dark .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.22); }
+html.dark .bg-green-50 { background-color: rgba(34, 197, 94, 0.12); }
+html.dark .bg-green-100 { background-color: rgba(34, 197, 94, 0.22); }
+html.dark .bg-blue-50 { background-color: rgba(59, 130, 246, 0.12); }
+html.dark .bg-blue-100 { background-color: rgba(59, 130, 246, 0.22); }
+html.dark .bg-sky-50 { background-color: rgba(14, 165, 233, 0.12); }
+html.dark .bg-sky-100 { background-color: rgba(14, 165, 233, 0.22); }
+html.dark .bg-indigo-50 { background-color: rgba(99, 102, 241, 0.12); }
+html.dark .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.22); }
+html.dark .bg-violet-50 { background-color: rgba(139, 92, 246, 0.12); }
+html.dark .bg-violet-100 { background-color: rgba(139, 92, 246, 0.22); }
+html.dark .bg-purple-50 { background-color: rgba(168, 85, 247, 0.12); }
+html.dark .bg-purple-100 { background-color: rgba(168, 85, 247, 0.22); }
+html.dark .bg-amber-50 { background-color: rgba(245, 158, 11, 0.12); }
+html.dark .bg-amber-100 { background-color: rgba(245, 158, 11, 0.22); }
+html.dark .bg-yellow-50 { background-color: rgba(234, 179, 8, 0.12); }
+html.dark .bg-yellow-100 { background-color: rgba(234, 179, 8, 0.22); }
+html.dark .bg-orange-50 { background-color: rgba(249, 115, 22, 0.12); }
+html.dark .bg-orange-100 { background-color: rgba(249, 115, 22, 0.22); }
+html.dark .bg-red-50 { background-color: rgba(239, 68, 68, 0.12); }
+html.dark .bg-red-100 { background-color: rgba(239, 68, 68, 0.22); }
+html.dark .bg-rose-50 { background-color: rgba(244, 63, 94, 0.12); }
+html.dark .bg-rose-100 { background-color: rgba(244, 63, 94, 0.22); }
+html.dark .bg-pink-50 { background-color: rgba(236, 72, 153, 0.12); }
+html.dark .bg-pink-100 { background-color: rgba(236, 72, 153, 0.22); }
+html.dark .bg-teal-50 { background-color: rgba(20, 184, 166, 0.12); }
+html.dark .bg-teal-100 { background-color: rgba(20, 184, 166, 0.22); }
+html.dark .bg-cyan-50 { background-color: rgba(6, 182, 212, 0.12); }
+html.dark .bg-cyan-100 { background-color: rgba(6, 182, 212, 0.22); }
 /* Tailwind opacity-modifier variants used as row tints (e.g.
-   `bg-red-50/40` on OpenBao auth-failure rows) keep alpha because
-   they sit ON TOP of striped table rows — a solid swatch would
-   override the zebra. These are the only places we keep alpha. */
-html.dark .bg-red-50\/40 { background-color: rgb(127 29 29 / 0.55); }
-html.dark .bg-red-50\/50 { background-color: rgb(127 29 29 / 0.65); }
-html.dark .bg-amber-50\/40 { background-color: rgb(120 53 15 / 0.55); }
-html.dark .bg-emerald-50\/40 { background-color: rgb(6 78 59 / 0.55); }
-html.dark .bg-emerald-50\/50 { background-color: rgb(6 78 59 / 0.65); }
-html.dark .bg-rose-50 { background-color: #9f1239; }      /* rose-800 */
-html.dark .bg-rose-100 { background-color: #be123c; }     /* rose-700 */
-html.dark .bg-pink-50 { background-color: #9d174d; }      /* pink-800 */
-html.dark .bg-pink-100 { background-color: #be185d; }     /* pink-700 */
-html.dark .bg-teal-50 { background-color: #115e59; }      /* teal-800 */
-html.dark .bg-teal-100 { background-color: #0f766e; }     /* teal-700 */
-html.dark .bg-cyan-50 { background-color: #155e75; }      /* cyan-800 */
-html.dark .bg-cyan-100 { background-color: #0e7490; }     /* cyan-700 */
+   `bg-red-50/40` on OpenBao auth-failure rows) — keep low alpha
+   so the underlying zebra striping shows through. */
+html.dark .bg-red-50\/40 { background-color: rgba(239, 68, 68, 0.10); }
+html.dark .bg-red-50\/50 { background-color: rgba(239, 68, 68, 0.14); }
+html.dark .bg-amber-50\/40 { background-color: rgba(245, 158, 11, 0.10); }
+html.dark .bg-emerald-50\/40 { background-color: rgba(16, 185, 129, 0.10); }
+html.dark .bg-emerald-50\/50 { background-color: rgba(16, 185, 129, 0.14); }
 html.dark .bg-gray-50 { background-color: var(--app-2); }
 html.dark .bg-gray-100 { background-color: var(--app-2); }
 
 /*
- * Accent borders mirror the same idea — pages that pair `bg-{c}-50`
- * with `border-{c}-200` would otherwise render with a near-white
- * border on dark mode. We use the -800 hue so the border sits
- * one step lighter than the -900 background fill above.
+ * Accent borders. Use the hue's -500 swatch at ~35% alpha so it
+ * reads as a subtle outline of the same colour family.
  */
-html.dark .border-emerald-200 { border-color: #065f46; }  /* emerald-800 */
-html.dark .border-green-200 { border-color: #166534; }    /* green-800 */
-html.dark .border-blue-200 { border-color: #1e40af; }     /* blue-800 */
-html.dark .border-sky-200 { border-color: #075985; }      /* sky-800 */
-html.dark .border-indigo-200 { border-color: #3730a3; }   /* indigo-800 */
-html.dark .border-violet-200 { border-color: #5b21b6; }   /* violet-800 */
-html.dark .border-amber-200 { border-color: #92400e; }    /* amber-800 */
-html.dark .border-yellow-200 { border-color: #854d0e; }   /* yellow-800 */
-html.dark .border-red-200 { border-color: #991b1b; }      /* red-800 */
-html.dark .border-rose-200 { border-color: #9f1239; }     /* rose-800 */
+html.dark .border-emerald-200 { border-color: rgba(16, 185, 129, 0.35); }
+html.dark .border-green-200 { border-color: rgba(34, 197, 94, 0.35); }
+html.dark .border-blue-200 { border-color: rgba(59, 130, 246, 0.35); }
+html.dark .border-sky-200 { border-color: rgba(14, 165, 233, 0.35); }
+html.dark .border-indigo-200 { border-color: rgba(99, 102, 241, 0.35); }
+html.dark .border-violet-200 { border-color: rgba(139, 92, 246, 0.35); }
+html.dark .border-amber-200 { border-color: rgba(245, 158, 11, 0.35); }
+html.dark .border-yellow-200 { border-color: rgba(234, 179, 8, 0.35); }
+html.dark .border-red-200 { border-color: rgba(239, 68, 68, 0.35); }
+html.dark .border-rose-200 { border-color: rgba(244, 63, 94, 0.35); }
 
 /*
  * Email-template preview: this represents how the rendered HTML
@@ -268,97 +264,95 @@ html.dark .email-preview {
 /*
  * Pill / badge text colours.
  *
- * Across the app, status pills follow the pattern
- * `bg-{c}-50 text-{c}-700` (or -800). On the dark, solid -900/-950
- * backgrounds we map the bg utilities to above, the dark `-700/-800`
- * text becomes nearly invisible. Forcing those text utilities to
- * pure white in dark mode keeps every pill legible without having
- * to add `dark:` variants to dozens of pages.
+ * Light mode pages use `bg-{c}-50 text-{c}-700` (or -800) for badges.
+ * On the translucent dark surface the dark -700/-800 tones become
+ * unreadable, so remap them to the matching -300 light tint of the
+ * same hue. The result mirrors the light theme: subtle coloured
+ * surface + bright coloured text — just inverted for dark mode.
  *
- * `text-{c}-600` is used for icons and link text on the page itself
- * (e.g. "Configure ›") so we leave it alone — it has plenty of
- * contrast on the slate-800 cards.
+ * `text-{c}-600` is used standalone for icons and link text and is
+ * intentionally left untouched — it has enough contrast on the
+ * slate-800 card. The `bg-{c}-50.text-{c}-600` combinator below
+ * catches the cases where -600 IS a pill.
  */
 html.dark .text-emerald-700,
 html.dark .text-emerald-800,
-html.dark .text-emerald-900,
+html.dark .text-emerald-900 { color: #6ee7b7; }
 html.dark .text-green-700,
 html.dark .text-green-800,
-html.dark .text-green-900,
+html.dark .text-green-900 { color: #86efac; }
 html.dark .text-blue-700,
 html.dark .text-blue-800,
-html.dark .text-blue-900,
+html.dark .text-blue-900 { color: #93c5fd; }
 html.dark .text-sky-700,
 html.dark .text-sky-800,
-html.dark .text-sky-900,
+html.dark .text-sky-900 { color: #7dd3fc; }
 html.dark .text-indigo-700,
 html.dark .text-indigo-800,
-html.dark .text-indigo-900,
+html.dark .text-indigo-900 { color: #a5b4fc; }
 html.dark .text-violet-700,
 html.dark .text-violet-800,
-html.dark .text-violet-900,
+html.dark .text-violet-900 { color: #c4b5fd; }
 html.dark .text-purple-700,
 html.dark .text-purple-800,
-html.dark .text-purple-900,
+html.dark .text-purple-900 { color: #d8b4fe; }
 html.dark .text-amber-700,
 html.dark .text-amber-800,
-html.dark .text-amber-900,
+html.dark .text-amber-900 { color: #fcd34d; }
 html.dark .text-yellow-700,
 html.dark .text-yellow-800,
-html.dark .text-yellow-900,
+html.dark .text-yellow-900 { color: #fde047; }
 html.dark .text-orange-700,
 html.dark .text-orange-800,
-html.dark .text-orange-900,
+html.dark .text-orange-900 { color: #fdba74; }
 html.dark .text-red-700,
 html.dark .text-red-800,
-html.dark .text-red-900,
+html.dark .text-red-900 { color: #fca5a5; }
 html.dark .text-rose-700,
 html.dark .text-rose-800,
-html.dark .text-rose-900,
+html.dark .text-rose-900 { color: #fda4af; }
 html.dark .text-pink-700,
 html.dark .text-pink-800,
-html.dark .text-pink-900,
+html.dark .text-pink-900 { color: #f9a8d4; }
 html.dark .text-teal-700,
 html.dark .text-teal-800,
-html.dark .text-teal-900,
+html.dark .text-teal-900 { color: #5eead4; }
 html.dark .text-cyan-700,
 html.dark .text-cyan-800,
-html.dark .text-cyan-900 { color: #ffffff; }
+html.dark .text-cyan-900 { color: #67e8f9; }
 
 /*
- * Some pills use the lower-saturation `text-{c}-600 bg-{c}-50`
- * combo (Providers Type/EAB, Agents status pills, …). text-600 is
- * also used standalone for icons and link text where we want it
- * to keep its accent colour, so we only force white when the same
- * element ALSO carries the matching pill background utility.
+ * `text-{c}-600` paired with a matching pill background. Match the
+ * -300 light tint as well so it reads consistently with the -700/800
+ * pills above.
  */
 html.dark .bg-emerald-50.text-emerald-600,
-html.dark .bg-emerald-100.text-emerald-600,
+html.dark .bg-emerald-100.text-emerald-600 { color: #6ee7b7; }
 html.dark .bg-green-50.text-green-600,
-html.dark .bg-green-100.text-green-600,
+html.dark .bg-green-100.text-green-600 { color: #86efac; }
 html.dark .bg-blue-50.text-blue-600,
-html.dark .bg-blue-100.text-blue-600,
+html.dark .bg-blue-100.text-blue-600 { color: #93c5fd; }
 html.dark .bg-sky-50.text-sky-600,
-html.dark .bg-sky-100.text-sky-600,
+html.dark .bg-sky-100.text-sky-600 { color: #7dd3fc; }
 html.dark .bg-indigo-50.text-indigo-600,
-html.dark .bg-indigo-100.text-indigo-600,
+html.dark .bg-indigo-100.text-indigo-600 { color: #a5b4fc; }
 html.dark .bg-violet-50.text-violet-600,
-html.dark .bg-violet-100.text-violet-600,
+html.dark .bg-violet-100.text-violet-600 { color: #c4b5fd; }
 html.dark .bg-purple-50.text-purple-600,
-html.dark .bg-purple-100.text-purple-600,
+html.dark .bg-purple-100.text-purple-600 { color: #d8b4fe; }
 html.dark .bg-amber-50.text-amber-600,
-html.dark .bg-amber-100.text-amber-600,
+html.dark .bg-amber-100.text-amber-600 { color: #fcd34d; }
 html.dark .bg-yellow-50.text-yellow-600,
-html.dark .bg-yellow-100.text-yellow-600,
+html.dark .bg-yellow-100.text-yellow-600 { color: #fde047; }
 html.dark .bg-orange-50.text-orange-600,
-html.dark .bg-orange-100.text-orange-600,
+html.dark .bg-orange-100.text-orange-600 { color: #fdba74; }
 html.dark .bg-red-50.text-red-600,
-html.dark .bg-red-100.text-red-600,
+html.dark .bg-red-100.text-red-600 { color: #fca5a5; }
 html.dark .bg-rose-50.text-rose-600,
-html.dark .bg-rose-100.text-rose-600,
+html.dark .bg-rose-100.text-rose-600 { color: #fda4af; }
 html.dark .bg-pink-50.text-pink-600,
-html.dark .bg-pink-100.text-pink-600,
+html.dark .bg-pink-100.text-pink-600 { color: #f9a8d4; }
 html.dark .bg-teal-50.text-teal-600,
-html.dark .bg-teal-100.text-teal-600,
+html.dark .bg-teal-100.text-teal-600 { color: #5eead4; }
 html.dark .bg-cyan-50.text-cyan-600,
-html.dark .bg-cyan-100.text-cyan-600 { color: #ffffff; }
+html.dark .bg-cyan-100.text-cyan-600 { color: #67e8f9; }
