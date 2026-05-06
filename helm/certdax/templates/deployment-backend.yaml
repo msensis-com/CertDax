@@ -141,6 +141,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "certdax.fullname" . }}-acme-server
                   key: token
+            # In-cluster Service of the resolver. The backend resolves
+            # this to an IP literal before writing pki_acme/config/acme,
+            # because OpenBao rejects hostnames in dns_resolver. Pinning
+            # it to the chart-rendered name guarantees the lookup
+            # always succeeds, regardless of release name.
+            - name: CERTDAX_ACME_DNS_RESOLVER
+              value: "{{ include "certdax.fullname" . }}-acme-server.{{ .Release.Namespace }}.svc.cluster.local:53"
             {{- end }}
             {{- with .Values.backend.extraEnv }}
             # Extra env from values.yaml backend.extraEnv (e.g.

@@ -176,7 +176,7 @@ def configure_acme(
             "dns_resolver": _resolve_dns_resolver(
                 (dns_resolver or "").strip()
                 or settings.CERTDAX_ACME_DNS_RESOLVER
-                or "acme-server:53"
+                or "certdax-acme-server:53"
             ),
         }
         client.write_data(f"{mount}/config/acme", data=acme_config)
@@ -251,7 +251,7 @@ def ensure_dns_resolver_fresh() -> bool:
             raw = (
                 (row.internal_acme_dns_resolver or "").strip()
                 or settings.CERTDAX_ACME_DNS_RESOLVER
-                or "acme-server:53"
+                or "certdax-acme-server:53"
             )
             resolved = _resolve_dns_resolver(raw)
             if resolved and resolved == _last_written_resolver:
