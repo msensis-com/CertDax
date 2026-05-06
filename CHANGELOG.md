@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.5 — 2026-05-06
+
+### 🐛 Fixes
+- fix(acme): use correct bundled resolver hostname per deployment (671c3626f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.23.4...v2.23.5)
+
+---
+
+
 ## v2.23.4 — 2026-05-06
 
 ### 🐛 Fixes
