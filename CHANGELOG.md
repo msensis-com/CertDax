@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.13.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(acme-server): run by default in Compose, soft-degrade without token (a0734ebff)
+
+### 🏗️ Chores & maintenance
+- chore(acme-server): ignore local build output, drop accidentally committed binary (94e8cb55b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.0...v2.13.1)
+
+---
+
+
 ## v2.13.0 — 2026-05-06
 
 ### ✨ Features
