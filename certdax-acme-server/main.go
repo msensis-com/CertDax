@@ -21,7 +21,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -40,30 +39,31 @@ import (
 // ---------------------------------------------------------------------
 
 type config struct {
-	BackendURL          string
-	ServerToken         string
-	DNSAddr             string // e.g. ":53"
-	HTTPAddr            string // e.g. ":8053"
-	MetricsAddr         string // e.g. ":9090"
-	ResolverDomain      string // e.g. "acme.certdax.intern"
-	InsecureSkipVerify  bool
-	HTTPClientTimeout   time.Duration
+	BackendURL         string
+	ServerToken        string
+	DNSAddr            string // e.g. ":53"
+	HTTPAddr           string // e.g. ":8053"
+	MetricsAddr        string // e.g. ":9090"
+	ResolverDomain     string // e.g. "acme.certdax.intern"
+	InsecureSkipVerify bool
+	HTTPClientTimeout  time.Duration
 }
 
 func loadConfig() (*config, error) {
 	c := &config{
-		BackendURL:        env("CERTDAX_BACKEND_URL", "http://backend:8000"),
-		ServerToken:       os.Getenv("CERTDAX_ACME_SERVER_TOKEN"),
-		DNSAddr:           env("CERTDAX_ACME_DNS_ADDR", ":53"),
-		HTTPAddr:          env("CERTDAX_ACME_HTTP_ADDR", ":8053"),
-		MetricsAddr:       env("CERTDAX_ACME_METRICS_ADDR", ":9090"),
-		ResolverDomain:    env("CERTDAX_ACME_RESOLVER_DOMAIN", ""),
+		BackendURL:         env("CERTDAX_BACKEND_URL", "http://backend:8000"),
+		ServerToken:        os.Getenv("CERTDAX_ACME_SERVER_TOKEN"),
+		DNSAddr:            env("CERTDAX_ACME_DNS_ADDR", ":53"),
+		HTTPAddr:           env("CERTDAX_ACME_HTTP_ADDR", ":8053"),
+		MetricsAddr:        env("CERTDAX_ACME_METRICS_ADDR", ":9090"),
+		ResolverDomain:     env("CERTDAX_ACME_RESOLVER_DOMAIN", ""),
 		InsecureSkipVerify: env("CERTDAX_TLS_INSECURE_SKIP_VERIFY", "0") == "1",
-		HTTPClientTimeout: 5 * time.Second,
+		HTTPClientTimeout:  5 * time.Second,
 	}
-	if c.ServerToken == "" {
-		return nil, errors.New("CERTDAX_ACME_SERVER_TOKEN is required")
-	}
+	// Empty ServerToken is allowed: the resolver still starts and
+	// answers /health so Compose / Helm probes stay green, but every
+	// backend call is short-circuited and DNS lookups return NXDOMAIN
+	// until the operator configures the shared token on both sides.
 	return c, nil
 }
 
@@ -101,6 +101,11 @@ func newBackendClient(cfg *config) *backendClient {
 // LookupTXT calls GET /api/internal-acme/txt/{fqdn} with the server
 // token. Returns the active TXT values for the FQDN (may be empty).
 func (b *backendClient) LookupTXT(ctx context.Context, fqdn string) ([]string, error) {
+	if b.cfg.ServerToken == "" {
+		// Resolver running unconfigured — surface as "no records"
+		// so DNS returns NXDOMAIN instead of SERVFAIL.
+		return nil, nil
+	}
 	url := strings.TrimRight(b.cfg.BackendURL, "/") + "/api/internal-acme/txt/" + fqdn
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
@@ -281,7 +286,7 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 	case dns.TypeSOA:
 		if h.cfg.ResolverDomain != "" && strings.HasSuffix(name, dns.Fqdn(h.cfg.ResolverDomain)) {
 			soa := &dns.SOA{
-				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
+				Hdr:     dns.RR_Header{Name: q.Name, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
 				Ns:      dns.Fqdn(h.cfg.ResolverDomain),
 				Mbox:    "hostmaster." + dns.Fqdn(h.cfg.ResolverDomain),
 				Serial:  uint32(time.Now().Unix()),

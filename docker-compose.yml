@@ -325,22 +325,28 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Internal ACME DNS resolver companion (RFC 0002). Disabled by
-  # default — opt in with `--profile internal-acme`. Operators using
-  # `tls-alpn-01` only do not need this service.
+  # Internal ACME DNS resolver companion (RFC 0002). Runs by default
+  # so the dashboard's "Internal ACME Server" feature works out of
+  # the box. Set ACME_RESOLVER_DNS_PORT in .env if host port 53 is
+  # already taken (e.g. systemd-resolved on the host) — the resolver
+  # only needs to be reachable from OpenBao on the Compose network,
+  # which uses the internal port 53 regardless.
   certdax-acme-server:
     image: ghcr.certdax.com/certdax/certdax/acme-server:latest
     build:
       context: ./certdax-acme-server
       dockerfile: Dockerfile
-    profiles: ["internal-acme"]
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_started
     environment:
       CERTDAX_BACKEND_URL: http://backend:8000
-      CERTDAX_ACME_SERVER_TOKEN: ${CERTDAX_ACME_SERVER_TOKEN:?set CERTDAX_ACME_SERVER_TOKEN in .env (openssl rand -hex 32)}
+      # Shared bearer token between the resolver and the backend.
+      # Leave empty to disable: the resolver still starts but the
+      # backend returns 503 to TXT lookups until both sides are set.
+      # Generate with: openssl rand -hex 32
+      CERTDAX_ACME_SERVER_TOKEN: ${CERTDAX_ACME_SERVER_TOKEN:-}
       CERTDAX_ACME_RESOLVER_DOMAIN: ${CERTDAX_ACME_RESOLVER_DOMAIN:-acme.certdax.internal}
     ports:
       - "${ACME_RESOLVER_DNS_PORT:-53}:53/udp"
