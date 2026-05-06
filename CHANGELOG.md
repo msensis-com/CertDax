@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.19.0 — 2026-05-06
+
+### ✨ Features
+- feat(frontend): generate acme-dns.json from configured DNS zones (3a17fc60f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.18.3...v2.19.0)
+
+---
+
+
 ## v2.18.3 — 2026-05-06
 
 ### 🐛 Fixes
