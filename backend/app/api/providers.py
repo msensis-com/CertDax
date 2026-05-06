@@ -1,6 +1,8 @@
 import json
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
@@ -262,3 +264,86 @@ def delete_dns_provider(
     db.delete(provider)
     db.commit()
     return {"detail": "DNS provider deleted"}
+
+
+# ---------------------------------------------------------------------
+# acme-dns helper: POST /register against an acme-dns server
+# ---------------------------------------------------------------------
+#
+# joohoi/acme-dns (and any compatible server) hands out per-account
+# credentials via an unauthenticated ``POST /register`` endpoint. The
+# response carries ``username``, ``password``, ``subdomain`` (UUID),
+# and ``fulldomain`` — exactly the four values a CertDax operator
+# needs to fill in on the Providers form, plus the CNAME target.
+#
+# Doing the call from the backend instead of the browser sidesteps
+# CORS (acme-dns servers don't ship CORS headers), lets us reach
+# acme-dns hosts that aren't browser-routable, and keeps the action
+# behind the dashboard's auth.
+
+class AcmeDnsRegisterRequest(BaseModel):
+    api_base: str
+    allowfrom: list[str] | None = None
+
+
+class AcmeDnsRegisterResponse(BaseModel):
+    username: str
+    password: str
+    subdomain: str
+    fulldomain: str
+
+
+@router.post("/dns/acmedns/register", response_model=AcmeDnsRegisterResponse)
+async def register_acmedns_account(
+    req: AcmeDnsRegisterRequest,
+    user: User = Depends(get_current_user),
+):
+    api_base = req.api_base.strip().rstrip("/")
+    if not api_base:
+        raise HTTPException(status_code=400, detail="api_base is required")
+    if not (api_base.startswith("http://") or api_base.startswith("https://")):
+        raise HTTPException(
+            status_code=400,
+            detail="api_base must start with http:// or https://",
+        )
+
+    payload: dict = {}
+    if req.allowfrom:
+        payload["allowfrom"] = req.allowfrom
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(f"{api_base}/register", json=payload)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not reach acme-dns server: {exc}",
+        ) from exc
+
+    if resp.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail=f"acme-dns /register returned HTTP {resp.status_code}: {resp.text[:200]}",
+        )
+
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="acme-dns /register returned non-JSON response",
+        ) from exc
+
+    missing = [k for k in ("username", "password", "subdomain", "fulldomain") if not data.get(k)]
+    if missing:
+        raise HTTPException(
+            status_code=502,
+            detail=f"acme-dns /register response missing fields: {', '.join(missing)}",
+        )
+
+    return AcmeDnsRegisterResponse(
+        username=data["username"],
+        password=data["password"],
+        subdomain=data["subdomain"],
+        fulldomain=data["fulldomain"],
+    )

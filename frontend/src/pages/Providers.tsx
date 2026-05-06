@@ -39,6 +39,12 @@ export default function Providers() {
   const [acmednsUsername, setAcmednsUsername] = useState('');
   const [acmednsPassword, setAcmednsPassword] = useState('');
   const [acmednsSubdomain, setAcmednsSubdomain] = useState('');
+  // Result of the most recent acme-dns /register call. We keep the
+  // fulldomain around because the operator needs it for the one-time
+  // CNAME they have to add (`_acme-challenge.<host> → <fulldomain>`).
+  const [acmednsRegistering, setAcmednsRegistering] = useState(false);
+  const [acmednsRegisterError, setAcmednsRegisterError] = useState('');
+  const [acmednsFulldomain, setAcmednsFulldomain] = useState('');
 
   // CA form state
   const [caName, setCaName] = useState('');
@@ -95,6 +101,8 @@ export default function Providers() {
     setAcmednsUsername('');
     setAcmednsPassword('');
     setAcmednsSubdomain('');
+    setAcmednsFulldomain('');
+    setAcmednsRegisterError('');
   };
 
   const handleAddDns = async (e: React.FormEvent) => {
@@ -183,6 +191,39 @@ export default function Providers() {
     if (!confirm('Are you sure?')) return;
     await api.delete(`/providers/dns/${id}`);
     fetchData();
+  };
+
+  // Call POST /providers/dns/acmedns/register on the configured
+  // api_base. On success we pre-fill the form with the credentials
+  // the acme-dns server just minted and surface the fulldomain so
+  // the operator knows which CNAME target to use.
+  const handleAcmednsRegister = async () => {
+    setAcmednsRegisterError('');
+    if (!acmednsApiBase.trim()) {
+      setAcmednsRegisterError('Fill in API base URL first');
+      return;
+    }
+    setAcmednsRegistering(true);
+    try {
+      const { data } = await api.post('/providers/dns/acmedns/register', {
+        api_base: acmednsApiBase.trim(),
+      });
+      setAcmednsUsername(data.username);
+      setAcmednsPassword(data.password);
+      setAcmednsSubdomain(data.subdomain);
+      setAcmednsFulldomain(data.fulldomain);
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setAcmednsRegisterError(
+          axiosErr.response?.data?.detail || 'Registration failed',
+        );
+      } else {
+        setAcmednsRegisterError('Registration failed');
+      }
+    } finally {
+      setAcmednsRegistering(false);
+    }
   };
 
   const handleDeleteCa = async (id: number) => {
@@ -664,14 +705,35 @@ export default function Providers() {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">API base URL</label>
-                    <input
-                      type="text"
-                      value={acmednsApiBase}
-                      onChange={(e) => setAcmednsApiBase(e.target.value)}
-                      placeholder="http://certdax-acme-server:8053"
-                      className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
-                      required
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={acmednsApiBase}
+                        onChange={(e) => setAcmednsApiBase(e.target.value)}
+                        placeholder="http://certdax-acme-server:8053"
+                        className="flex-1 px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAcmednsRegister}
+                        disabled={acmednsRegistering || !acmednsApiBase.trim()}
+                        className="px-4 py-2.5 bg-white border border-emerald-300 text-emerald-700 rounded-lg hover:bg-emerald-50 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium whitespace-nowrap"
+                        title="POST /register against the acme-dns server to mint a new account"
+                      >
+                        {acmednsRegistering ? 'Registering…' : 'Register'}
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      For external joohoi/acme-dns servers (e.g.{' '}
+                      <code>https://auth.acme-dns.io</code>): click <strong>Register</strong> to
+                      auto-fill username, password and the subdomain UUID. For the
+                      built-in <code>certdax-acme-server</code>, use your EAB credentials
+                      (see Settings → Internal ACME Server) and leave the subdomain empty.
+                    </p>
+                    {acmednsRegisterError && (
+                      <p className="text-xs text-red-600 mt-1">{acmednsRegisterError}</p>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
@@ -707,6 +769,41 @@ export default function Providers() {
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
                     />
                   </div>
+                  {acmednsFulldomain && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 space-y-2">
+                      <p className="font-semibold">
+                        ✓ Account registered. One-time DNS step required:
+                      </p>
+                      <p>
+                        Add the following CNAME at your DNS provider, replacing
+                        <code className="mx-1">your.domain</code> with each FQDN you
+                        intend to issue certificates for:
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 bg-white border border-amber-200 rounded px-2 py-1.5 font-mono break-all">
+                          _acme-challenge.your.domain. CNAME {acmednsFulldomain}.
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigator.clipboard.writeText(
+                              `_acme-challenge.your.domain. CNAME ${acmednsFulldomain}.`,
+                            )
+                          }
+                          className="px-2 py-1.5 text-xs bg-white border border-amber-300 text-amber-800 rounded hover:bg-amber-100"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                      <p>
+                        The credentials above are now stored encrypted in CertDax —
+                        click <strong>Add</strong> below to save this provider. The
+                        same account can serve every FQDN that points its
+                        <code className="mx-1">_acme-challenge</code> CNAME at
+                        <code className="mx-1">{acmednsFulldomain}</code>.
+                      </p>
+                    </div>
+                  )}
                 </>
               )}
               <div className="flex justify-end gap-2">
