@@ -303,15 +303,31 @@ def _api_base_is_self(api_base: str, request: Request) -> bool:
     means the operator typed our public URL into the form and we
     should mint a UUID-mode account locally instead of issuing a
     real HTTP /register that would 410.
+
+    Behind the frontend nginx proxy ``request.url.hostname`` is the
+    internal container name, so we compare against the forwarded
+    host headers as well — those carry the public name the browser
+    typed into the URL bar.
     """
     try:
         parsed = urlparse(api_base)
     except Exception:
         return False
-    if not parsed.hostname:
+    target = (parsed.hostname or "").lower()
+    if not target:
         return False
-    own = (request.url.hostname or "").lower()
-    return parsed.hostname.lower() == own
+    candidates: set[str] = set()
+    if request.url.hostname:
+        candidates.add(request.url.hostname.lower())
+    fwd_host = request.headers.get("x-forwarded-host", "")
+    for h in fwd_host.split(","):
+        h = h.strip().split(":", 1)[0].lower()
+        if h:
+            candidates.add(h)
+    raw_host = request.headers.get("host", "").split(":", 1)[0].lower()
+    if raw_host:
+        candidates.add(raw_host)
+    return target in candidates
 
 
 async def _mint_bundled_acmedns_account(
