@@ -1,6 +1,7 @@
 import { useEffect, useState, Fragment } from 'react';
 import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar, X, Eye, Download, ArrowLeft } from 'lucide-react';
 import api from '../services/api';
+import OpenBaoActivity from './OpenBaoActivity';
 
 interface AuditLogEntry {
   id: number;
@@ -196,6 +197,10 @@ export default function AuditLog() {
   // when offset is already 0. Avoids stale-closure bugs where calling load()
   // directly from an event handler still sees the previous filter values.
   const [reloadToken, setReloadToken] = useState(0);
+  // Top-level tab. The OpenBao tab renders the dedicated activity
+  // dashboard component; everything else here pertains to the
+  // CertDax application audit log.
+  const [tab, setTab] = useState<'certdax' | 'openbao'>('certdax');
 
   // Months/years available given the other selection. When neither is
   // selected we offer all distinct values; when one is set we narrow the
@@ -422,7 +427,35 @@ export default function AuditLog() {
         </p>
       </div>
 
-      {error && (
+      {/* Tab switcher: CertDax application events vs. OpenBao secret-store events. */}
+      <div className="border-b border-slate-200 flex gap-6 -mt-2">
+        <button
+          onClick={() => setTab('certdax')}
+          className={`pb-2 -mb-px text-sm font-medium transition border-b-2 ${
+            tab === 'certdax'
+              ? 'border-emerald-500 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          CertDax actions
+        </button>
+        <button
+          onClick={() => setTab('openbao')}
+          className={`pb-2 -mb-px text-sm font-medium transition border-b-2 ${
+            tab === 'openbao'
+              ? 'border-emerald-500 text-slate-900'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          OpenBao activity
+        </button>
+      </div>
+
+      {tab === 'openbao' ? (
+        <OpenBaoActivity />
+      ) : (
+        <>
+          {error && (
         <div className="flex items-start gap-2 bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg text-sm">
           <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
           <span>{error}</span>
@@ -671,6 +704,8 @@ export default function AuditLog() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

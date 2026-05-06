@@ -208,6 +208,10 @@ services:
       # marker is absent, so flipping the toggle off makes the port
       # functionally dead even though it stays bound.
       - acme-runtime:/var/lib/certdax/acme
+      # Read-only mount of OpenBao's file audit device output. The
+      # backend tail-poller (app/services/openbao_audit.py) parses
+      # the JSON-lines log to power the OpenBao activity dashboard.
+      - openbao-audit:/openbao/audit:ro
     env_file:
       - .env
     environment:

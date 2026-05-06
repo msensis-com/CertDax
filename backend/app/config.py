@@ -20,6 +20,14 @@ class Settings(BaseSettings):
     RENEWAL_CHECK_HOURS: int = 12
     RENEWAL_THRESHOLD_DAYS: int = 30
 
+    # OpenBao audit-log tail-poller (file audit device).
+    # Path inside the backend container (mount the openbao-audit
+    # volume read-only). Polled every N seconds; events older than
+    # OPENBAO_AUDIT_RETENTION_DAYS are pruned by the daily cleanup job.
+    OPENBAO_AUDIT_LOG_PATH: str = "/openbao/audit/audit.log"
+    OPENBAO_AUDIT_POLL_SECONDS: int = 15
+    OPENBAO_AUDIT_RETENTION_DAYS: int = 30
+
     # CORS (comma-separated origins, set to your domain in production)
     CORS_ORIGINS: str = ""
 

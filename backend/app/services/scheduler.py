@@ -538,6 +538,21 @@ def start_scheduler():
         minutes=1,
         id="renew_vault_token",
     )
+    from app.services.openbao_audit import tick as openbao_audit_tick, cleanup_old_events
+    _scheduler.add_job(
+        openbao_audit_tick,
+        "interval",
+        seconds=settings.OPENBAO_AUDIT_POLL_SECONDS,
+        id="openbao_audit_tail",
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
+    )
+    _scheduler.add_job(
+        cleanup_old_events,
+        "cron",
+        hour=3,
+        minute=15,
+        id="openbao_audit_cleanup",
+    )
     _scheduler.start()
     logger.info("Scheduler started")
 
