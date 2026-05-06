@@ -19,12 +19,12 @@ interface Record {
   id: number;
   zone_id: number;
   name: string;
-  type: 'A' | 'AAAA' | 'CNAME' | 'TXT';
+  type: 'A' | 'AAAA' | 'CNAME' | 'TXT' | 'SOA' | 'NS';
   value: string;
   ttl: number;
 }
 
-const TYPES: Record['type'][] = ['A', 'AAAA', 'CNAME', 'TXT'];
+const TYPES: ('A' | 'AAAA' | 'CNAME' | 'TXT')[] = ['A', 'AAAA', 'CNAME', 'TXT'];
 
 export default function Dns() {
   const [zones, setZones] = useState<Zone[]>([]);
@@ -399,27 +399,41 @@ export default function Dns() {
                     </tr>
                   </thead>
                   <tbody>
-                    {records.map((r) => (
-                      <tr
-                        key={r.id}
-                        className="border-t border-slate-100 text-slate-800"
-                      >
-                        <td className="py-2 pr-2 font-mono">{r.name}</td>
-                        <td className="py-2 pr-2">{r.type}</td>
-                        <td className="py-2 pr-2 font-mono break-all">
-                          {r.value}
-                        </td>
-                        <td className="py-2 pr-2">{r.ttl}</td>
-                        <td className="py-2 pr-2 text-right">
-                          <button
-                            onClick={() => deleteRecord(r.id)}
-                            className="text-slate-400 hover:text-red-600"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {records.map((r) => {
+                      const isSystem = r.id < 0;
+                      return (
+                        <tr
+                          key={r.id}
+                          className={`border-t border-slate-100 ${
+                            isSystem ? 'text-slate-500 bg-slate-50/60' : 'text-slate-800'
+                          }`}
+                        >
+                          <td className="py-2 pr-2 font-mono">{r.name}</td>
+                          <td className="py-2 pr-2">
+                            {r.type}
+                            {isSystem && (
+                              <span className="ml-2 inline-block text-[10px] uppercase tracking-wide bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
+                                auto
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 pr-2 font-mono break-all">
+                            {r.value}
+                          </td>
+                          <td className="py-2 pr-2">{r.ttl}</td>
+                          <td className="py-2 pr-2 text-right">
+                            {!isSystem && (
+                              <button
+                                onClick={() => deleteRecord(r.id)}
+                                className="text-slate-400 hover:text-red-600"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
