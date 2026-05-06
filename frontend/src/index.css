@@ -324,3 +324,41 @@ html.dark .text-teal-900,
 html.dark .text-cyan-700,
 html.dark .text-cyan-800,
 html.dark .text-cyan-900 { color: #ffffff; }
+
+/*
+ * Some pills use the lower-saturation `text-{c}-600 bg-{c}-50`
+ * combo (Providers Type/EAB, Agents status pills, …). text-600 is
+ * also used standalone for icons and link text where we want it
+ * to keep its accent colour, so we only force white when the same
+ * element ALSO carries the matching pill background utility.
+ */
+html.dark .bg-emerald-50.text-emerald-600,
+html.dark .bg-emerald-100.text-emerald-600,
+html.dark .bg-green-50.text-green-600,
+html.dark .bg-green-100.text-green-600,
+html.dark .bg-blue-50.text-blue-600,
+html.dark .bg-blue-100.text-blue-600,
+html.dark .bg-sky-50.text-sky-600,
+html.dark .bg-sky-100.text-sky-600,
+html.dark .bg-indigo-50.text-indigo-600,
+html.dark .bg-indigo-100.text-indigo-600,
+html.dark .bg-violet-50.text-violet-600,
+html.dark .bg-violet-100.text-violet-600,
+html.dark .bg-purple-50.text-purple-600,
+html.dark .bg-purple-100.text-purple-600,
+html.dark .bg-amber-50.text-amber-600,
+html.dark .bg-amber-100.text-amber-600,
+html.dark .bg-yellow-50.text-yellow-600,
+html.dark .bg-yellow-100.text-yellow-600,
+html.dark .bg-orange-50.text-orange-600,
+html.dark .bg-orange-100.text-orange-600,
+html.dark .bg-red-50.text-red-600,
+html.dark .bg-red-100.text-red-600,
+html.dark .bg-rose-50.text-rose-600,
+html.dark .bg-rose-100.text-rose-600,
+html.dark .bg-pink-50.text-pink-600,
+html.dark .bg-pink-100.text-pink-600,
+html.dark .bg-teal-50.text-teal-600,
+html.dark .bg-teal-100.text-teal-600,
+html.dark .bg-cyan-50.text-cyan-600,
+html.dark .bg-cyan-100.text-cyan-600 { color: #ffffff; }
