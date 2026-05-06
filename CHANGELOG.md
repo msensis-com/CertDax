@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.3 — 2026-05-06
+
+### ✨ Features
+- feat(acme): self-heal OpenBao dns_resolver across IP changes (f46bb0f1e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.23.2...v2.23.3)
+
+---
+
+
 ## v2.23.2 — 2026-05-06
 
 ### 🐛 Fixes
