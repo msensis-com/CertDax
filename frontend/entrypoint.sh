@@ -154,6 +154,40 @@ location /api/ {
     client_max_body_size 10m;
 }
 
+# Internal ACME endpoints exposed on the dashboard hostname.
+# The ACME domain auto-defaults to the dashboard host since v2.13.3,
+# so external clients (lego, acme.sh, …) hit `/v1/pki_acme/…` here
+# rather than on the dedicated :81 ACME listener. Management paths
+# (config, roles, eab, certs, revoke) are NOT in this allow-list so
+# they remain internal-only. Both blocks gate on the same toggle
+# marker — return 404 when ACME is disabled.
+location ~ ^/v1/pki_acme/(acme/|ca$|ca/pem$|ca_chain$|issuer/) {
+    if (!-f /var/lib/certdax/acme/enabled) { return 404; }
+    include /etc/nginx/snippets/resolver.conf;
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+location ~ ^/v1/pki_acme_root/(ca$|ca/pem$|ca_chain$|issuer/) {
+    if (!-f /var/lib/certdax/acme/enabled) { return 404; }
+    include /etc/nginx/snippets/resolver.conf;
+    proxy_pass $openbao_upstream;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $real_scheme;
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_read_timeout 60s;
+    client_max_body_size 1m;
+}
+
 # Cache static assets. NOTE: any add_header in a location{} block
 # overrides ALL server-level add_header directives, so we must
 # repeat the security headers here (and in `location /`) to keep
