@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.13.6 — 2026-05-06
+
+### 🐛 Fixes
+- fix(nginx): expose pki_acme on reverse-proxy HTTP listener so lego against the public dashboard host gets the JSON directory instead of the SPA (f6b7905dc)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.5...v2.13.6)
+
+---
+
+
 ## v2.13.5 — 2026-05-06
 
 ### 🐛 Fixes
