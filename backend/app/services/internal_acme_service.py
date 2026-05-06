@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -28,6 +29,35 @@ logger = logging.getLogger(__name__)
 
 def _acme_mount() -> str:
     return settings.VAULT_PKI_ACME_MOUNT
+
+
+def _resolve_dns_resolver(value: str) -> str:
+    """OpenBao's pki_acme config rejects hostnames for ``dns_resolver``
+    with ``expected IPv4/IPv6 address, likely got hostname``. Accept
+    a ``host[:port]`` here and resolve the host to an IP at write
+    time. Falls back to the original value on lookup failure so the
+    error message OpenBao surfaces still makes sense to the operator.
+    """
+    v = (value or "").strip()
+    if not v:
+        return ""
+    host, sep, port = v.rpartition(":")
+    if not sep or not port.isdigit():
+        host, port = v, ""
+    # Already an IP literal? Pass through.
+    try:
+        socket.inet_aton(host)
+        return v
+    except OSError:
+        pass
+    if ":" in host:  # crude IPv6 literal check
+        return v
+    try:
+        ip = socket.gethostbyname(host)
+    except OSError:
+        logger.warning("Could not resolve dns_resolver host %r; passing through", host)
+        return v
+    return f"{ip}:{port}" if port else ip
 
 
 def _marker_path() -> Path:
@@ -136,7 +166,7 @@ def configure_acme(
             # out of the box; the operator can override via the
             # ``CERTDAX_ACME_DNS_RESOLVER`` env var for non-Compose
             # deployments.
-            "dns_resolver": (
+            "dns_resolver": _resolve_dns_resolver(
                 (dns_resolver or "").strip()
                 or settings.CERTDAX_ACME_DNS_RESOLVER
                 or "acme-server:53"
