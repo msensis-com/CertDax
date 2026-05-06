@@ -1,0 +1,402 @@
+// certdax-acme-server is a small DNS authoritative resolver paired
+// with an acme-dns-compatible HTTP API, intended to live alongside
+// the CertDax backend on a trusted internal network.
+//
+// Architecture (RFC 0002):
+//
+//	lego ──/update──▶ certdax-acme-server :8053
+//	                       │ (forwards POST /api/internal-acme/txt
+//	                       │  with the same X-Api-User/X-Api-Key
+//	                       │  headers; backend verifies the EAB)
+//	                       ▼
+//	                  CertDax backend ◀── DB ── certdax-acme-server :53
+//	                                              (Bearer server token,
+//	                                               GET /txt/{fqdn})
+//
+// The resolver itself stores no state. Both the inbound TXT push and
+// the outbound DNS lookup go through the backend, which owns the
+// database. Any number of replicas can run side-by-side.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/miekg/dns"
+)
+
+// ---------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------
+
+type config struct {
+	BackendURL          string
+	ServerToken         string
+	DNSAddr             string // e.g. ":53"
+	HTTPAddr            string // e.g. ":8053"
+	MetricsAddr         string // e.g. ":9090"
+	ResolverDomain      string // e.g. "acme.certdax.intern"
+	InsecureSkipVerify  bool
+	HTTPClientTimeout   time.Duration
+}
+
+func loadConfig() (*config, error) {
+	c := &config{
+		BackendURL:        env("CERTDAX_BACKEND_URL", "http://backend:8000"),
+		ServerToken:       os.Getenv("CERTDAX_ACME_SERVER_TOKEN"),
+		DNSAddr:           env("CERTDAX_ACME_DNS_ADDR", ":53"),
+		HTTPAddr:          env("CERTDAX_ACME_HTTP_ADDR", ":8053"),
+		MetricsAddr:       env("CERTDAX_ACME_METRICS_ADDR", ":9090"),
+		ResolverDomain:    env("CERTDAX_ACME_RESOLVER_DOMAIN", ""),
+		InsecureSkipVerify: env("CERTDAX_TLS_INSECURE_SKIP_VERIFY", "0") == "1",
+		HTTPClientTimeout: 5 * time.Second,
+	}
+	if c.ServerToken == "" {
+		return nil, errors.New("CERTDAX_ACME_SERVER_TOKEN is required")
+	}
+	return c, nil
+}
+
+func env(key, def string) string {
+	if v, ok := os.LookupEnv(key); ok {
+		return v
+	}
+	return def
+}
+
+// ---------------------------------------------------------------------
+// Backend client
+// ---------------------------------------------------------------------
+
+type backendClient struct {
+	cfg  *config
+	http *http.Client
+}
+
+func newBackendClient(cfg *config) *backendClient {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if cfg.InsecureSkipVerify {
+		// Internal-only deployments often run with a self-signed
+		// backend cert. The resolver lives on the same trusted
+		// network, so plain TLS-skip is acceptable; use mTLS
+		// (Phase 2) when the threat model needs it.
+		tr.TLSClientConfig = nil
+	}
+	return &backendClient{
+		cfg:  cfg,
+		http: &http.Client{Timeout: cfg.HTTPClientTimeout, Transport: tr},
+	}
+}
+
+// LookupTXT calls GET /api/internal-acme/txt/{fqdn} with the server
+// token. Returns the active TXT values for the FQDN (may be empty).
+func (b *backendClient) LookupTXT(ctx context.Context, fqdn string) ([]string, error) {
+	url := strings.TrimRight(b.cfg.BackendURL, "/") + "/api/internal-acme/txt/" + fqdn
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("backend returned %d: %s", resp.StatusCode, string(body))
+	}
+	var out struct {
+		FQDN   string   `json:"fqdn"`
+		Values []string `json:"values"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out.Values, nil
+}
+
+// ForwardUpdate proxies an acme-dns /update payload to the backend's
+// /api/internal-acme/txt endpoint, preserving the EAB headers so the
+// backend can verify the credential.
+func (b *backendClient) ForwardUpdate(ctx context.Context, kid, hmacKey string, body []byte) (int, []byte, error) {
+	url := strings.TrimRight(b.cfg.BackendURL, "/") + "/api/internal-acme/txt"
+	req, err := http.NewRequestWithContext(ctx, "POST", url, strings.NewReader(string(body)))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Api-User", kid)
+	req.Header.Set("X-Api-Key", hmacKey)
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, respBody, nil
+}
+
+// ---------------------------------------------------------------------
+// HTTP listener (acme-dns compatible)
+// ---------------------------------------------------------------------
+
+type httpHandler struct {
+	cfg     *config
+	backend *backendClient
+}
+
+func (h *httpHandler) update(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	kid := r.Header.Get("X-Api-User")
+	key := r.Header.Get("X-Api-Key")
+	if kid == "" || key == "" {
+		http.Error(w, "missing X-Api-User / X-Api-Key", http.StatusUnauthorized)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+	if err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	// Validate JSON shape (acme-dns format) before forwarding.
+	var payload struct {
+		Subdomain string `json:"subdomain"`
+		Txt       string `json:"txt"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil ||
+		payload.Subdomain == "" || payload.Txt == "" {
+		http.Error(w, "expected {subdomain, txt}", http.StatusBadRequest)
+		return
+	}
+	status, respBody, err := h.backend.ForwardUpdate(r.Context(), kid, key, body)
+	if err != nil {
+		log.Printf("forward /update: %v", err)
+		http.Error(w, "backend unreachable", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(respBody)
+}
+
+func (h *httpHandler) health(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"status":"ok"}`))
+}
+
+func (h *httpHandler) register() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/update", h.update)
+	// acme-dns also exposes /register; we don't need it (registration
+	// happens via the EAB workflow in the dashboard) but a 200 keeps
+	// any tooling that probes it happy without leaking implementation.
+	mux.HandleFunc("/register", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusGone)
+		w.Write([]byte(`{"error":"registration is handled by the CertDax dashboard"}`))
+	})
+	mux.HandleFunc("/health", h.health)
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "not found", http.StatusNotFound)
+	})
+	return mux
+}
+
+// ---------------------------------------------------------------------
+// DNS handler
+// ---------------------------------------------------------------------
+
+type dnsHandler struct {
+	cfg     *config
+	backend *backendClient
+
+	// Tiny in-process TTL cache so repeated polls from the validator
+	// don't flood the backend. 5 s is well under the TXT TTL and
+	// imperceptible to lego.
+	mu    sync.Mutex
+	cache map[string]cacheEntry
+}
+
+type cacheEntry struct {
+	values  []string
+	expires time.Time
+}
+
+func newDNSHandler(cfg *config, b *backendClient) *dnsHandler {
+	return &dnsHandler{cfg: cfg, backend: b, cache: map[string]cacheEntry{}}
+}
+
+func (h *dnsHandler) lookup(ctx context.Context, name string) ([]string, error) {
+	key := strings.ToLower(strings.TrimSuffix(name, "."))
+	h.mu.Lock()
+	if e, ok := h.cache[key]; ok && time.Now().Before(e.expires) {
+		v := e.values
+		h.mu.Unlock()
+		return v, nil
+	}
+	h.mu.Unlock()
+
+	values, err := h.backend.LookupTXT(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	h.cache[key] = cacheEntry{values: values, expires: time.Now().Add(5 * time.Second)}
+	h.mu.Unlock()
+	return values, nil
+}
+
+// ServeDNS answers exactly one zone of records: TXT for any name
+// matching `_acme-challenge.*`. Everything else returns NXDOMAIN.
+// SOA/NS for the configured ResolverDomain are answered locally so
+// pre-flight checks succeed.
+func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
+	m := new(dns.Msg)
+	m.SetReply(r)
+	m.Authoritative = true
+	m.RecursionAvailable = false
+
+	if len(r.Question) == 0 {
+		w.WriteMsg(m)
+		return
+	}
+	q := r.Question[0]
+	name := strings.ToLower(q.Name)
+
+	switch q.Qtype {
+	case dns.TypeSOA:
+		if h.cfg.ResolverDomain != "" && strings.HasSuffix(name, dns.Fqdn(h.cfg.ResolverDomain)) {
+			soa := &dns.SOA{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeSOA, Class: dns.ClassINET, Ttl: 60},
+				Ns:      dns.Fqdn(h.cfg.ResolverDomain),
+				Mbox:    "hostmaster." + dns.Fqdn(h.cfg.ResolverDomain),
+				Serial:  uint32(time.Now().Unix()),
+				Refresh: 3600, Retry: 600, Expire: 86400, Minttl: 60,
+			}
+			m.Answer = append(m.Answer, soa)
+			w.WriteMsg(m)
+			return
+		}
+	case dns.TypeNS:
+		if h.cfg.ResolverDomain != "" && strings.HasSuffix(name, dns.Fqdn(h.cfg.ResolverDomain)) {
+			ns := &dns.NS{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeNS, Class: dns.ClassINET, Ttl: 60},
+				Ns:  dns.Fqdn(h.cfg.ResolverDomain),
+			}
+			m.Answer = append(m.Answer, ns)
+			w.WriteMsg(m)
+			return
+		}
+	case dns.TypeTXT:
+		if !strings.HasPrefix(name, "_acme-challenge.") {
+			m.Rcode = dns.RcodeNameError
+			w.WriteMsg(m)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		values, err := h.lookup(ctx, name)
+		if err != nil {
+			log.Printf("backend lookup failed for %s: %v", name, err)
+			m.Rcode = dns.RcodeServerFailure
+			w.WriteMsg(m)
+			return
+		}
+		if len(values) == 0 {
+			m.Rcode = dns.RcodeNameError
+			w.WriteMsg(m)
+			return
+		}
+		for _, v := range values {
+			rr := &dns.TXT{
+				Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeTXT, Class: dns.ClassINET, Ttl: 30},
+				Txt: []string{v},
+			}
+			m.Answer = append(m.Answer, rr)
+		}
+		w.WriteMsg(m)
+		return
+	}
+
+	// Fall-through: unsupported qtype or non-acme-challenge name.
+	m.Rcode = dns.RcodeNameError
+	w.WriteMsg(m)
+}
+
+// ---------------------------------------------------------------------
+// main
+// ---------------------------------------------------------------------
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds | log.LUTC)
+
+	cfg, err := loadConfig()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	log.Printf("certdax-acme-server starting: dns=%s http=%s backend=%s domain=%s",
+		cfg.DNSAddr, cfg.HTTPAddr, cfg.BackendURL, cfg.ResolverDomain)
+
+	backend := newBackendClient(cfg)
+
+	// HTTP (acme-dns compatible)
+	httpH := &httpHandler{cfg: cfg, backend: backend}
+	httpServer := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           httpH.register(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+	go func() {
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http: %v", err)
+		}
+	}()
+
+	// DNS UDP + TCP
+	dnsH := newDNSHandler(cfg, backend)
+	dns.HandleFunc(".", dnsH.ServeDNS)
+
+	udp := &dns.Server{Addr: cfg.DNSAddr, Net: "udp", Handler: dns.DefaultServeMux}
+	tcp := &dns.Server{Addr: cfg.DNSAddr, Net: "tcp", Handler: dns.DefaultServeMux}
+
+	errCh := make(chan error, 2)
+	go func() { errCh <- udp.ListenAndServe() }()
+	go func() { errCh <- tcp.ListenAndServe() }()
+
+	// Probe that the backend is reachable. Non-fatal — the resolver
+	// can still serve cached entries — but we log a clear message so
+	// operators see misconfiguration immediately.
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if _, err := backend.LookupTXT(ctx, "_acme-challenge.startup-probe.invalid"); err != nil {
+			// 404/empty is fine; we only flag transport errors.
+			if !isHTTPStatusError(err) {
+				log.Printf("WARN: backend probe failed: %v", err)
+			}
+		}
+	}()
+
+	if err := <-errCh; err != nil {
+		log.Fatalf("dns: %v", err)
+	}
+	_ = net.IPv4zero
+}
+
+func isHTTPStatusError(err error) bool {
+	return strings.Contains(err.Error(), "backend returned ")
+}

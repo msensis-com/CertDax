@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 
+import bcrypt as _bcrypt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.models.acme_eab import AcmeEabCredential
 from app.models.app_settings import AppSettings
 from app.models.user import User
 from app.services import audit_service, internal_acme_service
+from app.services import secret_store
 
 router = APIRouter()
 
@@ -101,6 +103,15 @@ def create_eab_credential(
         name=name,
         created_by_user_id=admin.id,
     )
+    # Wrap the HMAC with Vault Transit so it's recoverable for the
+    # certdax-acme-server `/update` auth path and for the admin
+    # re-display flow (RFC 0002). Best-effort: a Vault outage at
+    # creation time should not block EAB issuance — operators can
+    # revoke + recreate later if re-display ever matters.
+    try:
+        row.hmac_ciphertext = secret_store.wrap_with_transit(hmac_key)
+    except Exception:
+        pass
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -156,3 +167,103 @@ def revoke_eab_credential(
         request=request,
         db=db,
     )
+
+
+class HmacRevealRequest(BaseModel):
+    password: str
+
+
+class HmacRevealResponse(BaseModel):
+    kid: str
+    hmac_key: str
+
+
+@router.post("/{kid}/reveal-hmac", response_model=HmacRevealResponse)
+def reveal_eab_hmac(
+    kid: str,
+    req: HmacRevealRequest,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Re-display an EAB HMAC after admin password re-auth.
+
+    Per RFC 0002 the internal-only ACME server stores the HMAC
+    encrypted via Vault Transit. Reveal requires a fresh password
+    re-auth and is always audit-logged, regardless of outcome.
+    """
+    row = db.query(AcmeEabCredential).filter(AcmeEabCredential.kid == kid).first()
+    if not row or row.revoked_at is not None:
+        # Audit before raising — failed lookups still matter.
+        audit_service.log_action(
+            action="acme.eab.hmac.reveal",
+            user=admin,
+            resource_type="acme_eab_credential",
+            resource_id=row.id if row else None,
+            success=False,
+            details={"kid": kid, "reason": "not_found_or_revoked"},
+            request=request,
+            db=db,
+        )
+        raise HTTPException(status_code=404, detail="EAB credential not found.")
+
+    # Re-auth: require the admin's current password. Constant-time via bcrypt.
+    if not _bcrypt.checkpw(req.password.encode(), admin.password_hash.encode()):
+        audit_service.log_action(
+            action="acme.eab.hmac.reveal",
+            user=admin,
+            resource_type="acme_eab_credential",
+            resource_id=row.id,
+            success=False,
+            details={"kid": kid, "reason": "bad_password"},
+            request=request,
+            db=db,
+        )
+        raise HTTPException(status_code=401, detail="Incorrect password.")
+
+    if not row.hmac_ciphertext:
+        audit_service.log_action(
+            action="acme.eab.hmac.reveal",
+            user=admin,
+            resource_type="acme_eab_credential",
+            resource_id=row.id,
+            success=False,
+            details={"kid": kid, "reason": "no_ciphertext"},
+            request=request,
+            db=db,
+        )
+        raise HTTPException(
+            status_code=409,
+            detail="HMAC is not recoverable for this credential. Revoke and recreate.",
+        )
+
+    try:
+        hmac_key = secret_store.unwrap_with_transit(row.hmac_ciphertext)
+    except Exception as exc:
+        audit_service.log_action(
+            action="acme.eab.hmac.reveal",
+            user=admin,
+            resource_type="acme_eab_credential",
+            resource_id=row.id,
+            success=False,
+            details={"kid": kid, "reason": "transit_decrypt_failed"},
+            request=request,
+            db=db,
+        )
+        raise HTTPException(
+            status_code=502, detail=f"HMAC decryption failed: {exc}"
+        )
+
+    audit_service.log_action(
+        action="acme.eab.hmac.reveal",
+        user=admin,
+        resource_type="acme_eab_credential",
+        resource_id=row.id,
+        success=True,
+        details={"kid": kid, "name": row.name},
+        request=request,
+        db=db,
+    )
+    return HmacRevealResponse(kid=kid, hmac_key=hmac_key)
+
+

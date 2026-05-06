@@ -1,0 +1,70 @@
+{{- if .Values.acmeServer.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "certdax.fullname" . }}-acme-server
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: acme-server
+spec:
+  replicas: {{ .Values.acmeServer.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "certdax.acmeServerSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "certdax.acmeServerSelectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "certdax.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: acme-server
+          image: "{{ .Values.acmeServer.image.repository }}:{{ .Values.acmeServer.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.acmeServer.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          env:
+            - name: CERTDAX_BACKEND_URL
+              value: "http://{{ include "certdax.fullname" . }}-backend:8000"
+            - name: CERTDAX_ACME_SERVER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server
+                  key: token
+            - name: CERTDAX_ACME_DNS_ADDR
+              value: ":53"
+            - name: CERTDAX_ACME_HTTP_ADDR
+              value: ":8053"
+            - name: CERTDAX_ACME_RESOLVER_DOMAIN
+              value: {{ .Values.acmeServer.resolverDomain | quote }}
+          ports:
+            - name: dns-udp
+              containerPort: 53
+              protocol: UDP
+            - name: dns-tcp
+              containerPort: 53
+              protocol: TCP
+            - name: http
+              containerPort: 8053
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.acmeServer.resources | nindent 12 }}
+{{- end }}

@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -9,11 +9,14 @@ from app.database import Base
 class AcmeEabCredential(Base):
     """Metadata for an EAB (External Account Binding) credential.
 
-    The HMAC key itself never lives in this table — it is generated
-    and stored by OpenBao's ACME engine. We keep only a label, the
-    KID (which OpenBao returns and which the ACME client sends in
-    the ``newAccount`` request), and lifecycle timestamps so the UI
-    can list and revoke credentials.
+    OpenBao's ACME engine remains the authoritative store of the HMAC
+    key for ACME-protocol use. We additionally persist a Vault Transit
+    ciphertext of the same HMAC in ``hmac_ciphertext`` so that:
+
+    * ``certdax-acme-server`` can verify ``/update`` requests without
+      a round-trip to OpenBao on every TXT push.
+    * Admins can re-display the HMAC in the dashboard (re-auth + audit
+      logged) for the internal-only use case described in RFC 0002.
     """
 
     __tablename__ = "acme_eab_credentials"
@@ -21,6 +24,7 @@ class AcmeEabCredential(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     kid: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(100))
+    hmac_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

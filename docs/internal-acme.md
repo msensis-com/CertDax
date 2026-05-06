@@ -385,7 +385,8 @@ services:
     image: acme-dns:local
     restart: unless-stopped
     depends_on:
-      - acme-dns-db
+      acme-dns-db:
+        condition: service_healthy
     ports:
       - "53:53/udp"           # authoritative DNS for the challenge zone
       - "53:53/tcp"
@@ -400,6 +401,11 @@ services:
       POSTGRES_USER: acmedns
       POSTGRES_PASSWORD: acmedns
       POSTGRES_DB: acmedns
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acmedns -d acmedns"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     volumes:
       - acme-dns-db:/var/lib/postgresql/data
 
