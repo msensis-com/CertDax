@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.13.2 — 2026-05-06
+
+### ✨ Features
+- feat(dns): acme-dns-protocol DNS provider + drop redundant resolver field (32c7a9b15)
+
+### 🐛 Fixes
+- fix(security): bump Go builder to 1.26-alpine (stdlib CVE-2026-25679/32280/32281/32283) (bb050531b)
+
+### 🏗️ Chores & maintenance
+- ci: extend weekly Go patch round to agent + acme-server (e1c1067d3)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.1...v2.13.2)
+
+---
+
+
 ## v2.13.1 — 2026-05-06
 
 ### 🐛 Fixes
