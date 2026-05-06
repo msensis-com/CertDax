@@ -1538,15 +1538,34 @@ export default function Settings() {
                 )}
                 <div className="text-xs text-violet-700 mt-3 pt-3 border-t border-violet-200">
                   <p className="font-medium mb-1">Example lego command (dns-01 via the built-in acme-dns resolver):</p>
+                  <p className="text-[11px] text-violet-600/80 mb-2">
+                    The CertDax resolver does not implement <code>POST /register</code> — your EAB
+                    credentials below act as the acme-dns username and password. Pre-create the
+                    storage file so lego skips registration:
+                  </p>
                   <code className="block bg-white px-3 py-2 rounded border border-violet-200 break-all whitespace-pre-wrap">
-                    {`ACME_DNS_API_BASE=${acmeDnsApiBase || 'http://certdax-acme-server:8053'} \\
+                    {`mkdir -p /etc/lego
+cat > /etc/lego/acme-dns.json <<'EOF'
+{
+  "example.com": {
+    "username": "${newEabResult.kid}",
+    "password": "${newEabResult.hmac_key}",
+    "fulldomain": "_acme-challenge.example.com",
+    "subdomain": "_acme-challenge.example.com",
+    "allowfrom": []
+  }
+}
+EOF
+
+ACME_DNS_API_BASE=${acmeDnsApiBase || 'http://certdax-acme-server:8053'} \\
 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \\
 lego --server ${newEabResult.acme_directory || acmeDirectoryUrl} --eab --kid ${newEabResult.kid} --hmac ${newEabResult.hmac_key} --email ops@example.com --dns acme-dns -d example.com run`}
                   </code>
                   <p className="text-[11px] text-violet-600/80 mt-2">
-                    No port 443 needed on the target host. <code>ACME_DNS_API_BASE</code> must be reachable from the
-                    machine running lego — point it at the bundled <code>certdax-acme-server</code> (Compose default
-                    above) or any other <code>joohoi/acme-dns</code>-compatible endpoint.
+                    Replace <code>example.com</code> with the FQDN you want a certificate for. Add an
+                    entry per domain you'll request — the <code>fulldomain</code> must be
+                    <code>_acme-challenge.&lt;your-domain&gt;</code>. <code>ACME_DNS_API_BASE</code>
+                    must be reachable from the machine running lego.
                   </p>
                   <details className="mt-2">
                     <summary className="cursor-pointer font-medium">Alternative: tls-alpn-01 (binds :443 on the target host)</summary>
