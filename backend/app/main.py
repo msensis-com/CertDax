@@ -66,36 +66,21 @@ def _sync_acme_marker() -> None:
 
 
 def _refresh_acme_dns_resolver() -> None:
-    """Re-push the ACME runtime config on every boot so OpenBao's
-    ``dns_resolver`` always reflects the *current* IP of the bundled
-    resolver service. Cluster IPs are stable for a Service's lifetime
-    but can change across deletes/recreates (Helm release replaces,
-    namespace migrations, manual ``kubectl delete svc``). Re-resolving
-    at startup makes those events self-healing without operator action.
+    """Re-resolve the ACME ``dns_resolver`` host on every boot.
 
-    Best-effort: a failure here must not block boot \u2014 the operator can
-    still fix the value from the dashboard.
+    OpenBao only accepts IP literals, so we cache one. Cluster IPs
+    are stable for a Service's lifetime but can change across
+    deletes/recreates (Helm release replaces, namespace migrations,
+    manual ``kubectl delete svc``). Doing this at startup makes
+    those events self-healing without operator action; the
+    user-triggered EAB path and a periodic scheduler tick close
+    the residual gap.
+
+    Best-effort: a failure here must not block boot.
     """
     try:
-        from app.database import SessionLocal
-        from app.models.app_settings import AppSettings
         from app.services import internal_acme_service
-
-        db = SessionLocal()
-        try:
-            row = db.query(AppSettings).first()
-            if not row or not row.internal_acme_enabled:
-                return
-            domain = (row.internal_acme_domain or "").strip()
-            if not domain:
-                return
-            internal_acme_service.configure_acme(
-                enabled=True,
-                public_domain=domain,
-                dns_resolver=(row.internal_acme_dns_resolver or None),
-            )
-        finally:
-            db.close()
+        internal_acme_service.ensure_dns_resolver_fresh()
     except Exception:
         import logging
         logging.getLogger(__name__).exception(

@@ -26,6 +26,13 @@ from app.services.vault import vault
 
 logger = logging.getLogger(__name__)
 
+# In-memory cache of the IP we last wrote into OpenBao's pki_acme
+# ``dns_resolver`` field. Used by ``ensure_dns_resolver_fresh()`` to
+# decide whether a re-push to Vault is actually necessary, so the
+# pre-flight check on the EAB-creation path stays at a single cheap
+# DNS lookup in the steady state.
+_last_written_resolver: str | None = None
+
 
 def _acme_mount() -> str:
     return settings.VAULT_PKI_ACME_MOUNT
@@ -173,6 +180,8 @@ def configure_acme(
             ),
         }
         client.write_data(f"{mount}/config/acme", data=acme_config)
+        global _last_written_resolver
+        _last_written_resolver = acme_config["dns_resolver"]
         _set_marker(True)
     else:
         # Disable but keep config so re-enabling is a single flag flip.
@@ -207,6 +216,59 @@ def get_acme_runtime_status() -> dict[str, Any]:
     return out
 
 
+def ensure_dns_resolver_fresh() -> bool:
+    """Pre-flight: make sure the ``dns_resolver`` IP we last handed to
+    OpenBao still resolves to the same address.
+
+    The periodic scheduler tick covers the steady state, but a
+    Service IP change can happen between ticks. Calling this from
+    user-triggered ACME entry points (notably ``create_eab()``,
+    which always precedes a ``lego`` run) closes that window: by
+    the time lego asks OpenBao to validate ``_acme-challenge.*``,
+    the resolver IP we cached is guaranteed to be current.
+
+    Cheap in the common case — a single ``gethostbyname`` plus a
+    string compare — and only re-pushes the Vault config when the
+    resolved IP actually drifted. Best-effort: failures are logged
+    and swallowed so a transient DNS hiccup can't block EAB
+    minting (the scheduled refresh remains as a safety net).
+
+    Returns True iff a re-push was performed.
+    """
+    global _last_written_resolver
+    try:
+        from app.database import SessionLocal
+        from app.models.app_settings import AppSettings
+
+        db = SessionLocal()
+        try:
+            row = db.query(AppSettings).first()
+            if not row or not row.internal_acme_enabled:
+                return False
+            domain = (row.internal_acme_domain or "").strip()
+            if not domain:
+                return False
+            raw = (
+                (row.internal_acme_dns_resolver or "").strip()
+                or settings.CERTDAX_ACME_DNS_RESOLVER
+                or "acme-server:53"
+            )
+            resolved = _resolve_dns_resolver(raw)
+            if resolved and resolved == _last_written_resolver:
+                return False
+            configure_acme(
+                enabled=True,
+                public_domain=domain,
+                dns_resolver=(row.internal_acme_dns_resolver or None),
+            )
+            return True
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("ACME dns_resolver freshness check failed")
+        return False
+
+
 def create_eab() -> dict[str, str]:
     """Generate a new EAB credential via OpenBao.
 
@@ -215,6 +277,11 @@ def create_eab() -> dict[str, str]:
     caller is responsible for surfacing it to the user immediately
     and never persisting it.
     """
+    # An EAB is minted right before the operator runs lego, which is
+    # exactly when a stale ``dns_resolver`` IP would bite. Re-resolve
+    # and re-push if it drifted, so the next OpenBao DNS-01
+    # validation hits the right address.
+    ensure_dns_resolver_fresh()
     client = vault.hvac
     mount = _acme_mount()
     # OpenBao binds EAB tokens to the exact directory URL they were

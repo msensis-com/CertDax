@@ -486,34 +486,18 @@ def _renew_vault_token() -> None:
 
 
 def _refresh_acme_dns_resolver() -> None:
-    """Periodically re-resolve the ACME ``dns_resolver`` host and re-push
-    if its IP changed. OpenBao only accepts IPs in that field, so we
-    cache the resolved literal in its config — but a Service IP can
-    change across delete/recreate cycles in Kubernetes. Re-checking
-    every 10 minutes makes that self-healing without operator action,
-    while staying lightweight (one DNS lookup + one Vault write only
-    when the IP actually moves).
+    """Periodic safety-net for the ACME ``dns_resolver`` IP.
+
+    The user-triggered ``create_eab()`` path already calls
+    :func:`internal_acme_service.ensure_dns_resolver_fresh` so any
+    operator about to run lego gets a current IP without waiting on
+    a tick. This job covers the residual case where neither a pod
+    restart nor an EAB mint happens for a long time but the
+    resolver Service was recreated underneath us.
     """
     try:
-        from app.database import SessionLocal
-        from app.models.app_settings import AppSettings
         from app.services import internal_acme_service
-
-        db = SessionLocal()
-        try:
-            row = db.query(AppSettings).first()
-            if not row or not row.internal_acme_enabled:
-                return
-            domain = (row.internal_acme_domain or "").strip()
-            if not domain:
-                return
-            internal_acme_service.configure_acme(
-                enabled=True,
-                public_domain=domain,
-                dns_resolver=(row.internal_acme_dns_resolver or None),
-            )
-        finally:
-            db.close()
+        internal_acme_service.ensure_dns_resolver_fresh()
     except Exception:
         logger.exception("ACME dns_resolver refresh tick failed")
 
