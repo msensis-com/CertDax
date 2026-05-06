@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(acme): default OpenBao's dns_resolver to the bundled acme-server (b7bfcf4f4)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.23.0...v2.23.1)
+
+---
+
+
 ## v2.23.0 — 2026-05-06
 
 ### ✨ Features
