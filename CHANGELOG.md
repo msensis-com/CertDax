@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.13.3 — 2026-05-06
+
+### ✨ Features
+- feat(settings): auto-default ACME domain to dashboard host (fbc41c8c8)
+
+### 🏗️ Chores & maintenance
+- chore(acme-server): retry backend probe with backoff (0b051be05)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.13.2...v2.13.3)
+
+---
+
+
 ## v2.13.2 — 2026-05-06
 
 ### ✨ Features
