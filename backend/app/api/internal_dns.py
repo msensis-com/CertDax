@@ -20,6 +20,7 @@ from __future__ import annotations
 import hmac as _hmac
 import ipaddress
 import re
+import time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -326,6 +327,54 @@ def delete_zone(
 # ---------------------------------------------------------------------
 
 
+def _system_records(z: DnsZone) -> list[RecordOut]:
+    """Virtual, read-only rows surfaced in the records list so operators
+    can see what the resolver answers on top of their own records:
+
+    * **SOA** — synthesized by certdax-acme-server with a live serial.
+      The value here is purely informational; the resolver builds the
+      real RR at query time.
+    * **NS** — points at the bundled resolver. Same caveat as SOA.
+    * **_acme-challenge TXT** — populated dynamically from the
+      ``acme_dns_records`` table on each ACME push (lego/dns-01).
+      Adding a static TXT at this name has no effect; the resolver
+      short-circuits ``_acme-challenge.*`` to that table.
+
+    Negative ids mark them as virtual; PATCH/DELETE on those ids
+    naturally 404 because ``db.get(DnsRecord, -1)`` returns ``None``.
+    """
+    apex = z.name
+    serial = int(time.time())
+    return [
+        RecordOut(
+            id=-1,
+            zone_id=z.id,
+            name="@",
+            type="SOA",
+            value=(
+                f"ns.{apex} hostmaster.{apex} {serial} 3600 600 86400 60"
+            ),
+            ttl=60,
+        ),
+        RecordOut(
+            id=-2,
+            zone_id=z.id,
+            name="@",
+            type="NS",
+            value=f"ns.{apex}",
+            ttl=60,
+        ),
+        RecordOut(
+            id=-3,
+            zone_id=z.id,
+            name="_acme-challenge",
+            type="TXT",
+            value="(managed dynamically via ACME EAB pushes)",
+            ttl=60,
+        ),
+    ]
+
+
 @router.get("/zones/{zone_id}/records", response_model=list[RecordOut])
 def list_records(
     zone_id: int,
@@ -335,10 +384,11 @@ def list_records(
     z = db.get(DnsZone, zone_id)
     if z is None:
         raise HTTPException(status_code=404, detail="Zone not found.")
-    return [
+    user_rows = [
         _record_to_out(r)
         for r in sorted(z.records, key=lambda r: (r.name, r.type, r.value))
     ]
+    return _system_records(z) + user_rows
 
 
 @router.post("/zones/{zone_id}/records", response_model=RecordOut, status_code=201)

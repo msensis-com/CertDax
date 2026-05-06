@@ -148,7 +148,7 @@ type resolveResponse struct {
 }
 
 // Resolve calls GET /api/internal-dns/resolve which returns the
-// matching authoritative records (if any) for ``name`` and ``qtype``,
+// matching authoritative records (if any) for “name“ and “qtype“,
 // alongside the operator-configured upstream forwarders. We fetch
 // both in one call so a single backend round-trip drives both the
 // answer and the fallback decision.
@@ -311,7 +311,7 @@ func newDNSHandler(cfg *config, b *backendClient) *dnsHandler {
 }
 
 // resolveZone returns the authoritative answer set + forwarder list
-// for ``name`` / ``qtype`` from the backend, with a 30 s in-process
+// for “name“ / “qtype“ from the backend, with a 30 s in-process
 // cache. Falls open on error so the caller can choose the next step
 // (forwarder fallback / NXDOMAIN).
 func (h *dnsHandler) resolveZone(ctx context.Context, name, qtype string) (*resolveResponse, error) {
@@ -334,7 +334,7 @@ func (h *dnsHandler) resolveZone(ctx context.Context, name, qtype string) (*reso
 	return resp, nil
 }
 
-// forwardQuery sends ``q`` to the configured upstream resolvers in
+// forwardQuery sends “q“ to the configured upstream resolvers in
 // order, returning the first response received. Each forwarder gets
 // a 2 s budget; failures fall through to the next slot. Empty list
 // → returns nil so the caller renders NXDOMAIN.
@@ -549,9 +549,9 @@ func (h *dnsHandler) ServeDNS(w dns.ResponseWriter, r *dns.Msg) {
 // rather than failing the whole response.
 func buildRR(qname string, a ResolvedAnswer) dns.RR {
 	hdr := dns.RR_Header{
-		Name:   qname,
-		Class:  dns.ClassINET,
-		Ttl:    uint32(a.TTL),
+		Name:  qname,
+		Class: dns.ClassINET,
+		Ttl:   uint32(a.TTL),
 	}
 	switch strings.ToUpper(a.Type) {
 	case "A":
