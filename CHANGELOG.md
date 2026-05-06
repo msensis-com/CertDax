@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.13.0 — 2026-05-06
+
+### ✨ Features
+- feat: certdax-acme-server companion service (RFC 0002 phases 2-4) (cf580ffc4)
+- feat(backend): add certdax-acme-server backend phase 1 (46cf0c613)
+
+### 🏗️ Chores & maintenance
+- docs(rfc): add 0002 certdax-acme-server (4d52e2bad)
+- docs(acme): switch self-built acme-dns example to Postgres (f8ee08717)
+- docs(acme): build acme-dns from source for native multi-arch (33ffdffa7)
+- docs(acme): clarify internal-only acme-dns setup (a0a93f748)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.12.1...v2.13.0)
+
+---
+
+
 ## v2.12.1 — 2026-05-05
 
 ### 🏗️ Chores & maintenance
