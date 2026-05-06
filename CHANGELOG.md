@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.18.1 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): use configured acme_dns_api_base in lego example (800707a89)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.18.0...v2.18.1)
+
+---
+
+
 ## v2.18.0 — 2026-05-06
 
 ### 🐛 Fixes
