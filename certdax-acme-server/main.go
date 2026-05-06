@@ -384,16 +384,36 @@ func main() {
 
 	// Probe that the backend is reachable. Non-fatal — the resolver
 	// can still serve cached entries — but we log a clear message so
-	// operators see misconfiguration immediately.
+	// operators see misconfiguration immediately. We retry with
+	// backoff to avoid false alarms during normal Compose startup
+	// ordering, where the backend may not have bound :8000 yet by the
+	// time we boot.
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if _, err := backend.LookupTXT(ctx, "_acme-challenge.startup-probe.invalid"); err != nil {
-			// 404/empty is fine; we only flag transport errors.
-			if !isHTTPStatusError(err) {
-				log.Printf("WARN: backend probe failed: %v", err)
-			}
+		delays := []time.Duration{
+			0,
+			2 * time.Second,
+			5 * time.Second,
+			10 * time.Second,
+			20 * time.Second,
 		}
+		var lastErr error
+		for i, d := range delays {
+			if d > 0 {
+				time.Sleep(d)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_, err := backend.LookupTXT(ctx, "_acme-challenge.startup-probe.invalid")
+			cancel()
+			if err == nil || isHTTPStatusError(err) {
+				// 404/empty is fine; we only flag transport errors.
+				if i > 0 {
+					log.Printf("backend probe ok after %d retries", i)
+				}
+				return
+			}
+			lastErr = err
+		}
+		log.Printf("WARN: backend probe failed after retries: %v", lastErr)
 	}()
 
 	if err := <-errCh; err != nil {
