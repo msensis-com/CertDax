@@ -117,6 +117,15 @@ class Settings(BaseSettings):
     # and configure on **both** sides identically.
     CERTDAX_ACME_SERVER_TOKEN: str = ""
 
+    # Override for the resolver OpenBao uses when validating dns-01
+    # challenges. Empty value (default) auto-resolves to
+    # ``acme-server:53`` — the bundled resolver's Compose service
+    # name — so the standard deployment works without operator
+    # configuration. Set this to e.g. ``10.8.3.100:53`` only when
+    # OpenBao runs outside the Compose network and can't reach the
+    # service by its short name.
+    CERTDAX_ACME_DNS_RESOLVER: str = ""
+
     # Update check — checks the GitLab releases API for newer versions
     UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
 
