@@ -1398,22 +1398,6 @@ export default function Settings() {
               />
             </div>
 
-            <div className="p-4 bg-slate-50 rounded-lg">
-              <div className="mb-2">
-                <span className="text-sm font-medium text-slate-700">Custom DNS resolver (optional)</span>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  <code>ip:port</code> of a DNS server OpenBao should query when validating <code>dns-01</code> challenges. Leave empty to use the validator container's system resolver. Useful for split-horizon DNS or pointing at a self-hosted <code>acme-dns</code> instance &mdash; see <code>docs/internal-acme.md</code> for details.
-                </p>
-              </div>
-              <input
-                type="text"
-                placeholder="10.0.0.53:53"
-                value={acmeDnsResolver}
-                onChange={(e) => setAcmeDnsResolver(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-violet-300 font-mono"
-              />
-            </div>
-
             {acmeEnabled && acmeDirectoryUrl && (
               <div className="p-4 bg-violet-50 border border-violet-200 rounded-lg">
                 <div className="flex items-center justify-between gap-3">

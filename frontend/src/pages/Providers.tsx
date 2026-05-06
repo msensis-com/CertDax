@@ -29,6 +29,13 @@ export default function Providers() {
   const [r53SecretKey, setR53SecretKey] = useState('');
   const [gcpProjectId, setGcpProjectId] = useState('');
   const [gcpServiceAccount, setGcpServiceAccount] = useState('');
+  // acme-dns-protocol provider (works with joohoi/acme-dns and the
+  // built-in certdax-acme-server). For the built-in resolver in Compose
+  // the api_base defaults to the Compose service name on :8053.
+  const [acmednsApiBase, setAcmednsApiBase] = useState('http://certdax-acme-server:8053');
+  const [acmednsUsername, setAcmednsUsername] = useState('');
+  const [acmednsPassword, setAcmednsPassword] = useState('');
+  const [acmednsSubdomain, setAcmednsSubdomain] = useState('');
 
   // CA form state
   const [caName, setCaName] = useState('');
@@ -68,6 +75,10 @@ export default function Providers() {
     setR53SecretKey('');
     setGcpProjectId('');
     setGcpServiceAccount('');
+    setAcmednsApiBase('http://certdax-acme-server:8053');
+    setAcmednsUsername('');
+    setAcmednsPassword('');
+    setAcmednsSubdomain('');
   };
 
   const handleAddDns = async (e: React.FormEvent) => {
@@ -97,6 +108,17 @@ export default function Providers() {
     } else if (dnsType === 'gcloud') {
       if (!gcpProjectId.trim() || !gcpServiceAccount.trim()) { alert('Project ID and Service Account JSON are required'); return; }
       credentials = { project_id: gcpProjectId.trim(), service_account_json: gcpServiceAccount.trim() };
+    } else if (dnsType === 'acmedns') {
+      if (!acmednsApiBase.trim() || !acmednsUsername.trim() || !acmednsPassword.trim()) {
+        alert('API base, username and password are required');
+        return;
+      }
+      credentials = {
+        api_base: acmednsApiBase.trim(),
+        username: acmednsUsername.trim(),
+        password: acmednsPassword.trim(),
+        subdomain: acmednsSubdomain.trim(),
+      };
     }
 
     await api.post('/providers/dns', {
@@ -491,6 +513,7 @@ export default function Providers() {
                     <option value="route53">AWS Route53</option>
                     <option value="gcloud">Google Cloud DNS</option>
                     <option value="transip">TransIP</option>
+                    <option value="acmedns">ACME-DNS (built-in / joohoi)</option>
                     <option value="manual">Manual</option>
                   </select>
                 </div>
@@ -614,6 +637,61 @@ export default function Providers() {
                 <p className="text-sm text-slate-500 italic">
                   With manual management, DNS records are shown in the console. No credentials needed.
                 </p>
+              )}
+              {dnsType === 'acmedns' && (
+                <>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs text-emerald-900">
+                    Use this with the built-in <code>certdax-acme-server</code> resolver
+                    (default in Docker Compose) or any joohoi/acme-dns instance. Username and
+                    password come from <strong>Settings → Internal ACME Server → EAB credentials</strong>
+                    when targeting the built-in resolver.
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">API base URL</label>
+                    <input
+                      type="text"
+                      value={acmednsApiBase}
+                      onChange={(e) => setAcmednsApiBase(e.target.value)}
+                      placeholder="http://certdax-acme-server:8053"
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
+                      required
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Username (EAB KID)</label>
+                      <input
+                        type="text"
+                        value={acmednsUsername}
+                        onChange={(e) => setAcmednsUsername(e.target.value)}
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Password (HMAC key)</label>
+                      <input
+                        type="password"
+                        value={acmednsPassword}
+                        onChange={(e) => setAcmednsPassword(e.target.value)}
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Subdomain UUID <span className="text-slate-400">(optional &mdash; only for joohoi/acme-dns with CNAME)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={acmednsSubdomain}
+                      onChange={(e) => setAcmednsSubdomain(e.target.value)}
+                      placeholder="Leave empty for the built-in resolver"
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
+                    />
+                  </div>
+                </>
               )}
               <div className="flex justify-end gap-2">
                 <button
