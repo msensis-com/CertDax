@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.26.0 — 2026-05-06
+
+### ✨ Features
+- feat(acmedns): joohoi-mode for public Let's Encrypt via dns-01 (RFC 0003) (172054095)
+
+### 🏗️ Chores & maintenance
+- docs(rfc): RFC 0003 -- joohoi-mode for certdax-acme-server (79174607e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.25.0...v2.26.0)
+
+---
+
+
 ## v2.25.0 — 2026-05-06
 
 ### ✨ Features
