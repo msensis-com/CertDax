@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.2 — 2026-05-06
+
+### 🐛 Fixes
+- fix(acme): resolve dns_resolver host to IP before writing OpenBao config (fcb835f8b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.23.1...v2.23.2)
+
+---
+
+
 ## v2.23.1 — 2026-05-06
 
 ### 🐛 Fixes
