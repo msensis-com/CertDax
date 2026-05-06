@@ -1,6 +1,6 @@
 module gitlab.certdax.com/certdax/certdax/certdax-acme-server
 
-go 1.23
+go 1.26.0
 
 require github.com/miekg/dns v1.1.62
 
