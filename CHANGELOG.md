@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.3 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): replace translucent dark accents with solid -900/-950 hues (e2ce886bb)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.2...v2.17.3)
+
+---
+
+
 ## v2.17.2 — 2026-05-06
 
 ### ✨ Features
