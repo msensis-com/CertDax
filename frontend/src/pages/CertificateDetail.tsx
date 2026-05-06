@@ -95,7 +95,7 @@ export default function CertificateDetail() {
   // Poll while renewing/processing
   useEffect(() => {
     if (!cert) return;
-    if (!['renewing', 'processing', 'pending', 'revoking'].includes(cert.status)) {
+    if (!['renewing', 'processing', 'pending', 'revoking', 'awaiting_dns_ownership'].includes(cert.status)) {
       setRenewing(false);
       setRevoking(false);
       return;
@@ -103,7 +103,7 @@ export default function CertificateDetail() {
     const interval = setInterval(() => {
       api.get(`/certificates/${id}`).then((res) => {
         setCert(res.data);
-        if (!['renewing', 'processing', 'pending', 'revoking'].includes(res.data.status)) {
+        if (!['renewing', 'processing', 'pending', 'revoking', 'awaiting_dns_ownership'].includes(res.data.status)) {
           setRenewing(false);
           setRevoking(false);
         }
@@ -208,7 +208,12 @@ export default function CertificateDetail() {
 
   const sanDomains = cert.san_domains ? JSON.parse(cert.san_domains) : [];
   const customOids: OidEntry[] = cert.custom_oids ? JSON.parse(cert.custom_oids) : [];
-  const isProcessing = ['renewing', 'processing', 'pending', 'revoking'].includes(cert.status);
+  const isProcessing = ['renewing', 'processing', 'pending', 'revoking', 'awaiting_dns_ownership'].includes(cert.status);
+  const awaitingDnsOwnership = cert.status === 'awaiting_dns_ownership';
+  const pendingTokens = cert.pending_ownership_tokens ?? [];
+  const ownershipDeadline = cert.awaiting_dns_started_at
+    ? new Date(new Date(cert.awaiting_dns_started_at).getTime() + 60 * 60 * 1000)
+    : null;
 
   return (
     <div>
@@ -279,6 +284,70 @@ export default function CertificateDetail() {
         </div>
       </div>
 
+      {/* Awaiting domain-ownership TXT record(s) — shown above the blue progress banner */}
+      {awaitingDnsOwnership && pendingTokens.length > 0 && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-6 mb-6">
+          <div className="flex items-start gap-4">
+            <div className="flex-shrink-0 mt-1">
+              <Info className="w-6 h-6 text-amber-600" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-amber-900">
+                Domain ownership verification required
+              </p>
+              <p className="text-sm text-amber-800 mt-1">
+                Before CertDax can request this certificate, please publish the TXT record(s) below at your DNS provider.
+                Once the record is visible on public DNS, the request will continue automatically. This record is permanent
+                and authorises CertDax to issue future certificates for the same domain.
+                {ownershipDeadline && (
+                  <>
+                    {' '}Times out at <span className="font-mono">{format(ownershipDeadline, 'PPpp')}</span>.
+                  </>
+                )}
+              </p>
+              <div className="mt-4 space-y-3">
+                {pendingTokens.map((tok) => (
+                  <div key={tok.fqdn} className="bg-white border border-amber-200 rounded-lg p-3">
+                    <div className="text-xs text-slate-500 mb-2">For domain <span className="font-mono text-slate-700">{tok.fqdn}</span></div>
+                    <div className="grid grid-cols-1 md:grid-cols-[auto,1fr,auto] gap-2 items-center">
+                      <span className="text-xs uppercase tracking-wide text-slate-500">Name</span>
+                      <code className="text-sm font-mono text-slate-800 break-all">{tok.name}</code>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(tok.name);
+                          setCopied(`name-${tok.fqdn}`);
+                          setTimeout(() => setCopied(''), 1500);
+                        }}
+                        className="p-1.5 rounded hover:bg-amber-100 text-amber-700"
+                        title="Copy name"
+                      >
+                        {copied === `name-${tok.fqdn}` ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      </button>
+                      <span className="text-xs uppercase tracking-wide text-slate-500">Value</span>
+                      <code className="text-sm font-mono text-slate-800 break-all">{tok.value}</code>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(tok.value);
+                          setCopied(`value-${tok.fqdn}`);
+                          setTimeout(() => setCopied(''), 1500);
+                        }}
+                        className="p-1.5 rounded hover:bg-amber-100 text-amber-700"
+                        title="Copy value"
+                      >
+                        {copied === `value-${tok.fqdn}` ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-amber-700 mt-3">
+                CertDax checks public DNS every 30 seconds. No further action is required.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Renew loading overlay */}
       {(renewing || isProcessing) && (
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 mb-6 flex items-center gap-4">
@@ -289,7 +358,9 @@ export default function CertificateDetail() {
                 ? 'Certificate is being renewed...'
                 : cert.status === 'revoking'
                   ? 'Certificate is being revoked...'
-                  : 'Certificate is being requested...'}
+                  : cert.status === 'awaiting_dns_ownership'
+                    ? 'Certificate is being requested (waiting for domain ownership TXT)...'
+                    : 'Certificate is being requested...'}
             </p>
             <p className="text-sm text-blue-700 mt-1">
               This may take a few minutes. The page will update automatically.

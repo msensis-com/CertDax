@@ -52,16 +52,35 @@ class CertificateResponse(BaseModel):
     error_message: str | None = None
     created_by_username: str | None = None
     modified_by_username: str | None = None
+    # CertDax domain-ownership pre-check. When ``status`` is
+    # ``awaiting_dns_ownership`` this carries the list of TXT records
+    # the operator still has to publish; the frontend renders an
+    # orange banner above the regular "in progress" panel.
+    pending_ownership_tokens: list[dict] | None = None
+    awaiting_dns_started_at: datetime | None = None
     created_at: datetime
     updated_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
-    @field_validator("issued_at", "expires_at", "created_at", "updated_at", mode="before")
+    @field_validator("issued_at", "expires_at", "created_at", "updated_at", "awaiting_dns_started_at", mode="before")
     @classmethod
     def ensure_utc(cls, v: datetime | None) -> datetime | None:
         if v is not None and isinstance(v, datetime) and v.tzinfo is None:
             return v.replace(tzinfo=timezone.utc)
+        return v
+
+    @field_validator("pending_ownership_tokens", mode="before")
+    @classmethod
+    def parse_pending_tokens(cls, v):
+        if v is None or v == "":
+            return None
+        if isinstance(v, str):
+            import json as _json
+            try:
+                return _json.loads(v)
+            except Exception:
+                return None
         return v
 
 

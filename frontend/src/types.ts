@@ -21,8 +21,16 @@ export interface Certificate {
   error_message: string | null;
   created_by_username: string | null;
   modified_by_username: string | null;
+  pending_ownership_tokens?: PendingOwnershipToken[] | null;
+  awaiting_dns_started_at?: string | null;
   created_at: string;
   updated_at: string | null;
+}
+
+export interface PendingOwnershipToken {
+  fqdn: string;
+  name: string;
+  value: string;
 }
 
 export interface CertificateDetail extends Certificate {

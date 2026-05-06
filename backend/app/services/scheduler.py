@@ -502,6 +502,94 @@ def _refresh_acme_dns_resolver() -> None:
         logger.exception("ACME dns_resolver refresh tick failed")
 
 
+def check_domain_ownership_pending() -> None:
+    """Poll public DNS for every certificate stuck on
+    ``awaiting_dns_ownership``. Resumes the ACME flow as soon as the
+    operator's TXT records show up; fails the cert after the
+    ownership-service timeout (default 1 hour).
+    """
+    if not try_acquire_lock(
+        "scheduler:check_domain_ownership", ttl_seconds=120
+    ):
+        logger.debug(
+            "check_domain_ownership: another instance holds the lock"
+        )
+        return
+    try:
+        _do_check_domain_ownership()
+    finally:
+        release_lock("scheduler:check_domain_ownership")
+
+
+def _do_check_domain_ownership() -> None:
+    import asyncio
+    import json as _json
+
+    from app.services import domain_ownership
+    from app.services.certificate_service import process_certificate_request
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(Certificate)
+            .filter(Certificate.status == "awaiting_dns_ownership")
+            .all()
+        )
+        if not rows:
+            return
+        for cert in rows:
+            if domain_ownership.has_timed_out(cert.awaiting_dns_started_at):
+                cert.status = "failed"
+                cert.error_message = (
+                    "Timed out waiting for CertDax domain-ownership TXT "
+                    f"record (>{domain_ownership.TIMEOUT_MINUTES}m)"
+                )
+                db.commit()
+                logger.warning(
+                    "Certificate %s failed: ownership TXT not found within %dm",
+                    cert.id,
+                    domain_ownership.TIMEOUT_MINUTES,
+                )
+                continue
+
+            domains = [cert.common_name]
+            if cert.san_domains:
+                try:
+                    for d in _json.loads(cert.san_domains):
+                        if d != cert.common_name:
+                            domains.append(d)
+                except Exception:
+                    pass
+
+            pending = domain_ownership.verify_pending(
+                db, domains, cert.group_id
+            )
+            if pending:
+                cert.pending_ownership_tokens = _json.dumps(pending)
+                db.commit()
+                continue
+
+            # All FQDNs verified — clear staging and kick ACME.
+            cert.pending_ownership_tokens = None
+            cert.awaiting_dns_started_at = None
+            cert.status = "pending"
+            cert.error_message = None
+            db.commit()
+            logger.info(
+                "Certificate %s ownership verified — resuming ACME flow",
+                cert.id,
+            )
+            try:
+                asyncio.run(process_certificate_request(cert.id))
+            except Exception:
+                logger.exception(
+                    "Resuming certificate %s after ownership verification failed",
+                    cert.id,
+                )
+    finally:
+        db.close()
+
+
 def start_scheduler():
     global _scheduler
     _scheduler = BackgroundScheduler()
@@ -576,6 +664,13 @@ def start_scheduler():
         minutes=10,
         id="refresh_acme_dns_resolver",
         next_run_time=datetime.now(timezone.utc) + timedelta(minutes=10),
+    )
+    _scheduler.add_job(
+        check_domain_ownership_pending,
+        "interval",
+        seconds=30,
+        id="check_domain_ownership_pending",
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
     )
     _scheduler.start()
     logger.info("Scheduler started")

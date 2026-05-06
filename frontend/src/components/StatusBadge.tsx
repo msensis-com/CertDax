@@ -4,6 +4,7 @@ const statusConfig: Record<string, { color: string; label: string }> = {
   pending: { color: 'bg-blue-100 text-blue-800', label: 'Pending' },
   processing: { color: 'bg-blue-100 text-blue-800', label: 'Processing' },
   renewing: { color: 'bg-blue-100 text-blue-800', label: 'Renewing' },
+  awaiting_dns_ownership: { color: 'bg-amber-100 text-amber-800', label: 'Awaiting DNS ownership' },
   expired: { color: 'bg-red-100 text-red-800', label: 'Expired' },
   error: { color: 'bg-red-100 text-red-800', label: 'Error' },
   revoked: { color: 'bg-gray-100 text-gray-800', label: 'Revoked' },
