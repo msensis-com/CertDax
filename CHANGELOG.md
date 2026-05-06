@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.23.0 — 2026-05-06
+
+### ✨ Features
+- feat(acme-server): synthesize in-zone NS glue so lego pre-check works (b22c430bf)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.22.2...v2.23.0)
+
+---
+
+
 ## v2.22.2 — 2026-05-06
 
 ### 🐛 Fixes
