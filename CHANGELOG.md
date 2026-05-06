@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.20.0 — 2026-05-06
+
+### ✨ Features
+- feat(tools): add certdaxctl CLI for EAB + acme-dns.json provisioning (60ee9cc11)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.19.0...v2.20.0)
+
+---
+
+
 ## v2.19.0 — 2026-05-06
 
 ### ✨ Features
