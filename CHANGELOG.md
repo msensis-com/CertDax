@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.25.0 — 2026-05-06
+
+### ✨ Features
+- feat(certificates): pre-flight domain-ownership TXT check for manual & external acme-dns (f1946d004)
+- feat(providers): add joohoi acme-dns /register proxy and Register button (41f6e2612)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.24.0...v2.25.0)
+
+---
+
+
 ## v2.24.0 — 2026-05-06
 
 ### ✨ Features
