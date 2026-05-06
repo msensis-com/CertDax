@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.17.4 — 2026-05-06
+
+### 🐛 Fixes
+- fix(frontend): force pill text to white in dark mode (f2db1bba9)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.17.3...v2.17.4)
+
+---
+
+
 ## v2.17.3 — 2026-05-06
 
 ### 🐛 Fixes
