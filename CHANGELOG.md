@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.26.4 — 2026-05-07
+
+### 🐛 Fixes
+- fix(frontend): dark-mode hover for back buttons and chips (7f8650eb2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.3...v2.26.4)
+
+---
+
+
 ## v2.26.3 — 2026-05-07
 
 ### 🐛 Fixes
