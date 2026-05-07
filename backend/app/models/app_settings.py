@@ -36,6 +36,17 @@ class AppSettings(Base):
     internal_acme_dns_resolver: Mapped[str | None] = mapped_column(
         String(255), nullable=True, default=None
     )
+    # Master switch for the bundled certdax-acme-server DNS resolver.
+    # When False, ``/api/internal-dns/resolve`` returns no answers and
+    # no forwarders, so the resolver replies NXDOMAIN (or REFUSED for
+    # everything outside its allow-list). The container keeps running
+    # — the toggle just gates record dispatch, mirroring how
+    # ``internal_acme_enabled`` gates OpenBao's ACME engine. Default
+    # True so existing deployments keep their authoritative answering
+    # behaviour after the migration runs.
+    internal_dns_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
     # certdax-acme-server forwarders. When set, queries for names that
     # don't match an authoritative zone or _acme-challenge.* record
     # are forwarded to one of these upstreams (round-robin / failover).

@@ -543,6 +543,55 @@ def set_forwarders(
 
 
 # ---------------------------------------------------------------------
+# Admin: master on/off switch (mirrors internal_acme_enabled)
+# ---------------------------------------------------------------------
+
+
+class ServerStateRequest(BaseModel):
+    enabled: bool
+
+
+class ServerStateResponse(BaseModel):
+    enabled: bool
+
+
+@router.get("/server", response_model=ServerStateResponse)
+def get_server_state(
+    admin: User = Depends(require_admin),  # noqa: ARG001
+    db: Session = Depends(get_db),
+):
+    """Read the master enable/disable flag for the bundled DNS resolver.
+
+    See ``AppSettings.internal_dns_enabled`` for the rationale. Default
+    is True so existing deployments behave the same after the column
+    migration.
+    """
+    s = _settings(db)
+    return ServerStateResponse(enabled=bool(getattr(s, "internal_dns_enabled", True)))
+
+
+@router.put("/server", response_model=ServerStateResponse)
+def set_server_state(
+    body: ServerStateRequest,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    s = _settings(db)
+    s.internal_dns_enabled = bool(body.enabled)
+    db.commit()
+    audit_service.log_action(
+        action="dns.server.toggle",
+        user=admin,
+        resource_type="dns_settings",
+        details={"enabled": bool(body.enabled)},
+        request=request,
+        db=db,
+    )
+    return ServerStateResponse(enabled=bool(s.internal_dns_enabled))
+
+
+# ---------------------------------------------------------------------
 # Server-to-server resolver lookup
 # ---------------------------------------------------------------------
 
@@ -593,6 +642,15 @@ def resolve(
     qname = (name or "").strip().rstrip(".").lower()
     answers: list[ResolvedAnswer] = []
 
+    s = _settings(db)
+    # Master switch — when the operator disables the internal DNS
+    # server in Settings, the resolver should behave as if no zones
+    # and no forwarders are configured. Returning early before
+    # touching the zone/record tables means private records stay
+    # silent even if a stale resolver is still running.
+    if not bool(getattr(s, "internal_dns_enabled", True)):
+        return ResolveResponse(name=qname, type=rtype, answers=[], forwarders=[])
+
     if rtype in {"A", "AAAA", "CNAME", "TXT"}:
         match = _split_qname_into_zone(db, qname)
         if match is not None:
@@ -620,6 +678,5 @@ def resolve(
                 ResolvedAnswer(name=qname, type=rtype, value=z.name, ttl=60)
             )
 
-    s = _settings(db)
     fws = [v for v in (s.dns_forwarder_1, s.dns_forwarder_2) if v]
     return ResolveResponse(name=qname, type=rtype, answers=answers, forwarders=fws)
