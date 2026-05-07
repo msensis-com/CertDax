@@ -47,7 +47,9 @@ class Certificate(Base):
         Integer, ForeignKey("dns_providers.id"), nullable=True
     )
     challenge_type: Mapped[str] = mapped_column(String(20), default="dns-01")
-    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # Widened to 32 chars in v2.25.x to fit ``awaiting_dns_ownership``
+    # (22). Older databases are migrated in ``database._migrate_db``.
+    status: Mapped[str] = mapped_column(String(32), default="pending", index=True)
     # Public-key algorithm of the leaf cert. Default ECDSA (P-256) since
     # it produces smaller certs and faster TLS handshakes; ``rsa`` /
     # ``rsa-2048`` / ``rsa-4096`` / ``ec-p384`` are also accepted by

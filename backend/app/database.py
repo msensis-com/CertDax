@@ -152,6 +152,22 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE certificates ADD COLUMN awaiting_dns_started_at TIMESTAMP"
                 ))
+        # Widen ``status`` from VARCHAR(20) to VARCHAR(32) so the
+        # v2.25 ``awaiting_dns_ownership`` value (22 chars) fits.
+        # SQLite ignores VARCHAR length, so we only run the ALTER on
+        # other backends.
+        if not _is_sqlite:
+            status_col = next(
+                (c for c in inspector.get_columns("certificates") if c["name"] == "status"),
+                None,
+            )
+            if status_col is not None:
+                col_type = str(status_col.get("type", "")).upper()
+                if "VARCHAR(20)" in col_type or "CHARACTER VARYING(20)" in col_type:
+                    with engine.begin() as conn:
+                        conn.execute(text(
+                            "ALTER TABLE certificates ALTER COLUMN status TYPE VARCHAR(32)"
+                        ))
 
     if "self_signed_certificates" in existing_tables:
         existing_cols = {c["name"] for c in inspector.get_columns("self_signed_certificates")}
