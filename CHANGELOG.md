@@ -1,5 +1,22 @@
 # Changelog
 
+## v2.27.0 — 2026-05-07
+
+### ✨ Features
+- feat(settings): hide revoked EAB credentials by default with toggle (203712524)
+
+### 🔧 Other changes
+- Set version to v2.26.8 [skip ci] (323a5cee6)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.26.8 [skip ci] (21856519e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.8...v2.27.0)
+
+---
+
+
 ## v2.26.8 — 2026-05-07
 
 ### 🐛 Fixes
