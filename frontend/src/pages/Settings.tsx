@@ -122,6 +122,7 @@ export default function Settings() {
   const [acmeDnsApiBase, setAcmeDnsApiBase] = useState('');
   const [acmeRuntimeEnabled, setAcmeRuntimeEnabled] = useState(false);
   const [eabList, setEabList] = useState<EabCredential[]>([]);
+  const [showRevokedEab, setShowRevokedEab] = useState(false);
   const [newEabName, setNewEabName] = useState('');
   const [creatingEab, setCreatingEab] = useState(false);
   const [newEabResult, setNewEabResult] = useState<
@@ -1821,61 +1822,88 @@ lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult
 
           {eabList.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-8">No EAB credentials yet.</p>
-          ) : (
-            <div className="overflow-x-auto -mx-6 px-6">
-              <table className="min-w-[640px] w-full divide-y divide-slate-200">
-                <thead>
-                  <tr>
-                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Name</th>
-                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">KID</th>
-                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Created</th>
-                    <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Status</th>
-                    <th className="text-right text-xs font-medium text-slate-500 uppercase tracking-wider py-2"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {eabList.map((eab) => (
-                    <tr key={eab.id}>
-                      <td className="py-3 pr-4 text-sm text-slate-900 font-medium whitespace-nowrap">{eab.name}</td>
-                      <td className="py-3 pr-4 text-xs text-slate-500 font-mono whitespace-nowrap">{eab.kid}</td>
-                      <td className="py-3 pr-4 text-sm text-slate-600">
-                        {new Date(eab.created_at).toLocaleDateString()}
-                      </td>
-                      <td className="py-3 pr-4">
-                        {eab.revoked_at ? (
-                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">Revoked</span>
-                        ) : (
-                          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Active</span>
-                        )}
-                      </td>
-                      <td className="py-3 text-right">
-                        {!eab.revoked_at && (
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleEabRevealOpen(eab)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-100"
-                              title="Re-display HMAC (admin password required)"
-                            >
-                              Show HMAC
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleEabRevoke(eab.kid)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Revoke
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          ) : (() => {
+            const revokedCount = eabList.filter((e) => e.revoked_at).length;
+            const visibleEab = showRevokedEab ? eabList : eabList.filter((e) => !e.revoked_at);
+            const activeCount = eabList.length - revokedCount;
+            return (
+              <>
+                {revokedCount > 0 && (
+                  <div className="flex items-center justify-end mb-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowRevokedEab((v) => !v)}
+                      className="text-xs text-slate-500 hover:text-slate-700 underline"
+                    >
+                      {showRevokedEab
+                        ? `Hide revoked (${revokedCount})`
+                        : `Show revoked (${revokedCount})`}
+                    </button>
+                  </div>
+                )}
+                {visibleEab.length === 0 ? (
+                  <p className="text-sm text-slate-500 text-center py-8">
+                    No active EAB credentials. {revokedCount} revoked credential{revokedCount === 1 ? '' : 's'} hidden.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto -mx-6 px-6">
+                    <table className="min-w-[640px] w-full divide-y divide-slate-200">
+                      <thead>
+                        <tr>
+                          <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Name</th>
+                          <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">KID</th>
+                          <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Created</th>
+                          <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Status</th>
+                          <th className="text-right text-xs font-medium text-slate-500 uppercase tracking-wider py-2"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {visibleEab.map((eab) => (
+                          <tr key={eab.id}>
+                            <td className="py-3 pr-4 text-sm text-slate-900 font-medium whitespace-nowrap">{eab.name}</td>
+                            <td className="py-3 pr-4 text-xs text-slate-500 font-mono whitespace-nowrap">{eab.kid}</td>
+                            <td className="py-3 pr-4 text-sm text-slate-600">
+                              {new Date(eab.created_at).toLocaleDateString()}
+                            </td>
+                            <td className="py-3 pr-4">
+                              {eab.revoked_at ? (
+                                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">Revoked</span>
+                              ) : (
+                                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Active</span>
+                              )}
+                            </td>
+                            <td className="py-3 text-right">
+                              {!eab.revoked_at && (
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEabRevealOpen(eab)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-100"
+                                    title="Re-display HMAC (admin password required)"
+                                  >
+                                    Show HMAC
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEabRevoke(eab.kid)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-800 px-2 py-1 rounded hover:bg-rose-50"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Revoke
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {activeCount === 0 && revokedCount > 0 && !showRevokedEab && null}
+              </>
+            );
+          })()}
         </div>
 
         {/* ACME Activity (RFC 0002) — live SSE stream of TXT pushes,
