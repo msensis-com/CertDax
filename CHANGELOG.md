@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.28.0 — 2026-05-07
+
+### ✨ Features
+- feat(dns): add master enable/disable toggle for internal DNS server (23a32e030)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.27.3...v2.28.0)
+
+---
+
+
 ## v2.27.3 — 2026-05-07
 
 ### 🐛 Fixes
