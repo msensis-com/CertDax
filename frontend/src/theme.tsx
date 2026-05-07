@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 
-// Theme is a global UI choice; we keep it in localStorage so the user
-// gets the same mode on next load. We also honour the OS preference on
-// the very first visit (no stored value yet) so a dark-mode-first user
-// doesn't get blinded by a white flash on initial load.
+// Theme is a global UI choice. By default we follow the OS
+// ``prefers-color-scheme`` and react live to changes. The user can
+// override via the toggle in the layout; that override is persisted
+// in localStorage and wins over OS preference until cleared.
 
 export type Theme = 'light' | 'dark';
 
@@ -17,12 +17,15 @@ const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
 const STORAGE_KEY = 'certdax.theme';
 
-function readInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'light';
+function readStoredTheme(): Theme | null {
+  if (typeof window === 'undefined') return null;
   const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === 'light' || stored === 'dark') return stored;
-  if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark';
-  return 'light';
+  return stored === 'light' || stored === 'dark' ? stored : null;
+}
+
+function readSystemTheme(): Theme {
+  if (typeof window === 'undefined') return 'light';
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 function applyTheme(theme: Theme) {
@@ -35,22 +38,41 @@ function applyTheme(theme: Theme) {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(readInitialTheme);
+  // Explicit user choice from localStorage (if any) wins over the
+  // system preference. ``null`` means "follow the system".
+  const [override, setOverride] = useState<Theme | null>(readStoredTheme);
+  const [systemTheme, setSystemTheme] = useState<Theme>(readSystemTheme);
+
+  // Keep ``systemTheme`` in sync with the OS preference live, so
+  // users who toggle their OS theme see the UI follow without needing
+  // to refresh — provided they haven't set an explicit override.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemTheme(e.matches ? 'dark' : 'light');
+    mql.addEventListener?.('change', onChange);
+    return () => mql.removeEventListener?.('change', onChange);
+  }, []);
+
+  const theme: Theme = override ?? systemTheme;
 
   useEffect(() => {
     applyTheme(theme);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
-    } catch {
-      // Private mode / storage disabled — non-fatal, theme stays for the
-      // current session via the in-memory state.
-    }
   }, [theme]);
+
+  const setTheme = (t: Theme) => {
+    setOverride(t);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, t);
+    } catch {
+      // Private mode / storage disabled — non-fatal.
+    }
+  };
 
   const value: ThemeContextValue = {
     theme,
-    toggle: () => setThemeState((t) => (t === 'dark' ? 'light' : 'dark')),
-    setTheme: setThemeState,
+    toggle: () => setTheme(theme === 'dark' ? 'light' : 'dark'),
+    setTheme,
   };
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
