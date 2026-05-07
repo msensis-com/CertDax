@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.26.7 — 2026-05-07
+
+### 🔧 Other changes
+- Set version to v2.26.6 [skip ci] (b4538ae00)
+
+### 🏗️ Chores & maintenance
+- refactor(frontend): move DNS management from main nav into Settings overview (978a789ee)
+- docs(changelog): v2.26.6 [skip ci] (471127b46)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.6...v2.26.7)
+
+---
+
+
 ## v2.26.6 — 2026-05-07
 
 ### 🐛 Fixes
