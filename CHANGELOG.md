@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.28.2 — 2026-05-07
+
+### 🐛 Fixes
+- fix(ui): use FontAwesome brand icons for Linux/Windows OS badges (a79b1b8ce)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.28.1...v2.28.2)
+
+---
+
+
 ## v2.28.1 — 2026-05-07
 
 ### 🐛 Fixes
