@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
-import { Plus, Trash2, Globe2, Server } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, Trash2, Globe2, Server, ArrowLeft } from 'lucide-react';
 import api from '../services/api';
 
 // CertDax v2.14 — operator-managed authoritative DNS for the bundled
@@ -162,6 +163,13 @@ export default function Dns() {
   return (
     <div className="space-y-6">
       <div>
+        <Link
+          to="/settings"
+          className="mb-3 inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to settings
+        </Link>
         <h1 className="text-2xl font-bold text-slate-900">DNS</h1>
         <p className="text-slate-500 text-sm">
           Authoritative zones served by the built-in CertDax resolver, plus
