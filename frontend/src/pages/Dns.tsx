@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Trash2, Globe2, Server, ArrowLeft } from 'lucide-react';
+import { Plus, Trash2, Globe2, Server, ArrowLeft, Power } from 'lucide-react';
 import api from '../services/api';
 
 // CertDax v2.14 — operator-managed authoritative DNS for the bundled
@@ -37,6 +37,12 @@ export default function Dns() {
   const [fw1, setFw1] = useState('');
   const [fw2, setFw2] = useState('');
   const [fwSaved, setFwSaved] = useState(false);
+
+  // Master server enable/disable. Default-enabled to match the
+  // backend column default; we still re-read on mount so a fresh
+  // mount never flashes the zones UI for a disabled deployment.
+  const [serverEnabled, setServerEnabled] = useState(true);
+  const [serverToggling, setServerToggling] = useState(false);
 
   // Zone form
   const [showZoneForm, setShowZoneForm] = useState(false);
@@ -83,6 +89,12 @@ export default function Dns() {
   useEffect(() => {
     loadZones();
     loadForwarders();
+    api
+      .get<{ enabled: boolean }>('/internal-dns/server')
+      .then(({ data }) => setServerEnabled(!!data.enabled))
+      .catch(() => {
+        /* admin-only endpoint; ignore */
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -156,6 +168,24 @@ export default function Dns() {
     loadZones();
   };
 
+  const toggleServer = async (next: boolean) => {
+    setError(null);
+    setServerToggling(true);
+    // Optimistic flip so the UI feels instant; revert on failure.
+    setServerEnabled(next);
+    try {
+      const { data } = await api.put<{ enabled: boolean }>('/internal-dns/server', {
+        enabled: next,
+      });
+      setServerEnabled(!!data.enabled);
+    } catch (e: any) {
+      setServerEnabled(!next);
+      setError(e?.response?.data?.detail ?? 'Could not update DNS server state.');
+    } finally {
+      setServerToggling(false);
+    }
+  };
+
   if (loading) {
     return <div className="p-8 text-slate-500">Loading DNS configuration…</div>;
   }
@@ -183,6 +213,42 @@ export default function Dns() {
         </div>
       )}
 
+      {/* Master enable/disable */}
+      <div className="bg-white border border-slate-200 shadow-sm rounded-xl p-5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <Power
+              className={`w-5 h-5 mt-0.5 ${serverEnabled ? 'text-emerald-500' : 'text-slate-400'}`}
+            />
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">DNS server</h2>
+              <p className="text-slate-500 text-sm mt-0.5">
+                {serverEnabled
+                  ? 'Active — the bundled resolver answers authoritatively for the zones below.'
+                  : 'Disabled — the resolver returns NXDOMAIN for all queries. Zones and records are hidden.'}
+              </p>
+            </div>
+          </div>
+          <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
+            <input
+              type="checkbox"
+              checked={serverEnabled}
+              disabled={serverToggling}
+              onChange={(e) => toggleServer(e.target.checked)}
+              className="sr-only peer"
+            />
+            <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-emerald-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
+          </label>
+        </div>
+      </div>
+
+      {!serverEnabled ? (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-sm text-slate-500">
+          Enable the DNS server above to manage authoritative zones, records,
+          and upstream forwarders.
+        </div>
+      ) : (
+        <>
       {/* Forwarders */}
       <div className="bg-white border border-slate-200 shadow-sm rounded-xl p-5">
         <div className="flex items-center gap-2 mb-3">
@@ -449,6 +515,8 @@ export default function Dns() {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

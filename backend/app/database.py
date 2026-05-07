@@ -325,6 +325,11 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE app_settings ADD COLUMN dns_forwarder_2 VARCHAR(64)"
                 ))
+        if "internal_dns_enabled" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN internal_dns_enabled BOOLEAN NOT NULL DEFAULT TRUE"
+                ))
 
     # --- TOTP / 2FA migration ---
     if "users" in existing_tables:
