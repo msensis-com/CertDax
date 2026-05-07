@@ -262,6 +262,24 @@ def delete_dns_provider(
     if not provider:
         raise HTTPException(status_code=404, detail="DNS provider not found")
 
+    # Block deletion if certificates still reference this provider —
+    # the FK is nullable, but nulling it out silently would orphan the
+    # cert's renewal path. Better to surface a 409 so the operator
+    # explicitly migrates the certs first.
+    in_use = (
+        db.query(Certificate)
+        .filter(Certificate.dns_provider_id == provider.id)
+        .count()
+    )
+    if in_use:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"DNS provider is still used by {in_use} certificate(s). "
+                "Re-assign or delete those certificates first."
+            ),
+        )
+
     secret_store.delete_provider_credentials(provider.id)
     db.delete(provider)
     db.commit()

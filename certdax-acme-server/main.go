@@ -317,11 +317,16 @@ func (h *httpHandler) update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "expected {subdomain, txt}", http.StatusBadRequest)
 		return
 	}
-	// Joohoi-mode (RFC 0003): when the X-Api-User looks like a UUID we
-	// hand the request to the dedicated acmedns endpoint, which
-	// verifies the HTTP-Basic password and persists the TXT atomically.
-	// Otherwise we fall through to the EAB-mode forwarder below.
-	if isUUID(kid) {
+	// Joohoi-mode (RFC 0003) vs EAB-mode (RFC 0002) discriminator.
+	//
+	// We dispatch on the ``subdomain`` field of the lego payload, not
+	// on the X-Api-User header: joohoi-style usernames are random
+	// 32-char hex (no UUID shape), so checking the header would
+	// mis-route every joohoi /update into the EAB path. Joohoi
+	// payloads set ``subdomain`` to the account UUID; EAB payloads
+	// set it to the FQDN. UUID shape is a reliable signal because
+	// FQDNs contain dots and joohoi UUIDs do not.
+	if isUUID(payload.Subdomain) {
 		ctx := r.Context()
 		status, respBody, err := h.backend.AcmednsUpdate(ctx, kid, key, payload.Subdomain, payload.Txt)
 		if err != nil {
