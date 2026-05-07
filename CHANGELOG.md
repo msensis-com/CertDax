@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.27.2 — 2026-05-07
+
+### 🐛 Fixes
+- fix(certificates): stack certificate detail rows vertically (ff8b0b83e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.27.1...v2.27.2)
+
+---
+
+
 ## v2.27.1 — 2026-05-07
 
 ### 🐛 Fixes
