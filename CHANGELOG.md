@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.27.1 — 2026-05-07
+
+### 🐛 Fixes
+- fix(certificates): render DNS provider name row in certificate details (c5e8c83ec)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v1.26.9...v2.27.1)
+
+---
+
+
 ## v2.27.0 — 2026-05-07
 
 ### ✨ Features
