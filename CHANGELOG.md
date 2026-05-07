@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.26.3 — 2026-05-07
+
+### 🐛 Fixes
+- fix(frontend): dark-mode badges and mobile layout in Settings (2f62d33ca)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.2...v2.26.3)
+
+---
+
+
 ## v2.26.2 — 2026-05-06
 
 ### 🐛 Fixes
