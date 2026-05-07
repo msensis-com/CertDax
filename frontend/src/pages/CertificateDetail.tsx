@@ -28,7 +28,7 @@ import {
   Building2,
 } from 'lucide-react';
 import api from '../services/api';
-import type { CertificateDetail as CertDetail, OidEntry } from '../types';
+import type { CertificateDetail as CertDetail, OidEntry, DnsProvider } from '../types';
 import StatusBadge from '../components/StatusBadge';
 
 export default function CertificateDetail() {
@@ -48,6 +48,11 @@ export default function CertificateDetail() {
   const [editingAutoRenew, setEditingAutoRenew] = useState(false);
   const [autoRenewForm, setAutoRenewForm] = useState({ auto_renew: false, renewal_threshold_days: '' });
   const [savingAutoRenew, setSavingAutoRenew] = useState(false);
+  const [dnsProviders, setDnsProviders] = useState<DnsProvider[]>([]);
+
+  useEffect(() => {
+    api.get('/providers/dns').then((res) => setDnsProviders(res.data));
+  }, []);
 
   const fetchCert = () => {
     api.get(`/certificates/${id}`).then((res) => {
@@ -213,6 +218,9 @@ export default function CertificateDetail() {
   const pendingTokens = cert.pending_ownership_tokens ?? [];
   const ownershipDeadline = cert.awaiting_dns_started_at
     ? new Date(new Date(cert.awaiting_dns_started_at).getTime() + 60 * 60 * 1000)
+    : null;
+  const dnsProviderName = cert && cert.dns_provider_id
+    ? dnsProviders.find((p) => p.id === cert.dns_provider_id)?.name || `ID ${cert.dns_provider_id}`
     : null;
 
   return (
