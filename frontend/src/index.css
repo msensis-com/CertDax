@@ -356,3 +356,18 @@ html.dark .bg-teal-50.text-teal-600,
 html.dark .bg-teal-100.text-teal-600 { color: #5eead4; }
 html.dark .bg-cyan-50.text-cyan-600,
 html.dark .bg-cyan-100.text-cyan-600 { color: #67e8f9; }
+
+/*
+ * Neutral gray utilities. Tailwind's `gray-*` palette is occasionally
+ * used for muted pills (e.g. the Offline / Revoked badges in
+ * StatusBadge). `bg-gray-100` is remapped above to the dark surface
+ * tone, but the matching `text-gray-700/800/900` would stay near-black
+ * on that dark background — making the label invisible. Lift them to
+ * a light slate tone so the badge text reads in dark mode.
+ */
+html.dark .text-gray-700,
+html.dark .text-gray-800,
+html.dark .text-gray-900 { color: #e2e8f0; }
+html.dark .text-gray-600,
+html.dark .text-gray-500 { color: #cbd5e1; }
+html.dark .text-gray-400 { color: #94a3b8; }

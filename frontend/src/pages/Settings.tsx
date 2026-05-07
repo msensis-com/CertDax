@@ -1433,7 +1433,7 @@ export default function Settings() {
                   <button
                     type="button"
                     onClick={() => copyToClipboard(acmeDirectoryUrl)}
-                    className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 px-2 py-1 rounded bg-white/60 hover:bg-white"
+                    className="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:text-violet-900 dark:text-violet-200 dark:hover:text-white px-2 py-1 rounded bg-white/60 hover:bg-white dark:bg-violet-500/20 dark:hover:bg-violet-500/40"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     Copy
@@ -1448,15 +1448,15 @@ export default function Settings() {
             )}
           </div>
 
-          <div className="flex items-center justify-between mt-6">
-            <p className="text-xs text-slate-500">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-6">
+            <p className="text-xs text-slate-500 sm:flex-1">
               The toggle applies instantly. Use Save to push domain or description changes after the server is already running.
             </p>
             <button
               type="button"
               onClick={handleAcmeSave}
               disabled={acmeSaving}
-              className="flex items-center gap-2 bg-violet-500 hover:bg-violet-600 disabled:bg-violet-300 text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors"
+              className="flex-shrink-0 inline-flex items-center justify-center gap-2 bg-violet-500 hover:bg-violet-600 disabled:bg-violet-300 text-white px-6 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap"
             >
               {acmeSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               Save ACME settings
@@ -1812,8 +1812,8 @@ lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult
           {eabList.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-8">No EAB credentials yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200">
+            <div className="overflow-x-auto -mx-6 px-6">
+              <table className="min-w-[640px] w-full divide-y divide-slate-200">
                 <thead>
                   <tr>
                     <th className="text-left text-xs font-medium text-slate-500 uppercase tracking-wider py-2 pr-4">Name</th>
@@ -1826,8 +1826,8 @@ lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult
                 <tbody className="divide-y divide-slate-100">
                   {eabList.map((eab) => (
                     <tr key={eab.id}>
-                      <td className="py-3 pr-4 text-sm text-slate-900 font-medium">{eab.name}</td>
-                      <td className="py-3 pr-4 text-xs text-slate-500 font-mono break-all max-w-xs">{eab.kid}</td>
+                      <td className="py-3 pr-4 text-sm text-slate-900 font-medium whitespace-nowrap">{eab.name}</td>
+                      <td className="py-3 pr-4 text-xs text-slate-500 font-mono whitespace-nowrap">{eab.kid}</td>
                       <td className="py-3 pr-4 text-sm text-slate-600">
                         {new Date(eab.created_at).toLocaleDateString()}
                       </td>
