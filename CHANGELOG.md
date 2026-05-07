@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.26.8 — 2026-05-07
+
+### 🐛 Fixes
+- fix(frontend): add 'Back to settings' link on DNS management page (24c60edf6)
+- fix(frontend): follow OS color scheme live; only persist explicit user override (8c75ed41c)
+
+### 🔧 Other changes
+- Set version to v2.26.7 [skip ci] (5116c0245)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.26.7 [skip ci] (d8a1f642d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.7...v2.26.8)
+
+---
+
+
 ## v2.26.7 — 2026-05-07
 
 ### 🔧 Other changes
