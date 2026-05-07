@@ -75,6 +75,7 @@ html.dark .bg-slate-200 { background-color: var(--app-2); }
 html.dark .hover\:bg-white:hover { background-color: var(--surface); }
 html.dark .hover\:bg-slate-50:hover { background-color: var(--surface-hover); }
 html.dark .hover\:bg-slate-100:hover { background-color: var(--surface-hover); }
+html.dark .hover\:bg-slate-200:hover { background-color: var(--surface-hover); }
 
 html.dark .text-slate-900,
 html.dark .text-slate-800 { color: var(--text); }
