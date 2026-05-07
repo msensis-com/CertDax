@@ -644,6 +644,16 @@ export default function Settings() {
       onClick: () => navigate('/email-templates'),
     },
     {
+      id: 'app',
+      title: 'DNS Management',
+      description: 'Manage authoritative zones and records served by the bundled CertDax resolver. For lab/internal use.',
+      icon: Globe,
+      iconBg: 'bg-sky-100',
+      iconColor: 'text-sky-600',
+      status: { label: 'Advanced', tone: 'on' },
+      onClick: () => navigate('/dns'),
+    },
+    {
       id: 'internal_acme',
       title: 'Internal ACME Server',
       description: 'Run your own ACME server (RFC 8555) with EAB-protected accounts for internal certificate issuance.',
