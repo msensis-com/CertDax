@@ -220,8 +220,9 @@ export default function CertificateDetail() {
     ? new Date(new Date(cert.awaiting_dns_started_at).getTime() + 60 * 60 * 1000)
     : null;
   const dnsProviderName = cert && cert.dns_provider_id
-    ? dnsProviders.find((p) => p.id === cert.dns_provider_id)?.name || `ID ${cert.dns_provider_id}`
+    ? dnsProviders.find((p) => p.id === cert.dns_provider_id)?.name || `ID ${cert.dns_provider_id} (deleted)`
     : null;
+  const showDnsProviderRow = cert?.challenge_type === 'dns-01';
 
   return (
     <div>
@@ -525,6 +526,14 @@ export default function CertificateDetail() {
             <span className="text-slate-500">Challenge type:</span>
             <span className="ml-2 font-medium text-slate-900">{cert.challenge_type}</span>
           </div>
+          {showDnsProviderRow && (
+            <div>
+              <span className="text-slate-500">DNS provider:</span>
+              <span className="ml-2 font-medium text-slate-900">
+                {dnsProviderName ?? <span className="text-slate-400 italic">not recorded</span>}
+              </span>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <div>
               <span className="text-slate-500">Auto-renewal:</span>
