@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.26.6 — 2026-05-07
+
+### 🐛 Fixes
+- fix(acme-server): dispatch /update on subdomain shape, not X-Api-User, so joohoi-style usernames route correctly (1d6ece350)
+- fix(providers): return 409 when deleting a DNS provider still referenced by certificates (58edd2067)
+
+### 🔧 Other changes
+- Set version to v2.26.5 [skip ci] (05b380518)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v2.26.5 [skip ci] (b6b404ddd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.26.5...v2.26.6)
+
+---
+
+
 ## v2.26.5 — 2026-05-07
 
 ### 🐛 Fixes
