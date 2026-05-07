@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.28.1 — 2026-05-07
+
+### 🐛 Fixes
+- fix(ui): improve dark-mode hover and accent backgrounds (1f51142e5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.28.0...v2.28.1)
+
+---
+
+
 ## v2.28.0 — 2026-05-07
 
 ### ✨ Features
