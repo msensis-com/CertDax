@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.27.3 — 2026-05-07
+
+### 🐛 Fixes
+- fix(certificates): inline subtle Edit pill next to auto-renewal text (1d73f8126)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.27.2...v2.27.3)
+
+---
+
+
 ## v2.27.2 — 2026-05-07
 
 ### 🐛 Fixes
