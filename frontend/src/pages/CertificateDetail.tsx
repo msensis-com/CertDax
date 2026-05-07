@@ -534,19 +534,17 @@ export default function CertificateDetail() {
               </span>
             </div>
           )}
-          <div className="flex items-center justify-between">
-            <div>
-              <span className="text-slate-500">Auto-renewal:</span>
-              {!editingAutoRenew && (
-                <span className="ml-2 font-medium text-slate-900">{cert.auto_renew ? 'On' : 'Off'}</span>
-              )}
-              {cert.auto_renew && !editingAutoRenew && cert.renewal_threshold_days && (
-                <span className="ml-2 text-slate-500 text-xs">({cert.renewal_threshold_days} days before expiry)</span>
-              )}
-              {cert.auto_renew && !editingAutoRenew && !cert.renewal_threshold_days && (
-                <span className="ml-2 text-slate-500 text-xs">(system default: 30 days)</span>
-              )}
-            </div>
+          <div>
+            <span className="text-slate-500">Auto-renewal:</span>
+            {!editingAutoRenew && (
+              <span className="ml-2 font-medium text-slate-900">{cert.auto_renew ? 'On' : 'Off'}</span>
+            )}
+            {cert.auto_renew && !editingAutoRenew && cert.renewal_threshold_days && (
+              <span className="ml-2 text-slate-500 text-xs">({cert.renewal_threshold_days} days before expiry)</span>
+            )}
+            {cert.auto_renew && !editingAutoRenew && !cert.renewal_threshold_days && (
+              <span className="ml-2 text-slate-500 text-xs">(system default: 30 days)</span>
+            )}
             {!editingAutoRenew && (
               <button
                 onClick={() => {
@@ -556,7 +554,7 @@ export default function CertificateDetail() {
                   });
                   setEditingAutoRenew(true);
                 }}
-                className="text-xs text-blue-600 hover:text-blue-700 font-medium ml-4"
+                className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded transition-colors"
               >
                 Edit
               </button>
