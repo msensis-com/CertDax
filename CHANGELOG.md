@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.30.2 — 2026-05-08
+
+### 🐛 Fixes
+- fix(vault): two-stage AppRole rotation to prevent stranded agents (7c492fbe7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.30.1...v2.30.2)
+
+---
+
+
 ## v2.30.1 — 2026-05-08
 
 ### 🐛 Fixes
