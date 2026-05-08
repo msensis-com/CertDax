@@ -369,50 +369,48 @@ export default function AuditLog() {
   const page = Math.floor(offset / PAGE_SIZE) + 1;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  if (previewUrl) {
-    return (
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-              <History className="w-6 h-6 text-emerald-500" />
-              Audit log preview
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              PDF of the current filtered view. Use Export to save it.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExport}
-              disabled={exporting}
-              className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-            >
-              <Download className="w-4 h-4" />
-              Export PDF
-            </button>
-            <button
-              type="button"
-              onClick={closePreview}
-              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back
-            </button>
-          </div>
+  const previewBlock = previewUrl ? (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <History className="w-6 h-6 text-emerald-500 shrink-0" />
+            Audit log preview
+          </h2>
+          <p className="text-sm text-slate-500 mt-1">
+            PDF of the current filtered view. Use Export to save it.
+          </p>
         </div>
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <iframe
-            src={previewUrl}
-            title="Audit log preview"
-            className="w-full"
-            style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
-          />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExport}
+            disabled={exporting}
+            className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
+          </button>
+          <button
+            type="button"
+            onClick={closePreview}
+            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back
+          </button>
         </div>
       </div>
-    );
-  }
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <iframe
+          src={previewUrl}
+          title="Audit log preview"
+          className="w-full"
+          style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
+        />
+      </div>
+    </div>
+  ) : null;
 
   return (
     <div className="space-y-6">
@@ -453,6 +451,8 @@ export default function AuditLog() {
 
       {tab === 'openbao' ? (
         <OpenBaoActivity />
+      ) : previewBlock ? (
+        previewBlock
       ) : (
         <>
           {error && (
