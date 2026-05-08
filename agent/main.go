@@ -266,6 +266,8 @@ func (a *Agent) apiRequest(method, path string, body interface{}) (*http.Respons
 type HeartbeatResult struct {
 	PendingUninstall    bool
 	DeleteDeployedFiles bool
+	UpdateAvailable     bool
+	LatestVersion       string
 }
 
 // isTransientUpstreamStatus returns true for HTTP statuses that indicate the
@@ -316,6 +318,8 @@ func (a *Agent) heartbeat() HeartbeatResult {
 		Status              string `json:"status"`
 		PendingUninstall    bool   `json:"pending_uninstall"`
 		DeleteDeployedFiles bool   `json:"delete_deployed_files"`
+		UpdateAvailable     bool   `json:"update_available"`
+		LatestVersion       string `json:"latest_version"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		// Response is optional; ignore decode errors.
@@ -324,6 +328,8 @@ func (a *Agent) heartbeat() HeartbeatResult {
 	return HeartbeatResult{
 		PendingUninstall:    parsed.PendingUninstall,
 		DeleteDeployedFiles: parsed.DeleteDeployedFiles,
+		UpdateAvailable:     parsed.UpdateAvailable,
+		LatestVersion:       parsed.LatestVersion,
 	}
 }
 
@@ -902,10 +908,29 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 	a.reportStatus(deploymentID, "removed", "")
 }
 
-const updateCheckInterval = 1 * time.Hour
+// updateFallbackInterval is a safety net for the (rare) case where the
+// backend's heartbeat response doesn't include the update_available field —
+// for example when running against an older backend that pre-dates the
+// inline update signal. The primary mechanism is heartbeat-driven and fires
+// within one poll cycle of a backend version bump.
+const updateFallbackInterval = 24 * time.Hour
+
+// applyUpdate downloads the new binary and replaces the running process.
+// Logs but does not return errors — the caller has nothing actionable to do.
+func (a *Agent) applyUpdate(latest string) {
+	if latest == "" {
+		latest = "newer"
+	}
+	log.Printf("[INFO] Update available: %s -> %s, downloading...", version, latest)
+	if err := a.performUpdate(); err != nil {
+		log.Printf("[ERROR] Self-update failed: %v", err)
+	}
+}
 
 // checkAndUpdate queries the server for the latest agent version and triggers
 // a self-update if the server version is newer than the running version.
+// This is now only used as a fallback for backends that don't include update
+// fields in the heartbeat response.
 func (a *Agent) checkAndUpdate() {
 	qs := fmt.Sprintf("version=%s&os=%s&arch=%s", url.QueryEscape(version), runtime.GOOS, runtime.GOARCH)
 	resp, err := a.apiRequest("GET", "/api/agent/update/check?"+qs, nil)
@@ -933,10 +958,7 @@ func (a *Agent) checkAndUpdate() {
 		return
 	}
 
-	log.Printf("[INFO] Update available: %s -> %s, downloading...", result.CurrentVersion, result.LatestVersion)
-	if err := a.performUpdate(); err != nil {
-		log.Printf("[ERROR] Self-update failed: %v", err)
-	}
+	a.applyUpdate(result.LatestVersion)
 }
 
 // performUpdate downloads the new agent binary from the server and replaces
@@ -1014,44 +1036,50 @@ func (a *Agent) runLoop(stop <-chan struct{}) {
 	ticker := time.NewTicker(time.Duration(a.config.PollInterval) * time.Second)
 	defer ticker.Stop()
 
-	// Wall-clock-based scheduling for the update check. A
+	// Wall-clock-based scheduling for the fallback update check. A
 	// time.Ticker uses the monotonic clock and freezes during system
 	// suspend, so a laptop that sleeps overnight would otherwise
 	// postpone its next update check by however long it slept.
 	// Round(0) strips monotonic so time.Since uses pure wall clock.
-	lastUpdateCheck := time.Now().Round(0)
+	// Note: the primary update mechanism is now heartbeat-driven via
+	// HeartbeatResult.UpdateAvailable; this fallback only fires once
+	// a day in case the backend is too old to populate that field.
+	lastFallbackCheck := time.Now().Round(0)
+
+	// Helper: run a heartbeat, react to pending_uninstall (returns true
+	// when the run loop must exit because uninstall has been kicked off)
+	// and trigger an immediate self-update when the backend signals one.
+	handle := func(hb HeartbeatResult) bool {
+		if hb.PendingUninstall {
+			return a.performSelfUninstall(hb.DeleteDeployedFiles)
+		}
+		if hb.UpdateAvailable {
+			a.applyUpdate(hb.LatestVersion)
+		}
+		return false
+	}
 
 	// Initial run
-	a.checkAndUpdate()
-	if hb := a.heartbeat(); hb.PendingUninstall {
-		if a.performSelfUninstall(hb.DeleteDeployedFiles) {
-			return
-		}
+	if handle(a.heartbeat()) {
+		return
 	}
 	a.processDeployments()
-	if hb := a.heartbeat(); hb.PendingUninstall {
-		if a.performSelfUninstall(hb.DeleteDeployedFiles) {
-			return
-		}
+	if handle(a.heartbeat()) {
+		return
 	}
 
 	for {
 		select {
 		case <-ticker.C:
-			if hb := a.heartbeat(); hb.PendingUninstall {
-				if a.performSelfUninstall(hb.DeleteDeployedFiles) {
-					return
-				}
-				continue
+			if handle(a.heartbeat()) {
+				return
 			}
 			a.processDeployments()
-			if hb := a.heartbeat(); hb.PendingUninstall {
-				if a.performSelfUninstall(hb.DeleteDeployedFiles) {
-					return
-				}
+			if handle(a.heartbeat()) {
+				return
 			}
-			if time.Since(lastUpdateCheck) >= updateCheckInterval {
-				lastUpdateCheck = time.Now().Round(0)
+			if time.Since(lastFallbackCheck) >= updateFallbackInterval {
+				lastFallbackCheck = time.Now().Round(0)
 				a.checkAndUpdate()
 			}
 		case <-stop:

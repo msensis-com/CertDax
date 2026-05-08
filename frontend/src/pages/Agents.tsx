@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns';
 import {
   Plus,
   Monitor,
@@ -994,9 +995,18 @@ Start-Service CertDaxAgent`}</pre>
                     {agent.agent_ip || '-'}
                   </td>
                   <td className="px-6 py-4 text-sm text-slate-500">
-                    {agent.last_seen
-                      ? format(new Date(agent.last_seen), 'd MMM yyyy HH:mm')
-                      : 'Never'}
+                    {agent.last_seen ? (
+                      <div>
+                        <div>{format(new Date(agent.last_seen), 'd MMM yyyy HH:mm')}</div>
+                        {agent.status === 'offline' && (
+                          <div className="text-xs text-red-600 mt-0.5">
+                            Offline for {formatDistanceToNowStrict(new Date(agent.last_seen))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      'Never'
+                    )}
                   </td>
                   <td className="px-6 py-4 text-right">
                     <Link

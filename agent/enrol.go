@@ -20,10 +20,15 @@ package main
 //      the second boot would mask the real cause).
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -118,7 +123,17 @@ func acquireVaultToken(cfg *Config, vc *vaultClient) (string, error) {
 			log.Printf("[INFO] Reused cached Vault token")
 			return token, nil
 		}
-		log.Printf("[INFO] Cached Vault token rejected; falling back to AppRole login")
+		log.Printf("[INFO] Cached Vault token rejected; attempting mTLS-authenticated recovery")
+		// The cert+key in the state dir are still our identity; if
+		// they're valid the backend will mint a fresh AppRole +
+		// wrap_token for us. This closes the gap where a long
+		// offline period exhausted the token's max_ttl but left the
+		// mTLS cert intact (cert TTL <= 24h, same as token max_ttl).
+		if token, err := recoverVaultTokenViaMTLS(cfg, vc); err == nil {
+			return token, nil
+		} else {
+			log.Printf("[INFO] mTLS token recovery failed (%v); falling back to AppRole login", err)
+		}
 	}
 
 	// Need to obtain a secret_id.
@@ -146,6 +161,64 @@ func acquireVaultToken(cfg *Config, vc *vaultClient) (string, error) {
 	log.Printf("[INFO] Vault AppRole login OK (token TTL %s)", ttl)
 	if err := writeStateFile(cfg.StateDir, stateVaultToken, []byte(token), 0600); err != nil {
 		log.Printf("[WARN] Could not persist vault token: %v", err)
+	}
+	return token, nil
+}
+
+// recoverVaultTokenViaMTLS asks the backend for a fresh AppRole +
+// wrapped secret_id, using the agent's existing mTLS client cert as
+// proof of identity. The backend's “/api/agent/recover-token“
+// endpoint mints a new AppRole and returns the wrap_token; we unwrap
+// it locally and perform a fresh AppRole login to obtain a usable
+// Vault token.
+//
+// This is the recovery path for agents whose Vault token has been
+// revoked or hit its “max_ttl“ while the host was offline. As long
+// as the mTLS cert is still valid (up to 24h after issuance) the
+// agent can heal itself without operator intervention. Once the cert
+// also expires, full re-enrolment via a fresh wrap-token bundle is
+// the only path back online.
+func recoverVaultTokenViaMTLS(cfg *Config, vc *vaultClient) (string, error) {
+	hc, err := buildHTTPClient(cfg.StateDir)
+	if err != nil {
+		return "", fmt.Errorf("build mtls client: %w", err)
+	}
+	url := strings.TrimRight(cfg.BackendURL, "/") + "/api/agent/recover-token"
+	req, err := http.NewRequest("POST", url, bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("recover-token request: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("recover-token HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out struct {
+		RoleID    string `json:"role_id"`
+		WrapToken string `json:"wrap_token"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("decode recover-token response: %w", err)
+	}
+	if out.WrapToken == "" || out.RoleID == "" {
+		return "", errors.New("recover-token response missing role_id or wrap_token")
+	}
+	secretID, err := vc.Unwrap(out.WrapToken)
+	if err != nil {
+		return "", fmt.Errorf("unwrap recovered secret_id: %w", err)
+	}
+	token, ttl, err := vc.AppRoleLogin(out.RoleID, secretID)
+	if err != nil {
+		return "", fmt.Errorf("approle login (recovery): %w", err)
+	}
+	log.Printf("[INFO] Vault token recovered via mTLS re-enrol (token TTL %s)", ttl)
+	if err := writeStateFile(cfg.StateDir, stateVaultToken, []byte(token), 0600); err != nil {
+		log.Printf("[WARN] Could not persist recovered vault token: %v", err)
 	}
 	return token, nil
 }
@@ -227,6 +300,14 @@ func (a *Agent) renewLoop(stop <-chan struct{}) {
 // maybeRenewVaultToken refreshes the cached Vault token's TTL. Best
 // effort: failures are logged but never propagated. If the token is
 // already gone the next cert renewal will surface the real error.
+//
+// On a permission-denied response (HTTP 403) the agent first tries
+// to recover by asking the backend for a fresh AppRole + wrapped
+// secret_id over its existing mTLS connection (see
+// :func:`recoverVaultTokenViaMTLS`). If that also fails, the cached
+// token is removed so the next cert-renewal tick fails fast with a
+// clear "agent must be re-enrolled" message instead of the same 403
+// every 15 minutes.
 func (a *Agent) maybeRenewVaultToken() {
 	cached, err := readStateFile(a.config.StateDir, stateVaultToken)
 	if err != nil || len(cached) == 0 {
@@ -235,6 +316,14 @@ func (a *Agent) maybeRenewVaultToken() {
 	caPEM, _ := readStateFile(a.config.StateDir, stateCAPEM)
 	vc := newVaultClient(a.config.VaultAddr, caPEM)
 	if _, err := vc.RenewToken(strings.TrimSpace(string(cached))); err != nil {
+		if errors.Is(err, errVaultPermissionDenied) {
+			log.Printf("[WARN] Vault token permanently rejected (revoked or past max_ttl); attempting mTLS-authenticated recovery")
+			if _, recErr := recoverVaultTokenViaMTLS(&a.config, vc); recErr != nil {
+				log.Printf("[WARN] mTLS token recovery failed (%v); discarding cached token — agent will need re-enrolment", recErr)
+				_ = os.Remove(filepath.Join(a.config.StateDir, stateVaultToken))
+			}
+			return
+		}
 		log.Printf("[WARN] Vault token renew failed: %v", err)
 	}
 }

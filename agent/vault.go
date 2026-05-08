@@ -18,12 +18,19 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 )
+
+// errVaultPermissionDenied is returned when Vault rejects a request
+// with HTTP 403. Callers can use errors.Is() to detect a token that
+// has been revoked or has hit its max_ttl, so they can stop retrying
+// instead of spamming the audit log every renewal tick.
+var errVaultPermissionDenied = errors.New("vault: permission denied")
 
 // vaultClient is a thin wrapper around the Vault HTTP API. The CA chain
 // is optional: when the Vault server runs over plaintext (dev mode) we
@@ -103,7 +110,11 @@ func (v *vaultClient) do(method, path, token string, body interface{}) (*vaultRe
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("vault: %s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(raw)))
+		msg := fmt.Sprintf("vault: %s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(raw)))
+		if resp.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("%w: %s", errVaultPermissionDenied, msg)
+		}
+		return nil, fmt.Errorf("%s", msg)
 	}
 	if len(raw) == 0 {
 		return &vaultResponse{}, nil
