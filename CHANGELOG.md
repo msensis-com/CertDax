@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.30.4 — 2026-05-08
+
+### 🏗️ Chores & maintenance
+- chore(agent): drop one-shot heartbeat diagnostic log now that root cause is fixed (707d7a629)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.30.3...v2.30.4)
+
+---
+
+
 ## v2.30.3 — 2026-05-08
 
 ### 🐛 Fixes
