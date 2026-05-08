@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.34.1 — 2026-05-08
+
+### 🐛 Fixes
+- fix(self-signed): move grouping computation past loading early-return to avoid hook order mismatch (763aae735)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.34.0...v2.34.1)
+
+---
+
+
 ## v2.34.0 — 2026-05-08
 
 ### ✨ Features
