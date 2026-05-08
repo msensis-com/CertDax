@@ -316,8 +316,20 @@ func (a *Agent) maybeRenewVaultToken() {
 	caPEM, _ := readStateFile(a.config.StateDir, stateCAPEM)
 	vc := newVaultClient(a.config.VaultAddr, caPEM)
 	if _, err := vc.RenewToken(strings.TrimSpace(string(cached))); err != nil {
-		if errors.Is(err, errVaultPermissionDenied) {
-			log.Printf("[WARN] Vault token permanently rejected (revoked or past max_ttl); attempting mTLS-authenticated recovery")
+		// Permanent failure modes that warrant a fresh AppRole instead of
+		// retrying the same dead token forever:
+		//   - 403 permission-denied: token revoked or past max_ttl.
+		//   - "role ... does not exist during renewal": Vault returns
+		//     HTTP 500 when the per-agent AppRole has been deleted or
+		//     recreated server-side, so the cached token references a
+		//     role entry that no longer exists. The token cannot be
+		//     renewed and cannot issue certs — recovery is the only path.
+		errMsg := err.Error()
+		permanent := errors.Is(err, errVaultPermissionDenied) ||
+			strings.Contains(errMsg, "does not exist during renewal") ||
+			strings.Contains(errMsg, "failed to renew entry")
+		if permanent {
+			log.Printf("[WARN] Vault token permanently rejected (%v); attempting mTLS-authenticated recovery", err)
 			if _, recErr := recoverVaultTokenViaMTLS(&a.config, vc); recErr != nil {
 				log.Printf("[WARN] mTLS token recovery failed (%v); discarding cached token — agent will need re-enrolment", recErr)
 				_ = os.Remove(filepath.Join(a.config.StateDir, stateVaultToken))
