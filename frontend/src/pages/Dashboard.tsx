@@ -181,6 +181,19 @@ export default function Dashboard() {
     }
   }
 
+  // When the user has focused one or more domains we hide the other
+  // domains from the timeline so the focused rows stay in view (no
+  // scrolling needed for users with many domains). Click again to
+  // restore the full list.
+  const focusedDomains = new Set<string>([
+    ...expandedTimelineDomains,
+    ...expandedDomains,
+  ]);
+  const isFocused = focusedDomains.size > 0;
+  const visibleExpiryData = isFocused
+    ? expiryData.filter((row) => focusedDomains.has(row.domain))
+    : expiryData;
+
   const getBarColor = (days: number, isChild = false) => {
     let base: string;
     if (days <= 0) base = '#ef4444';
@@ -303,9 +316,16 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Expiry Chart */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">
-            Expiry timeline
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Expiry timeline
+            </h2>
+            {isFocused && (
+              <span className="text-xs text-slate-400">
+                Click the domain again to show all
+              </span>
+            )}
+          </div>
           {expiryData.length > 0 ? (
             (() => {
               const handleTimelineRowClick = (row: TimelineRow) => {
@@ -313,26 +333,28 @@ export default function Dashboard() {
                   navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
                   return;
                 }
-                if (row.expandable) {
-                  setExpandedTimelineDomains((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(row.domain)) next.delete(row.domain);
-                    else next.add(row.domain);
-                    return next;
-                  });
-                  return;
-                }
-                setExpandedDomains((prev) => {
+                // Toggle the domain in BOTH the timeline-expansion set and
+                // the recent-certs expansion set so the two panels stay in
+                // sync. While a domain is "focused" we hide the other
+                // domains from both lists so the user keeps the relevant
+                // rows in view without scrolling.
+                setExpandedTimelineDomains((prev) => {
                   const next = new Set(prev);
-                  next.add(row.domain);
+                  if (next.has(row.domain)) next.delete(row.domain);
+                  else if (row.expandable) next.add(row.domain);
                   return next;
                 });
-                document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
+                setExpandedDomains((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(row.domain)) next.delete(row.domain);
+                  else next.add(row.domain);
+                  return next;
+                });
               };
               return (
-            <ResponsiveContainer width="100%" height={Math.max(80, expiryData.length * 50 + 30)}>
+            <ResponsiveContainer width="100%" height={Math.max(80, visibleExpiryData.length * 50 + 30)}>
               <BarChart
-                data={expiryData}
+                data={visibleExpiryData}
                 layout="vertical"
                 margin={{ left: 20 }}
                 style={{ cursor: 'pointer' }}
@@ -340,7 +362,7 @@ export default function Dashboard() {
                   const s = state as { activeTooltipIndex?: number } | null;
                   const idx = s?.activeTooltipIndex;
                   if (idx === undefined || idx < 0) return;
-                  const row = expiryData[idx];
+                  const row = visibleExpiryData[idx];
                   if (row) handleTimelineRowClick(row);
                 }}
               >
@@ -353,7 +375,7 @@ export default function Dashboard() {
                   interval={0}
                   tick={(props: { x: number; y: number; payload: { value: string } }) => {
                     const { x, y, payload } = props;
-                    const row = expiryData.find((r) => r.name === payload.value);
+                    const row = visibleExpiryData.find((r) => r.name === payload.value);
                     if (!row) return <g />;
                     const indent = row.isChild ? 14 : 0;
                     const chevron = row.expandable ? (row.expanded ? '▾' : '▸') : '';
@@ -414,7 +436,7 @@ export default function Dashboard() {
                   }}
                 />
                 <Bar dataKey="days" radius={[0, 4, 4, 0]} barSize={18}>
-                  {expiryData.map((entry, index) => (
+                  {visibleExpiryData.map((entry, index) => (
                     <Cell key={index} fill={getBarColor(entry.barColorDays, entry.isChild)} />
                   ))}
                 </Bar>
@@ -432,13 +454,21 @@ export default function Dashboard() {
 
         {/* Recent Certificates */}
         <div id="recent-certs" className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <h2 className="text-lg font-semibold text-slate-900 mb-4">
-            Recent certificates
-          </h2>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Recent certificates
+            </h2>
+            {isFocused && (
+              <span className="text-xs text-slate-400">
+                Click the domain again to show all
+              </span>
+            )}
+          </div>
           {recentCerts.length > 0 ? (
             <div className="space-y-1">
-              {[...grouped.entries()].map(([domain, certs]) =>
-                certs.length === 1 ? (
+              {[...grouped.entries()]
+                .filter(([domain]) => !isFocused || focusedDomains.has(domain))
+                .map(([domain, certs]) =>                certs.length === 1 ? (
                   <Link
                     key={`${certs[0].type}:${certs[0].id}`}
                     to={certs[0].type === 'self-signed' ? `/self-signed/${certs[0].id}` : `/certificates/${certs[0].id}`}
