@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.30.3 — 2026-05-08
+
+### 🐛 Fixes
+- fix(backend): import settings in agent api so bundled-version lookup actually works (35f924962)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.30.2...v2.30.3)
+
+---
+
+
 ## v2.30.2 — 2026-05-08
 
 ### 🐛 Fixes
