@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.29.0 — 2026-05-08
+
+### ✨ Features
+- feat(agent): heartbeat-driven self-update + mTLS token recovery + offline duration UI (e9bfb13fa)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.28.4...v2.29.0)
+
+---
+
+
 ## v2.28.4 — 2026-05-08
 
 ### 🐛 Fixes
