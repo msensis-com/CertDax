@@ -1,14 +1,35 @@
 import axios from 'axios';
+import { clearAuditUnlockToken, getAuditUnlockToken } from './auditUnlock';
 
 const api = axios.create({
   baseURL: '/api',
   timeout: 10000,
 });
 
+// URL prefixes that require the audit-unlock token in addition to the
+// regular session bearer. The frontend AuditLog page seeds the token via
+// setAuditUnlockToken() after a successful password re-auth.
+const AUDIT_UNLOCK_PREFIXES = [
+  '/audit-logs',
+  '/openbao-events',
+  '/auth/audit-unlock/refresh',
+];
+
+function needsAuditUnlock(url: string): boolean {
+  return AUDIT_UNLOCK_PREFIXES.some((p) => url.startsWith(p));
+}
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  const url = config.url || '';
+  if (needsAuditUnlock(url)) {
+    const unlock = getAuditUnlockToken();
+    if (unlock) {
+      config.headers['X-Audit-Unlock'] = unlock;
+    }
   }
   return config;
 });
@@ -18,6 +39,16 @@ api.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       const url = error.config?.url || '';
+      // 401s on audit endpoints mean the unlock token is missing or
+      // expired — we must NOT bounce the user to /login; the AuditLog
+      // page handles re-prompting for the password locally.
+      const auditUnlockRequired =
+        error.response?.headers?.['x-audit-unlock-required'] === '1' ||
+        needsAuditUnlock(url);
+      if (auditUnlockRequired) {
+        clearAuditUnlockToken();
+        return Promise.reject(error);
+      }
       if (!url.startsWith('/auth/') && !url.startsWith('/setup/')) {
         localStorage.removeItem('token');
         window.location.href = '/login';

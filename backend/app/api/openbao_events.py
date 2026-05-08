@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import require_admin, require_audit_unlock
 from app.database import get_db
 from app.models.openbao_event import CATEGORIES, OpenBaoEvent
 from app.models.user import User
@@ -51,7 +51,7 @@ def list_openbao_events(
     from_ts: datetime | None = Query(default=None, alias="from"),
     to_ts: datetime | None = Query(default=None, alias="to"),
     search: str | None = Query(default=None),
-    user: User = Depends(require_admin),
+    user: User = Depends(require_audit_unlock),
     db: Session = Depends(get_db),
 ):
     q = db.query(OpenBaoEvent)
@@ -86,7 +86,7 @@ def list_openbao_events(
 @router.get("/summary")
 def openbao_events_summary(
     hours: int = Query(default=24, ge=1, le=24 * 30),
-    user: User = Depends(require_admin),
+    user: User = Depends(require_audit_unlock),
     db: Session = Depends(get_db),
 ):
     """Return per-category counters for the last ``hours`` hours.
@@ -138,7 +138,7 @@ def export_openbao_events_pdf(
     search: str | None = Query(default=None),
     from_ts: datetime | None = Query(default=None, alias="from"),
     to_ts: datetime | None = Query(default=None, alias="to"),
-    user: User = Depends(require_admin),
+    user: User = Depends(require_audit_unlock),
     db: Session = Depends(get_db),
 ):
     """Render the OpenBao activity log as a PDF using the same filters

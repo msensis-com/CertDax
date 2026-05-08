@@ -19,7 +19,13 @@ from app.schemas.auth import (
     TokenResponse,
     UserResponse,
 )
-from app.api.deps import get_current_user, get_user_for_totp_pending
+from app.api.deps import (
+    AUDIT_UNLOCK_PURPOSE,
+    AUDIT_UNLOCK_TTL_SECONDS,
+    get_current_user,
+    get_user_for_totp_pending,
+    require_audit_unlock,
+)
 from app.services import audit_service, secret_store
 
 router = APIRouter()
@@ -539,3 +545,77 @@ def totp_disable(
     user.totp_secret_encrypted = None
     secret_store.delete_totp_secret(user.id)
     db.commit()
+
+
+# ---------------------------------------------------------------------------
+# Audit unlock (sudo-mode for the Audit Log page).
+# ---------------------------------------------------------------------------
+
+class AuditUnlockRequest(BaseModel):
+    password: str
+
+
+class AuditUnlockResponse(BaseModel):
+    token: str
+    expires_in: int
+
+
+def _create_audit_unlock_token(user_id: int) -> tuple[str, int]:
+    expire = datetime.now(timezone.utc) + timedelta(seconds=AUDIT_UNLOCK_TTL_SECONDS)
+    token = jwt.encode(
+        {"sub": str(user_id), "exp": expire, "purpose": AUDIT_UNLOCK_PURPOSE},
+        settings.SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    return token, AUDIT_UNLOCK_TTL_SECONDS
+
+
+@router.post("/audit-unlock", response_model=AuditUnlockResponse)
+def audit_unlock(
+    req: AuditUnlockRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Re-authenticate an admin with their password and mint a 5-minute
+    audit-unlock token. The token must be sent as the X-Audit-Unlock
+    header on every audit/openbao-events call. The token cannot be
+    refreshed without the password — the frontend re-prompts when it
+    expires."""
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if not user.password_hash or not _bcrypt.checkpw(
+        req.password.encode(), user.password_hash.encode()
+    ):
+        audit_service.log_action(
+            action="auth.audit_unlock",
+            user=user,
+            success=False,
+            request=request,
+            details={"reason": "invalid_password"},
+            db=db,
+        )
+        raise HTTPException(status_code=401, detail="Invalid password")
+    audit_service.log_action(
+        action="auth.audit_unlock",
+        user=user,
+        success=True,
+        request=request,
+        db=db,
+    )
+    token, ttl = _create_audit_unlock_token(user.id)
+    return AuditUnlockResponse(token=token, expires_in=ttl)
+
+
+@router.post("/audit-unlock/refresh", response_model=AuditUnlockResponse)
+def audit_unlock_refresh(user: User = Depends(require_audit_unlock)):
+    """Extend an existing audit-unlock session while the user is still
+    actively interacting with the page. The frontend calls this on a
+    short interval; once mouse/scroll activity stops the calls stop and
+    the token simply expires server-side. Caller must present a valid,
+    unexpired X-Audit-Unlock header."""
+    token, ttl = _create_audit_unlock_token(user.id)
+    return AuditUnlockResponse(token=token, expires_in=ttl)
+
+
+
