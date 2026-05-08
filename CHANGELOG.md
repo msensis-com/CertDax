@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.32.2 — 2026-05-08
+
+### 🐛 Fixes
+- fix(dashboard): cleaner timeline visuals for expanded subdomains (d07412282)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.32.1...v2.32.2)
+
+---
+
+
 ## v2.32.1 — 2026-05-08
 
 ### 🐛 Fixes
