@@ -12,7 +12,7 @@ User=root
 
 # Security hardening
 ProtectSystem=strict
-ReadWritePaths=/etc/ssl /etc/nginx /etc/apache2 /etc/haproxy /etc/certdax
+ReadWritePaths=/etc/ssl /etc/nginx /etc/apache2 /etc/haproxy /etc/certdax /var/log
 ProtectHome=yes
 NoNewPrivileges=yes
 PrivateTmp=yes

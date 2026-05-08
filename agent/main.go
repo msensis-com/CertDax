@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -72,49 +73,194 @@ func (rb *logRingBuffer) Lines() []string {
 // logBuf is the global ring buffer that captures all log output.
 var logBuf = newLogRingBuffer(200)
 
-// setupLogging configures the logger to write to a file on Windows.
-// On Linux the default stderr output is captured by systemd/journald.
-// Returns a cleanup function that should be deferred by the caller.
+// setupLogging configures the logger to write to a persistent log file
+// on disk in addition to stderr (which on Linux is captured by
+// systemd/journald) and the in-memory ring buffer.
+//
+// A persistent file is important because operators need to be able to
+// inspect activity across self-update restarts: when a new agent binary
+// is rolled out the process exits and journald loses the in-memory
+// "before" context unless the journal is persisted. Writing to disk
+// guarantees the upgrade trail (`Update available: ... -> ...,
+// downloading...` followed by the new version's startup banner) is
+// always reviewable post-mortem.
+//
+// Files are rotated weekly on Sunday at 02:00 local time and 8 archives
+// are retained (~2 months of history). Returns a cleanup function that
+// the caller should defer.
 func setupLogging() func() {
 	log.SetFlags(log.Ldate | log.Ltime)
 
-	if runtime.GOOS != "windows" {
-		// Linux: write to stderr and ring buffer
-		log.SetOutput(io.MultiWriter(os.Stderr, logBuf))
+	logPath := defaultLogPath()
+	if logPath == "" {
+		// No writable location — fall back to stderr + ring buffer only.
+		if runtime.GOOS != "windows" {
+			log.SetOutput(io.MultiWriter(os.Stderr, logBuf))
+		} else {
+			log.SetOutput(logBuf)
+		}
 		return func() {}
 	}
 
-	programData := os.Getenv("ProgramData")
-	if programData == "" {
-		programData = `C:\ProgramData`
-	}
-	logDir := filepath.Join(programData, "CertDax", "logs")
-	if err := os.MkdirAll(logDir, 0755); err != nil {
-		// Can't create log dir — fall back to ring buffer only
-		log.SetOutput(logBuf)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err != nil {
+		if runtime.GOOS != "windows" {
+			log.SetOutput(io.MultiWriter(os.Stderr, logBuf))
+		} else {
+			log.SetOutput(logBuf)
+		}
 		return func() {}
 	}
 
-	logPath := filepath.Join(logDir, "certdax-agent.log")
-
-	// Simple size-based rotation: keep one archive at .1
-	if fi, err := os.Stat(logPath); err == nil && fi.Size() > 10*1024*1024 {
-		_ = os.Remove(logPath + ".1")
-		_ = os.Rename(logPath, logPath+".1")
-	}
-
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		// Can't open log file — fall back to ring buffer only
-		log.SetOutput(logBuf)
+		if runtime.GOOS != "windows" {
+			log.SetOutput(io.MultiWriter(os.Stderr, logBuf))
+		} else {
+			log.SetOutput(logBuf)
+		}
 		return func() {}
 	}
 
-	// Write to file and ring buffer.
-	log.SetOutput(io.MultiWriter(f, logBuf))
-	log.Printf("[INFO] Logging to %s", logPath)
+	// Linux: also keep writing to stderr so journald still captures
+	// output (operators may rely on `journalctl -u certdax-agent`).
+	// Windows: there is no equivalent, so file + ring buffer is enough.
+	current := f
+	var mu sync.Mutex
+	setOutputs := func(file *os.File) {
+		if runtime.GOOS != "windows" {
+			log.SetOutput(io.MultiWriter(os.Stderr, file, logBuf))
+		} else {
+			log.SetOutput(io.MultiWriter(file, logBuf))
+		}
+	}
+	setOutputs(current)
+	log.Printf("[INFO] Logging to %s (rotated weekly Sunday 02:00, 8 archives)", logPath)
 
-	return func() { f.Close() }
+	stop := make(chan struct{})
+	go func() {
+		const archives = 8
+		for {
+			next := nextSunday0200(time.Now())
+			select {
+			case <-time.After(time.Until(next)):
+			case <-stop:
+				return
+			}
+			mu.Lock()
+			rotated, err := rotateLog(current, logPath, archives)
+			if err == nil && rotated != nil {
+				current = rotated
+				setOutputs(current)
+				log.Printf("[INFO] Log rotated; new file is %s", logPath)
+			} else if err != nil {
+				log.Printf("[WARN] Log rotation failed: %v", err)
+			}
+			mu.Unlock()
+		}
+	}()
+
+	return func() {
+		close(stop)
+		mu.Lock()
+		_ = current.Close()
+		mu.Unlock()
+	}
+}
+
+// defaultLogPath returns the on-disk path for the persistent agent log.
+func defaultLogPath() string {
+	if runtime.GOOS == "windows" {
+		programData := os.Getenv("ProgramData")
+		if programData == "" {
+			programData = `C:\ProgramData`
+		}
+		return filepath.Join(programData, "CertDax", "logs", "certdax-agent.log")
+	}
+	return "/var/log/certdax-agent.log"
+}
+
+// nextSunday0200 returns the next Sunday at 02:00 local time strictly
+// after `from`. We use local time so operators see rotations happen at
+// the wall-clock hour they configured, not in UTC.
+func nextSunday0200(from time.Time) time.Time {
+	loc := from.Location()
+	candidate := time.Date(from.Year(), from.Month(), from.Day(), 2, 0, 0, 0, loc)
+	// Advance to the next Sunday.
+	for candidate.Weekday() != time.Sunday || !candidate.After(from) {
+		candidate = candidate.AddDate(0, 0, 1)
+	}
+	return candidate
+}
+
+// rotateLog closes the current log file, renames it to a timestamped
+// archive, prunes archives beyond `keep`, and reopens the primary log
+// path for append. Returns the freshly-opened file.
+func rotateLog(current *os.File, logPath string, keep int) (*os.File, error) {
+	if current != nil {
+		_ = current.Close()
+	}
+	stamp := time.Now().Format("2006-01-02")
+	archive := logPath + "." + stamp
+	// If today's archive already exists (manual rotation, clock skew),
+	// append a -N suffix so we don't clobber it.
+	if _, err := os.Stat(archive); err == nil {
+		for i := 1; ; i++ {
+			alt := fmt.Sprintf("%s-%d", archive, i)
+			if _, err := os.Stat(alt); os.IsNotExist(err) {
+				archive = alt
+				break
+			}
+		}
+	}
+	if _, err := os.Stat(logPath); err == nil {
+		if err := os.Rename(logPath, archive); err != nil {
+			// Best effort: if rename fails, try to reopen the existing
+			// file rather than losing logging entirely.
+			f, oerr := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+			if oerr != nil {
+				return nil, fmt.Errorf("rename: %v; reopen: %v", err, oerr)
+			}
+			return f, fmt.Errorf("rename failed: %w", err)
+		}
+	}
+	pruneOldLogArchives(logPath, keep)
+	return os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+}
+
+// pruneOldLogArchives keeps only the `keep` most recent archive files.
+func pruneOldLogArchives(logPath string, keep int) {
+	dir := filepath.Dir(logPath)
+	base := filepath.Base(logPath) + "."
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type archEntry struct {
+		path string
+		mod  time.Time
+	}
+	var arches []archEntry
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, base) {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		arches = append(arches, archEntry{path: filepath.Join(dir, name), mod: fi.ModTime()})
+	}
+	if len(arches) <= keep {
+		return
+	}
+	sort.Slice(arches, func(i, j int) bool { return arches[i].mod.After(arches[j].mod) })
+	for _, a := range arches[keep:] {
+		_ = os.Remove(a.path)
+	}
 }
 
 // Config holds the agent configuration.
