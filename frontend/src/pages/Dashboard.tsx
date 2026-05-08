@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -33,7 +33,9 @@ export default function Dashboard() {
   const [selfSignedCerts, setSelfSignedCerts] = useState<SelfSignedCertificate[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedDomains, setExpandedDomains] = useState<Set<string>>(new Set());
+  const [expandedTimelineDomains, setExpandedTimelineDomains] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'acme' | 'self-signed'>('acme');
+  const navigate = useNavigate();
 
   useEffect(() => {
     Promise.all([
@@ -85,11 +87,13 @@ export default function Dashboard() {
     return parts.length >= 2 ? parts.slice(-2).join('.') : clean;
   };
 
-  const expiryByDomain = new Map<string, { days: number; certs: { name: string; days: number; expires: string; type: 'acme' | 'self-signed' }[] }>();
+  type CertExpiry = { id: number; name: string; days: number; expires: string; type: 'acme' | 'self-signed' };
+  const expiryByDomain = new Map<string, { days: number; certs: CertExpiry[] }>();
   for (const c of allCerts.filter((c) => c.status === 'valid' && c.expires_at)) {
     const base = registeredDomain(c.common_name);
     const days = differenceInDays(new Date(c.expires_at!), new Date());
-    const certInfo = {
+    const certInfo: CertExpiry = {
+      id: c.id,
       name: c.common_name,
       days,
       expires: format(new Date(c.expires_at!), 'd MMM yyyy'),
@@ -104,16 +108,63 @@ export default function Dashboard() {
     }
   }
 
-  const expiryData = [...expiryByDomain.entries()]
+  type TimelineRow = {
+    name: string;            // YAxis label (with indent / chevron)
+    fullName: string;        // Tooltip title
+    days: number;
+    count: number;
+    certs: CertExpiry[];
+    domain: string;          // Registered domain this row belongs to
+    isChild: boolean;
+    expandable: boolean;
+    expanded: boolean;
+    certId?: number;
+    certType?: 'acme' | 'self-signed';
+  };
+
+  const baseRows = [...expiryByDomain.entries()]
     .map(([domain, { days, certs }]) => ({
-      name: domain,
-      fullName: domain,
+      domain,
       days,
-      count: certs.length,
       certs: certs.sort((a, b) => a.days - b.days),
     }))
     .sort((a, b) => a.days - b.days)
     .slice(0, 10);
+
+  const expiryData: TimelineRow[] = [];
+  for (const row of baseRows) {
+    const expandable = row.certs.length > 1;
+    const expanded = expandable && expandedTimelineDomains.has(row.domain);
+    const prefix = expandable ? (expanded ? '▾ ' : '▸ ') : '';
+    expiryData.push({
+      name: prefix + row.domain,
+      fullName: row.domain,
+      days: row.days,
+      count: row.certs.length,
+      certs: row.certs,
+      domain: row.domain,
+      isChild: false,
+      expandable,
+      expanded,
+    });
+    if (expanded) {
+      for (const cert of row.certs) {
+        expiryData.push({
+          name: '    └ ' + cert.name,
+          fullName: cert.name,
+          days: cert.days,
+          count: 1,
+          certs: [cert],
+          domain: row.domain,
+          isChild: true,
+          expandable: false,
+          expanded: false,
+          certId: cert.id,
+          certType: cert.type,
+        });
+      }
+    }
+  }
 
   const getBarColor = (days: number) => {
     if (days <= 0) return '#ef4444';
@@ -231,14 +282,15 @@ export default function Dashboard() {
           </h2>
           {expiryData.length > 0 ? (
             <ResponsiveContainer width="100%" height={Math.max(80, expiryData.length * 50 + 30)}>
-              <BarChart data={expiryData} layout="vertical" margin={{ left: 20 }}>
-                <CartesianGrid stroke="#f1f5f9" />
-                <XAxis type="number" tick={{ fontSize: 12 }} />
+              <BarChart data={expiryData} layout="vertical" margin={{ left: 20 }} className="text-slate-900">
+                <CartesianGrid stroke="currentColor" strokeOpacity={0.15} />
+                <XAxis type="number" tick={{ fontSize: 12, fill: 'currentColor' }} stroke="currentColor" />
                 <YAxis
                   dataKey="name"
                   type="category"
                   width={150}
-                  tick={{ fontSize: 12 }}
+                  tick={{ fontSize: 12, fill: 'currentColor' }}
+                  stroke="currentColor"
                 />
                 <Tooltip
                   cursor={{ fill: 'transparent' }}
@@ -269,16 +321,30 @@ export default function Dashboard() {
                 />
                 <Bar dataKey="days" radius={[0, 4, 4, 0]} style={{ cursor: 'pointer' }}
                   onClick={(_data: unknown, index: number) => {
-                    const domain = expiryData[index]?.fullName;
-                    if (domain) {
-                      setExpandedDomains((prev) => {
+                    const row = expiryData[index];
+                    if (!row) return;
+                    if (row.isChild && row.certId !== undefined) {
+                      // Drill into the cert detail page.
+                      navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
+                      return;
+                    }
+                    if (row.expandable) {
+                      // Toggle inline per-subdomain breakdown of this stacked bar.
+                      setExpandedTimelineDomains((prev) => {
                         const next = new Set(prev);
-                        next.add(domain);
+                        if (next.has(row.domain)) next.delete(row.domain);
+                        else next.add(row.domain);
                         return next;
                       });
-                      // Scroll to the recent certs panel
-                      document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
+                      return;
                     }
+                    // Single-cert domain: jump to the matching recent-certs entry as before.
+                    setExpandedDomains((prev) => {
+                      const next = new Set(prev);
+                      next.add(row.domain);
+                      return next;
+                    });
+                    document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
                   }}
                 >
                   {expiryData.map((entry, index) => (
