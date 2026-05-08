@@ -190,22 +190,22 @@ export default function OpenBaoActivity() {
   if (previewUrl) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-              <History className="w-6 h-6 text-emerald-500" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+              <History className="w-6 h-6 text-emerald-500 shrink-0" />
               OpenBao activity preview
-            </h1>
+            </h2>
             <p className="text-sm text-slate-500 mt-1">
               PDF of the current filtered view. Use Export to save it.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={handleExport}
               disabled={exporting}
-              className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              className="flex items-center gap-2 bg-slate-700 hover:bg-slate-800 disabled:opacity-60 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
               Export PDF
@@ -213,7 +213,7 @@ export default function OpenBaoActivity() {
             <button
               type="button"
               onClick={closePreview}
-              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap"
             >
               <ArrowLeft className="w-4 h-4" />
               Back
@@ -356,7 +356,7 @@ export default function OpenBaoActivity() {
       {/* Table */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
+          <table className="min-w-[900px] w-full text-sm">
             <thead className="bg-slate-50 text-slate-600 text-xs uppercase tracking-wide">
               <tr>
                 <th className="px-4 py-2 text-left">Time</th>
