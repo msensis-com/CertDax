@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.30.0 — 2026-05-08
+
+### ✨ Features
+- feat(audit): password-gated audit log with 5-min idle relock (9bcd2c136)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.29.1...v2.30.0)
+
+---
+
+
 ## v2.29.1 — 2026-05-08
 
 ### 🐛 Fixes
