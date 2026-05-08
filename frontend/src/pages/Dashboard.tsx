@@ -139,9 +139,8 @@ export default function Dashboard() {
   for (const row of baseRows) {
     const expandable = row.certs.length > 1;
     const expanded = expandable && expandedTimelineDomains.has(row.domain);
-    const prefix = expandable ? (expanded ? '▾ ' : '▸ ') : '';
     expiryData.push({
-      name: prefix + row.domain,
+      name: row.domain,
       fullName: row.domain,
       days: row.days,
       count: row.certs.length,
@@ -154,7 +153,7 @@ export default function Dashboard() {
     if (expanded) {
       for (const cert of row.certs) {
         expiryData.push({
-          name: '    └ ' + cert.name,
+          name: cert.name,
           fullName: cert.name,
           days: cert.days,
           count: 1,
@@ -170,11 +169,22 @@ export default function Dashboard() {
     }
   }
 
-  const getBarColor = (days: number) => {
-    if (days <= 0) return '#ef4444';
-    if (days <= 30) return '#f59e0b';
-    if (days <= 60) return '#3b82f6';
-    return '#10b981';
+  const getBarColor = (days: number, isChild = false) => {
+    let base: string;
+    if (days <= 0) base = '#ef4444';
+    else if (days <= 30) base = '#f59e0b';
+    else if (days <= 60) base = '#3b82f6';
+    else base = '#10b981';
+    // Children get a paler shade so the parent/child relationship reads
+    // visually without forcing the eye to read the indent.
+    if (!isChild) return base;
+    const paler: Record<string, string> = {
+      '#ef4444': '#fca5a5',
+      '#f59e0b': '#fcd34d',
+      '#3b82f6': '#93c5fd',
+      '#10b981': '#6ee7b7',
+    };
+    return paler[base] ?? base;
   };
 
   const recentCerts = [...allCerts]
@@ -328,8 +338,33 @@ export default function Dashboard() {
                 <YAxis
                   dataKey="name"
                   type="category"
-                  width={150}
-                  tick={{ fontSize: 12, fill: axisColor }}
+                  width={190}
+                  interval={0}
+                  tick={(props: { x: number; y: number; payload: { value: string } }) => {
+                    const { x, y, payload } = props;
+                    const row = expiryData.find((r) => r.name === payload.value);
+                    if (!row) return <g />;
+                    const indent = row.isChild ? 14 : 0;
+                    const chevron = row.expandable ? (row.expanded ? '▾' : '▸') : '';
+                    return (
+                      <g transform={`translate(${x},${y})`}>
+                        {chevron && (
+                          <text x={-8} y={4} textAnchor="end" fontSize={11} fill={axisColor}>{chevron}</text>
+                        )}
+                        <text
+                          x={-22 + indent}
+                          y={4}
+                          textAnchor="end"
+                          fontSize={12}
+                          fill={axisColor}
+                          opacity={row.isChild ? 0.75 : 1}
+                          fontWeight={row.isChild ? 400 : 500}
+                        >
+                          {row.fullName}
+                        </text>
+                      </g>
+                    );
+                  }}
                   stroke={axisColor}
                 />
                 <Tooltip
@@ -359,9 +394,9 @@ export default function Dashboard() {
                     );
                   }}
                 />
-                <Bar dataKey="days" radius={[0, 4, 4, 0]}>
+                <Bar dataKey="days" radius={[0, 4, 4, 0]} barSize={18}>
                   {expiryData.map((entry, index) => (
-                    <Cell key={index} fill={getBarColor(entry.days)} />
+                    <Cell key={index} fill={getBarColor(entry.days, entry.isChild)} />
                   ))}
                 </Bar>
               </BarChart>
