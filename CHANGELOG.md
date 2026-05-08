@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.28.4 — 2026-05-08
+
+### 🐛 Fixes
+- fix(settings): scroll to top when switching settings section (7454a620f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.28.3...v2.28.4)
+
+---
+
+
 ## v2.28.3 — 2026-05-08
 
 ### 🐛 Fixes
