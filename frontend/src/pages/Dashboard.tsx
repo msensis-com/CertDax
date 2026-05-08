@@ -32,6 +32,7 @@ export default function Dashboard() {
   const [selfSignedCerts, setSelfSignedCerts] = useState<SelfSignedCertificate[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedTimelineDomains, setExpandedTimelineDomains] = useState<Set<string>>(new Set());
+  const [showAllRecent, setShowAllRecent] = useState(false);
   const [view, setView] = useState<'acme' | 'self-signed'>('acme');
   const { theme } = useTheme();
   const axisColor = theme === 'dark' ? '#e2e8f0' : '#1e293b'; // slate-200 / slate-800
@@ -204,9 +205,10 @@ export default function Dashboard() {
     return paler[base] ?? base;
   };
 
-  const recentCerts = [...allCerts]
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-    .slice(0, 20);
+  const recentCertsAll = [...allCerts]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const RECENT_COLLAPSED = 10;
+  const recentCerts = showAllRecent ? recentCertsAll : recentCertsAll.slice(0, RECENT_COLLAPSED);
 
   return (
     <div>
@@ -466,6 +468,17 @@ export default function Dashboard() {
                   <StatusBadge status={cert.status} />
                 </Link>
               ))}
+              {recentCertsAll.length > RECENT_COLLAPSED && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRecent((v) => !v)}
+                  className="w-full text-center text-sm font-medium text-emerald-700 hover:text-emerald-800 hover:bg-slate-50 rounded-lg p-2 transition-colors"
+                >
+                  {showAllRecent
+                    ? 'Show less'
+                    : `Show more (${recentCertsAll.length - RECENT_COLLAPSED} more)`}
+                </button>
+              )}
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center h-64 text-slate-400">
