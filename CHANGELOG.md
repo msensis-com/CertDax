@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.36.0 — 2026-05-08
+
+### ✨ Features
+- feat(dashboard): redesign expiry timeline + recent certificates (b73ccbe34)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.35.0...v2.36.0)
+
+---
+
+
 ## v2.35.0 — 2026-05-08
 
 ### ✨ Features
