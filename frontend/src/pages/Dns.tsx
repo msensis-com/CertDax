@@ -218,7 +218,7 @@ export default function Dns() {
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <Power
-              className={`w-5 h-5 mt-0.5 ${serverEnabled ? 'text-emerald-500' : 'text-slate-400'}`}
+              className={`w-5 h-5 mt-0.5 shrink-0 ${serverEnabled ? 'text-emerald-500' : 'text-slate-400'}`}
             />
             <div>
               <h2 className="text-lg font-semibold text-slate-900">DNS server</h2>

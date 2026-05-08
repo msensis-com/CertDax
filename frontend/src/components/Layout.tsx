@@ -167,7 +167,7 @@ export default function Layout() {
       >
         <div className="p-6 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-emerald-500 rounded-lg flex items-center justify-center">
+            <div className="w-10 h-10 shrink-0 bg-emerald-500 rounded-lg flex items-center justify-center">
               <Lock className="w-6 h-6 text-white" />
             </div>
             <div>
