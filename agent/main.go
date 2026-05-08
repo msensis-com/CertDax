@@ -199,6 +199,10 @@ type Agent struct {
 	tlsClient        *mtlsClient
 	networkDown      bool
 	networkDownSince time.Time
+	// firstHeartbeatLogged records whether we've already emitted the
+	// one-shot diagnostic line confirming the backend is reachable
+	// and what version it reports as latest.
+	firstHeartbeatLogged bool
 }
 
 // NewAgent creates a new Agent instance backed by an mTLS HTTP client.
@@ -324,6 +328,13 @@ func (a *Agent) heartbeat() HeartbeatResult {
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
 		log.Printf("[WARN] Heartbeat response decode failed: %v", err)
 		return HeartbeatResult{}
+	}
+	// Log the first heartbeat outcome so operators can verify
+	// connectivity and the backend's reported state without enabling
+	// debug logging. After that, we only log on transitions.
+	if !a.firstHeartbeatLogged {
+		a.firstHeartbeatLogged = true
+		log.Printf("[INFO] Heartbeat OK (running=%s, latest=%s, update_available=%v)", version, parsed.LatestVersion, parsed.UpdateAvailable)
 	}
 	if parsed.UpdateAvailable {
 		log.Printf("[INFO] Heartbeat: backend reports update available (running=%s, latest=%s)", version, parsed.LatestVersion)
