@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.36.2 — 2026-05-08
+
+### ✨ Features
+- feat(dashboard): cap recent certificates at 10 with Show more toggle (acac39812)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.36.1...v2.36.2)
+
+---
+
+
 ## v2.36.1 — 2026-05-08
 
 ### 🐛 Fixes
