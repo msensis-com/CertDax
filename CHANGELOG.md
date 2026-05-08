@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.36.3 — 2026-05-08
+
+### 🐛 Fixes
+- fix(layout): remove sub-pixel ghost line on left edge of sidebar (402019148)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.36.2...v2.36.3)
+
+---
+
+
 ## v2.36.2 — 2026-05-08
 
 ### ✨ Features
