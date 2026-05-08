@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.28.3 — 2026-05-08
+
+### 🐛 Fixes
+- fix(ui): prevent icon containers from shrinking in narrow viewports (09b7514ba)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.28.2...v2.28.3)
+
+---
+
+
 ## v2.28.2 — 2026-05-07
 
 ### 🐛 Fixes
