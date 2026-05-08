@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.30.1 — 2026-05-08
+
+### 🐛 Fixes
+- fix(agent): recover when Vault AppRole was deleted + log heartbeat update signal (04e9346a6)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.30.0...v2.30.1)
+
+---
+
+
 ## v2.30.0 — 2026-05-08
 
 ### ✨ Features
