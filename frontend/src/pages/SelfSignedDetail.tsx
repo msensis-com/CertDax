@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import {
   ArrowLeft,
@@ -32,6 +32,8 @@ import type { SelfSignedDetail as SelfSignedDetailType, SelfSignedCertificate, O
 export default function SelfSignedDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromGroup = (location.state as { fromGroup?: string } | null)?.fromGroup;
   const [cert, setCert] = useState<SelfSignedDetailType | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState('');
@@ -178,6 +180,17 @@ export default function SelfSignedDetail() {
 
   return (
     <div>
+      {fromGroup && (
+        <div className="mb-4 flex items-center gap-2 text-sm">
+          <Link
+            to={`/self-signed?group=${encodeURIComponent(fromGroup)}`}
+            className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-700 font-medium"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            {fromGroup}
+          </Link>
+        </div>
+      )}
       <div className="mb-8">
         <div className="flex items-start gap-4">
           <Link
