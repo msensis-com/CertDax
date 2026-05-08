@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.32.0 — 2026-05-08
+
+### ✨ Features
+- feat(agent): persistent on-disk log with weekly Sunday 02:00 rotation (a7cf2197d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.31.0...v2.32.0)
+
+---
+
+
 ## v2.31.0 — 2026-05-08
 
 ### ✨ Features
