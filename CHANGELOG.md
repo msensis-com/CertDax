@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.35.0 — 2026-05-08
+
+### ✨ Features
+- feat(dashboard): focus mode for expiry timeline + recent certificates (fbf654e6d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.34.1...v2.35.0)
+
+---
+
+
 ## v2.34.1 — 2026-05-08
 
 ### 🐛 Fixes
