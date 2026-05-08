@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.36.1 — 2026-05-08
+
+### 🐛 Fixes
+- fix(dashboard): bigger timeline chevron + Show all domains button (a8a787b75)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.36.0...v2.36.1)
+
+---
+
+
 ## v2.36.0 — 2026-05-08
 
 ### ✨ Features
