@@ -26,6 +26,7 @@ import api from '../services/api';
 import type { Certificate, CertificateStats, SelfSignedCertificate } from '../types';
 import StatsCard from '../components/StatsCard';
 import StatusBadge from '../components/StatusBadge';
+import { useTheme } from '../theme';
 
 export default function Dashboard() {
   const [stats, setStats] = useState<CertificateStats | null>(null);
@@ -36,6 +37,9 @@ export default function Dashboard() {
   const [expandedTimelineDomains, setExpandedTimelineDomains] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'acme' | 'self-signed'>('acme');
   const navigate = useNavigate();
+  const { theme } = useTheme();
+  const axisColor = theme === 'dark' ? '#e2e8f0' : '#1e293b'; // slate-200 / slate-800
+  const gridColor = theme === 'dark' ? '#334155' : '#e2e8f0'; // slate-700 / slate-200
 
   useEffect(() => {
     Promise.all([
@@ -282,15 +286,51 @@ export default function Dashboard() {
           </h2>
           {expiryData.length > 0 ? (
             <ResponsiveContainer width="100%" height={Math.max(80, expiryData.length * 50 + 30)}>
-              <BarChart data={expiryData} layout="vertical" margin={{ left: 20 }} className="text-slate-900">
-                <CartesianGrid stroke="currentColor" strokeOpacity={0.15} />
-                <XAxis type="number" tick={{ fontSize: 12, fill: 'currentColor' }} stroke="currentColor" />
+              <BarChart
+                data={expiryData}
+                layout="vertical"
+                margin={{ left: 20 }}
+                style={{ cursor: 'pointer' }}
+                onClick={(state: unknown) => {
+                  // Chart-level click so the user can hit anywhere in
+                  // the row (label, gridline area, or the bar itself).
+                  // Recharts exposes the clicked row index directly.
+                  const s = state as { activeTooltipIndex?: number } | null;
+                  const idx = s?.activeTooltipIndex;
+                  if (idx === undefined || idx < 0) return;
+                  const row = expiryData[idx];
+                  if (!row) return;
+                  if (row.isChild && row.certId !== undefined) {
+                    navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
+                    return;
+                  }
+                  if (row.expandable) {
+                    // Toggle inline per-subdomain breakdown of this bar.
+                    setExpandedTimelineDomains((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(row.domain)) next.delete(row.domain);
+                      else next.add(row.domain);
+                      return next;
+                    });
+                    return;
+                  }
+                  // Single-cert domain: jump to recent-certs panel.
+                  setExpandedDomains((prev) => {
+                    const next = new Set(prev);
+                    next.add(row.domain);
+                    return next;
+                  });
+                  document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+              >
+                <CartesianGrid stroke={gridColor} />
+                <XAxis type="number" tick={{ fontSize: 12, fill: axisColor }} stroke={axisColor} />
                 <YAxis
                   dataKey="name"
                   type="category"
                   width={150}
-                  tick={{ fontSize: 12, fill: 'currentColor' }}
-                  stroke="currentColor"
+                  tick={{ fontSize: 12, fill: axisColor }}
+                  stroke={axisColor}
                 />
                 <Tooltip
                   cursor={{ fill: 'transparent' }}
@@ -319,34 +359,7 @@ export default function Dashboard() {
                     );
                   }}
                 />
-                <Bar dataKey="days" radius={[0, 4, 4, 0]} style={{ cursor: 'pointer' }}
-                  onClick={(_data: unknown, index: number) => {
-                    const row = expiryData[index];
-                    if (!row) return;
-                    if (row.isChild && row.certId !== undefined) {
-                      // Drill into the cert detail page.
-                      navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
-                      return;
-                    }
-                    if (row.expandable) {
-                      // Toggle inline per-subdomain breakdown of this stacked bar.
-                      setExpandedTimelineDomains((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(row.domain)) next.delete(row.domain);
-                        else next.add(row.domain);
-                        return next;
-                      });
-                      return;
-                    }
-                    // Single-cert domain: jump to the matching recent-certs entry as before.
-                    setExpandedDomains((prev) => {
-                      const next = new Set(prev);
-                      next.add(row.domain);
-                      return next;
-                    });
-                    document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                >
+                <Bar dataKey="days" radius={[0, 4, 4, 0]}>
                   {expiryData.map((entry, index) => (
                     <Cell key={index} fill={getBarColor(entry.days)} />
                   ))}
