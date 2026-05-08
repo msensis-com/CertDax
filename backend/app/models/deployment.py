@@ -24,6 +24,16 @@ class DeploymentTarget(Base):
     # ``pki_internal/issue/agent``. Set at enrolment time. Dropped on
     # delete via revoke_agent().
     vault_role_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Previous AppRole, kept around briefly during a re-enrol so the
+    # agent has a window to switch tokens before the old role is
+    # purged. Cleaned up by the heartbeat once the grace period has
+    # elapsed. Without this two-stage swap an interrupted recover-token
+    # call would leave the agent with a token bound to a role that no
+    # longer exists in Vault ("role does not exist during renewal").
+    previous_vault_role_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    previous_role_replaced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Serial of the most recently observed mTLS client cert. Updated
     # on every successful mTLS handshake so we can revoke a specific
     # cert (RFC 0001 §6.2 step 7-8).

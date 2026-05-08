@@ -115,6 +115,11 @@ def _migrate_db():
             # OpenBao migration: per-agent Vault AppRole + last-issued PKI cert serial.
             ("vault_role_name", "VARCHAR(100)"),
             ("cert_serial", "VARCHAR(80)"),
+            # Two-stage AppRole rotation: the previous role is kept
+            # for a short grace period after a re-enrol so the agent
+            # can switch tokens without racing the delete.
+            ("previous_vault_role_name", "VARCHAR(100)"),
+            ("previous_role_replaced_at", "TIMESTAMP"),
         ]
         with engine.begin() as conn:
             for col_name, col_type in migrations:
