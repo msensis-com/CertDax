@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { format } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns';
 import {
   ArrowLeft,
   Plus,
@@ -592,6 +593,11 @@ export default function AgentDetailPage() {
               {agent.status === 'online' ? 'Online' : 'Offline'}
             </span>
           </div>
+          {agent.status === 'offline' && agent.last_seen && (
+            <p className="text-xs text-red-600 mt-1">
+              Offline for {formatDistanceToNowStrict(new Date(agent.last_seen))}
+            </p>
+          )}
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <p className="text-xs text-slate-500 uppercase font-medium mb-1">System</p>
@@ -617,6 +623,11 @@ export default function AgentDetailPage() {
               ? format(new Date(agent.last_seen), 'd MMM yyyy HH:mm')
               : 'Never'}
           </p>
+          {agent.last_seen && (
+            <p className="text-xs text-slate-500 mt-0.5">
+              {formatDistanceToNowStrict(new Date(agent.last_seen), { addSuffix: true })}
+            </p>
+          )}
         </div>
       </div>
 

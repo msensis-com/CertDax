@@ -46,10 +46,19 @@ def agent_heartbeat(
         import json
         target.recent_logs = json.dumps(req.recent_logs[-200:])
     db.commit()
+
+    # Tell the agent whether a newer bundled binary is available so it can
+    # self-update immediately, without waiting for a separate poll cycle.
+    bundled_version = _bundled_agent_version()
+    running_version = req.version or target.agent_version or "0.0.0"
+    update_available = _parse_version(bundled_version) > _parse_version(running_version)
+
     return {
         "status": "ok",
         "pending_uninstall": bool(target.pending_uninstall),
         "delete_deployed_files": bool(target.pending_uninstall_delete_files),
+        "update_available": update_available,
+        "latest_version": bundled_version,
     }
 
 
@@ -74,6 +83,36 @@ def agent_uninstalled(
     db.delete(target)
     db.commit()
     return {"status": "deleted"}
+
+
+@router.post("/recover-token")
+def agent_recover_token(
+    target: DeploymentTarget = Depends(get_agent_target),
+    db: Session = Depends(get_db),
+):
+    """Mint a fresh AppRole + wrapped secret_id for an agent whose Vault
+    token has been revoked or hit ``max_ttl``.
+
+    Authenticated by the agent's mTLS client cert. Because the cert is
+    valid for at most 24h and is signed by our internal CA, an attacker
+    without a still-valid agent cert can't reach this endpoint. After
+    the cert also expires, full re-enrolment via the install bundle is
+    the only path back online — that's the intended boundary.
+
+    The agent calls this when ``renew-self`` returns 403 and its
+    cached ``vault_token`` is therefore unrecoverable. It then unwraps
+    the returned ``wrap_token`` exactly like during initial enrolment
+    and performs a fresh AppRole login to obtain a new Vault token.
+    """
+    from app.services import agent_enrolment
+
+    bundle = agent_enrolment.enrol_agent(target)
+    db.commit()
+    return {
+        "role_id": bundle.role_id,
+        "wrap_token": bundle.wrap_token,
+        "wrap_ttl_seconds": bundle.wrap_ttl_seconds,
+    }
 
 
 def _safe_name(common_name: str) -> str:
