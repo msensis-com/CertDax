@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.29.1 — 2026-05-08
+
+### 🐛 Fixes
+- fix(audit): mobile portrait layout for audit log preview (8ad3ec123)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.29.0...v2.29.1)
+
+---
+
+
 ## v2.29.0 — 2026-05-08
 
 ### ✨ Features
