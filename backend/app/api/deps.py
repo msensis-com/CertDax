@@ -122,6 +122,61 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
 
 
 # ---------------------------------------------------------------------------
+# Audit unlock token.
+#
+# The audit log endpoints contain unredacted security-sensitive history
+# (logins, secret access, agent enrolment, etc.). To make a stolen browser
+# session less catastrophic, audit endpoints require an extra short-lived
+# "audit unlock" JWT in addition to the regular session token. Admins
+# obtain it by re-entering their password (POST /api/auth/audit-unlock)
+# and the frontend keeps it alive while the user is interacting with the
+# audit page; on idle / page leave the token simply expires server-side.
+# ---------------------------------------------------------------------------
+
+AUDIT_UNLOCK_PURPOSE = "audit_unlock"
+AUDIT_UNLOCK_TTL_SECONDS = 5 * 60
+
+
+def require_audit_unlock(
+    request: Request,
+    user: User = Depends(require_admin),
+) -> User:
+    token = request.headers.get("x-audit-unlock") or ""
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Audit unlock required",
+            headers={"X-Audit-Unlock-Required": "1"},
+        )
+    try:
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        raise HTTPException(
+            status_code=401,
+            detail="Audit unlock expired",
+            headers={"X-Audit-Unlock-Required": "1"},
+        )
+    if payload.get("purpose") != AUDIT_UNLOCK_PURPOSE:
+        raise HTTPException(
+            status_code=401,
+            detail="Audit unlock invalid",
+            headers={"X-Audit-Unlock-Required": "1"},
+        )
+    sub = payload.get("sub")
+    if sub is None or int(sub) != user.id:
+        raise HTTPException(
+            status_code=401,
+            detail="Audit unlock does not match session",
+            headers={"X-Audit-Unlock-Required": "1"},
+        )
+    return user
+
+
+# ---------------------------------------------------------------------------
 # Agent authentication.
 #
 # Agents authenticate exclusively via a Vault-issued mTLS client cert.

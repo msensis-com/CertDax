@@ -2,6 +2,7 @@ import { useEffect, useState, Fragment } from 'react';
 import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Calendar, X, Eye, Download, ArrowLeft } from 'lucide-react';
 import api from '../services/api';
 import OpenBaoActivity from './OpenBaoActivity';
+import AuditUnlockGate from '../components/AuditUnlockGate';
 
 interface AuditLogEntry {
   id: number;
@@ -178,6 +179,14 @@ const MONTH_NAMES = [
 ];
 
 export default function AuditLog() {
+  return (
+    <AuditUnlockGate>
+      <AuditLogInner />
+    </AuditUnlockGate>
+  );
+}
+
+function AuditLogInner() {
   const [data, setData] = useState<AuditLogList>({ total: 0, items: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -599,7 +608,7 @@ export default function AuditLog() {
           <div className="p-6 text-sm text-slate-500">No entries match the current filters.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="min-w-[900px] w-full text-sm">
               <thead className="text-xs uppercase text-slate-500 bg-slate-50">
                 <tr>
                   <th className="px-4 py-3 text-left">When</th>
@@ -622,7 +631,7 @@ export default function AuditLog() {
                       </td>
                       <td className="px-4 py-2 text-slate-700">{e.username || '—'}</td>
                       <td className="px-4 py-2 font-medium text-slate-900">{shortAction(e.action)}</td>
-                      <td className="px-4 py-2 text-slate-600">
+                      <td className="px-4 py-2 text-slate-600 whitespace-nowrap">
                         {e.resource_type || e.resource_name || e.resource_id !== null ? (
                           <span>
                             {e.resource_type && (

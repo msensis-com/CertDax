@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import require_admin, require_audit_unlock
 from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.user import User
@@ -27,7 +27,7 @@ def list_audit_logs(
     success: bool | None = Query(default=None),
     from_ts: datetime | None = Query(default=None, alias="from"),
     to_ts: datetime | None = Query(default=None, alias="to"),
-    user: User = Depends(require_admin),
+    user: User = Depends(require_audit_unlock),
     db: Session = Depends(get_db),
 ):
     q = db.query(AuditLog)
@@ -56,7 +56,7 @@ def list_audit_logs(
 
 @router.get("/periods")
 def list_audit_periods(
-    user: User = Depends(require_admin),
+    user: User = Depends(require_audit_unlock),
     db: Session = Depends(get_db),
 ):
     """Return the distinct (year, month) buckets for which audit entries
@@ -88,7 +88,7 @@ def export_audit_logs_pdf(
     success: bool | None = Query(default=None),
     from_ts: datetime | None = Query(default=None, alias="from"),
     to_ts: datetime | None = Query(default=None, alias="to"),
-    user: User = Depends(require_admin),
+    user: User = Depends(require_audit_unlock),
     db: Session = Depends(get_db),
 ):
     """Render the audit log as a PDF using the same filters as the
