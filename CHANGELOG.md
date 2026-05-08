@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.33.0 — 2026-05-08
+
+### ✨ Features
+- feat(certificates): auto-group certificates by registered domain (44140732e)
+- feat(dashboard): apex bar shows apex cert + soonest expiry drives parent color (b0d880038)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.32.2...v2.33.0)
+
+---
+
+
 ## v2.32.2 — 2026-05-08
 
 ### 🐛 Fixes
