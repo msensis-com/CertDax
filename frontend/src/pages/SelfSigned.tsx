@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FileLock2,
@@ -11,6 +11,8 @@ import {
   Tag,
   Minus,
   RefreshCw,
+  Layers,
+  ChevronLeft,
 } from 'lucide-react';
 import api from '../services/api';
 import type { SelfSignedCertificate, AgentGroupInfo, DeploymentTarget, OidEntry } from '../types';
@@ -18,10 +20,29 @@ import SelfSignedCard from '../components/SelfSignedCard';
 
 export default function SelfSigned() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const agentGroupParam = searchParams.get('agent_group');
   const agentParam = searchParams.get('agent');
   const caParam = searchParams.get('ca');
+  // autoGroup + selectedGroup live in the URL so the user can navigate
+  // into a cert and back without losing the stack context.
+  const autoGroup = searchParams.get('group') !== null;
+  const selectedGroup = searchParams.get('group') || null;
+  const setAutoGroup = (next: boolean) => {
+    setSearchParams((prev) => {
+      const sp = new URLSearchParams(prev);
+      if (next) sp.set('group', '');
+      else sp.delete('group');
+      return sp;
+    });
+  };
+  const setSelectedGroup = (group: string | null) => {
+    setSearchParams((prev) => {
+      const sp = new URLSearchParams(prev);
+      sp.set('group', group ?? '');
+      return sp;
+    });
+  };
   const [certs, setCerts] = useState<SelfSignedCertificate[]>([]);
   const [agentTarget, setAgentTarget] = useState<DeploymentTarget | null>(null);
   const [loading, setLoading] = useState(true);
@@ -220,6 +241,33 @@ export default function SelfSigned() {
     return true;
   });
 
+  // Extract the registered domain (e.g. example.com) from any FQDN.
+  const registeredDomain = (cn: string) => {
+    const clean = cn.replace(/^\*\./, '');
+    const parts = clean.split('.');
+    return parts.length >= 2 ? parts.slice(-2).join('.') : clean;
+  };
+
+  const groups = useMemo(() => {
+    const map = new Map<string, SelfSignedCertificate[]>();
+    for (const c of displayed) {
+      const key = registeredDomain(c.common_name);
+      const arr = map.get(key);
+      if (arr) arr.push(c);
+      else map.set(key, [c]);
+    }
+    return [...map.entries()]
+      .map(([domain, items]) => {
+        const apex = items.find((c) => c.common_name === domain) ?? items[0];
+        return { domain, certs: items, apex };
+      })
+      .sort((a, b) => a.domain.localeCompare(b.domain));
+  }, [displayed]);
+
+  const groupedDisplayed = autoGroup && selectedGroup
+    ? displayed.filter((c) => registeredDomain(c.common_name) === selectedGroup)
+    : displayed;
+
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
@@ -227,13 +275,27 @@ export default function SelfSigned() {
           <h1 className="text-2xl font-bold text-slate-900">Self-Signed Certificates</h1>
           <p className="text-slate-500 mt-1">Create and manage self-signed certificates</p>
         </div>
-        <button
-          onClick={() => setShowForm(!showForm)}
-          className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors text-sm font-medium"
-        >
-          {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          {showForm ? 'Cancel' : 'New certificate'}
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setAutoGroup(!autoGroup)}
+            title={autoGroup ? 'Disable grouping by registered domain' : 'Group certificates by their registered domain'}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg transition-colors font-medium text-sm border ${
+              autoGroup
+                ? 'bg-slate-700 text-white border-slate-700 hover:bg-slate-800'
+                : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            Auto group
+          </button>
+          <button
+            onClick={() => setShowForm(!showForm)}
+            className="flex items-center gap-2 px-4 py-2.5 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors text-sm font-medium"
+          >
+            {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            {showForm ? 'Cancel' : 'New certificate'}
+          </button>
+        </div>
       </div>
 
       {/* Create Form */}
@@ -718,6 +780,22 @@ export default function SelfSigned() {
         </div>
       )}
 
+      {/* Group breadcrumb */}
+      {autoGroup && selectedGroup && (
+        <div className="mb-4 flex items-center gap-2 text-sm">
+          <button
+            onClick={() => setSelectedGroup(null)}
+            className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-700 font-medium"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            Back to Self-Signed
+          </button>
+          <span className="text-slate-400">/</span>
+          <span className="text-slate-700 font-medium">{selectedGroup}</span>
+          <span className="text-slate-400">({groupedDisplayed.length} certificate{groupedDisplayed.length !== 1 ? 's' : ''})</span>
+        </div>
+      )}
+
       {/* Certificate Grid */}
       {certs.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-xl border border-slate-200">
@@ -741,10 +819,26 @@ export default function SelfSigned() {
             Clear filters
           </button>
         </div>
+      ) : autoGroup && !selectedGroup ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {groups.map((g) => (
+            <SelfSignedCard
+              key={g.domain}
+              cert={g.apex}
+              titleOverride={g.domain}
+              stackCount={g.certs.length}
+              onClick={() => setSelectedGroup(g.domain)}
+            />
+          ))}
+        </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {displayed.map((cert) => (
-            <SelfSignedCard key={cert.id} cert={cert} />
+          {groupedDisplayed.map((cert) => (
+            <SelfSignedCard
+              key={cert.id}
+              cert={cert}
+              linkState={autoGroup && selectedGroup ? { fromGroup: selectedGroup } : undefined}
+            />
           ))}
         </div>
       )}

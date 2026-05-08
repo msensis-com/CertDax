@@ -230,13 +230,13 @@ export default function CertificateDetail() {
     <div>
       {fromGroup && (
         <div className="mb-4 flex items-center gap-2 text-sm">
-          <button
-            onClick={() => navigate(-1)}
+          <Link
+            to={`/certificates?group=${encodeURIComponent(fromGroup)}`}
             className="inline-flex items-center gap-1 text-emerald-600 hover:text-emerald-700 font-medium"
           >
             <ArrowLeft className="w-4 h-4" />
             {fromGroup}
-          </button>
+          </Link>
         </div>
       )}
       <div className="mb-8">
