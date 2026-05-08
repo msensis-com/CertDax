@@ -92,7 +92,7 @@ export default function Dashboard() {
   };
 
   type CertExpiry = { id: number; name: string; days: number; expires: string; type: 'acme' | 'self-signed' };
-  const expiryByDomain = new Map<string, { days: number; certs: CertExpiry[] }>();
+  const expiryByDomain = new Map<string, { soonestDays: number; certs: CertExpiry[] }>();
   for (const c of allCerts.filter((c) => c.status === 'valid' && c.expires_at)) {
     const base = registeredDomain(c.common_name);
     const days = differenceInDays(new Date(c.expires_at!), new Date());
@@ -105,17 +105,18 @@ export default function Dashboard() {
     };
     const existing = expiryByDomain.get(base);
     if (!existing) {
-      expiryByDomain.set(base, { days, certs: [certInfo] });
+      expiryByDomain.set(base, { soonestDays: days, certs: [certInfo] });
     } else {
       existing.certs.push(certInfo);
-      if (days < existing.days) existing.days = days;
+      if (days < existing.soonestDays) existing.soonestDays = days;
     }
   }
 
   type TimelineRow = {
     name: string;            // YAxis label (with indent / chevron)
     fullName: string;        // Tooltip title
-    days: number;
+    days: number;            // Bar length (the row's own cert duration)
+    barColorDays: number;    // Drives bar color (soonest of self+children)
     count: number;
     certs: CertExpiry[];
     domain: string;          // Registered domain this row belongs to
@@ -126,36 +127,47 @@ export default function Dashboard() {
     certType?: 'acme' | 'self-signed';
   };
 
+  // For each domain group: pick the apex cert (CN exactly equal to the
+  // registered domain) as the parent row. Children = remaining certs.
+  // If there is no apex cert, fall back to the soonest-expiring cert as
+  // the parent so we still have a meaningful timeline.
   const baseRows = [...expiryByDomain.entries()]
-    .map(([domain, { days, certs }]) => ({
-      domain,
-      days,
-      certs: certs.sort((a, b) => a.days - b.days),
-    }))
-    .sort((a, b) => a.days - b.days)
+    .map(([domain, { soonestDays, certs }]) => {
+      const sorted = [...certs].sort((a, b) => a.days - b.days);
+      const apexIdx = sorted.findIndex((c) => c.name === domain);
+      const apex = apexIdx >= 0 ? sorted[apexIdx] : sorted[0];
+      const children = sorted.filter((_, i) => i !== (apexIdx >= 0 ? apexIdx : 0));
+      return { domain, soonestDays, apex, children, all: sorted };
+    })
+    .sort((a, b) => a.soonestDays - b.soonestDays)
     .slice(0, 10);
 
   const expiryData: TimelineRow[] = [];
   for (const row of baseRows) {
-    const expandable = row.certs.length > 1;
+    const expandable = row.children.length > 0;
     const expanded = expandable && expandedTimelineDomains.has(row.domain);
     expiryData.push({
       name: row.domain,
       fullName: row.domain,
-      days: row.days,
-      count: row.certs.length,
-      certs: row.certs,
+      days: row.apex.days,
+      // Color the parent based on the SOONEST-expiring cert in the
+      // group, so the parent bar warns the operator even when the apex
+      // itself still has plenty of runway.
+      barColorDays: row.soonestDays,
+      count: row.all.length,
+      certs: row.all,
       domain: row.domain,
       isChild: false,
       expandable,
       expanded,
     });
     if (expanded) {
-      for (const cert of row.certs) {
+      for (const cert of row.children) {
         expiryData.push({
           name: cert.name,
           fullName: cert.name,
           days: cert.days,
+          barColorDays: cert.days,
           count: 1,
           certs: [cert],
           domain: row.domain,
@@ -295,6 +307,29 @@ export default function Dashboard() {
             Expiry timeline
           </h2>
           {expiryData.length > 0 ? (
+            (() => {
+              const handleTimelineRowClick = (row: TimelineRow) => {
+                if (row.isChild && row.certId !== undefined) {
+                  navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
+                  return;
+                }
+                if (row.expandable) {
+                  setExpandedTimelineDomains((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(row.domain)) next.delete(row.domain);
+                    else next.add(row.domain);
+                    return next;
+                  });
+                  return;
+                }
+                setExpandedDomains((prev) => {
+                  const next = new Set(prev);
+                  next.add(row.domain);
+                  return next;
+                });
+                document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
+              };
+              return (
             <ResponsiveContainer width="100%" height={Math.max(80, expiryData.length * 50 + 30)}>
               <BarChart
                 data={expiryData}
@@ -302,35 +337,11 @@ export default function Dashboard() {
                 margin={{ left: 20 }}
                 style={{ cursor: 'pointer' }}
                 onClick={(state: unknown) => {
-                  // Chart-level click so the user can hit anywhere in
-                  // the row (label, gridline area, or the bar itself).
-                  // Recharts exposes the clicked row index directly.
                   const s = state as { activeTooltipIndex?: number } | null;
                   const idx = s?.activeTooltipIndex;
                   if (idx === undefined || idx < 0) return;
                   const row = expiryData[idx];
-                  if (!row) return;
-                  if (row.isChild && row.certId !== undefined) {
-                    navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
-                    return;
-                  }
-                  if (row.expandable) {
-                    // Toggle inline per-subdomain breakdown of this bar.
-                    setExpandedTimelineDomains((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(row.domain)) next.delete(row.domain);
-                      else next.add(row.domain);
-                      return next;
-                    });
-                    return;
-                  }
-                  // Single-cert domain: jump to recent-certs panel.
-                  setExpandedDomains((prev) => {
-                    const next = new Set(prev);
-                    next.add(row.domain);
-                    return next;
-                  });
-                  document.getElementById('recent-certs')?.scrollIntoView({ behavior: 'smooth' });
+                  if (row) handleTimelineRowClick(row);
                 }}
               >
                 <CartesianGrid stroke={gridColor} />
@@ -347,7 +358,16 @@ export default function Dashboard() {
                     const indent = row.isChild ? 14 : 0;
                     const chevron = row.expandable ? (row.expanded ? '▾' : '▸') : '';
                     return (
-                      <g transform={`translate(${x},${y})`}>
+                      <g
+                        transform={`translate(${x},${y})`}
+                        style={{ cursor: 'pointer' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleTimelineRowClick(row);
+                        }}
+                      >
+                        {/* Invisible hit area so the entire label row is clickable. */}
+                        <rect x={-190} y={-12} width={190} height={24} fill="transparent" />
                         {chevron && (
                           <text x={-8} y={4} textAnchor="end" fontSize={11} fill={axisColor}>{chevron}</text>
                         )}
@@ -357,8 +377,7 @@ export default function Dashboard() {
                           textAnchor="end"
                           fontSize={12}
                           fill={axisColor}
-                          opacity={row.isChild ? 0.75 : 1}
-                          fontWeight={row.isChild ? 400 : 500}
+                          fontWeight={row.isChild ? 400 : 600}
                         >
                           {row.fullName}
                         </text>
@@ -396,11 +415,13 @@ export default function Dashboard() {
                 />
                 <Bar dataKey="days" radius={[0, 4, 4, 0]} barSize={18}>
                   {expiryData.map((entry, index) => (
-                    <Cell key={index} fill={getBarColor(entry.days, entry.isChild)} />
+                    <Cell key={index} fill={getBarColor(entry.barColorDays, entry.isChild)} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
+              );
+            })()
           ) : (
             <div className="flex flex-col items-center justify-center h-64 text-slate-400">
               <Clock className="w-12 h-12 mb-3" />
