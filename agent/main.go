@@ -322,8 +322,11 @@ func (a *Agent) heartbeat() HeartbeatResult {
 		LatestVersion       string `json:"latest_version"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		// Response is optional; ignore decode errors.
+		log.Printf("[WARN] Heartbeat response decode failed: %v", err)
 		return HeartbeatResult{}
+	}
+	if parsed.UpdateAvailable {
+		log.Printf("[INFO] Heartbeat: backend reports update available (running=%s, latest=%s)", version, parsed.LatestVersion)
 	}
 	return HeartbeatResult{
 		PendingUninstall:    parsed.PendingUninstall,
