@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -7,8 +7,6 @@ import {
   Clock,
   Plus,
   AlertTriangle,
-  ChevronDown,
-  ChevronRight,
   FileLock2,
 } from 'lucide-react';
 import {
@@ -33,10 +31,8 @@ export default function Dashboard() {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [selfSignedCerts, setSelfSignedCerts] = useState<SelfSignedCertificate[]>([]);
   const [loading, setLoading] = useState(true);
-  const [expandedDomains, setExpandedDomains] = useState<Set<string>>(new Set());
   const [expandedTimelineDomains, setExpandedTimelineDomains] = useState<Set<string>>(new Set());
   const [view, setView] = useState<'acme' | 'self-signed'>('acme');
-  const navigate = useNavigate();
   const { theme } = useTheme();
   const axisColor = theme === 'dark' ? '#e2e8f0' : '#1e293b'; // slate-200 / slate-800
   const gridColor = theme === 'dark' ? '#334155' : '#e2e8f0'; // slate-700 / slate-200
@@ -181,17 +177,13 @@ export default function Dashboard() {
     }
   }
 
-  // When the user has focused one or more domains we hide the other
-  // domains from the timeline so the focused rows stay in view (no
-  // scrolling needed for users with many domains). Click again to
-  // restore the full list.
-  const focusedDomains = new Set<string>([
-    ...expandedTimelineDomains,
-    ...expandedDomains,
-  ]);
-  const isFocused = focusedDomains.size > 0;
+  // When the user has expanded a parent domain in the timeline we hide
+  // the OTHER parents (and their children) so the focused rows stay in
+  // view without scrolling. Click the chevron again to restore the
+  // full list.
+  const isFocused = expandedTimelineDomains.size > 0;
   const visibleExpiryData = isFocused
-    ? expiryData.filter((row) => focusedDomains.has(row.domain))
+    ? expiryData.filter((row) => expandedTimelineDomains.has(row.domain))
     : expiryData;
 
   const getBarColor = (days: number, isChild = false) => {
@@ -216,23 +208,6 @@ export default function Dashboard() {
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
     .slice(0, 20);
 
-  // Group recent certificates by registered domain
-  const grouped = new Map<string, DashboardCert[]>();
-  for (const cert of recentCerts) {
-    const key = registeredDomain(cert.common_name);
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key)!.push(cert);
-  }
-
-  const toggleDomain = (domain: string) => {
-    setExpandedDomains((prev) => {
-      const next = new Set(prev);
-      if (next.has(domain)) next.delete(domain);
-      else next.add(domain);
-      return next;
-    });
-  };
-
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
@@ -243,7 +218,7 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex bg-slate-100 rounded-lg p-1">
             <button
-              onClick={() => { setView('acme'); setExpandedDomains(new Set()); }}
+              onClick={() => setView('acme')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 view === 'acme'
                   ? 'bg-white text-emerald-700 shadow-sm'
@@ -254,7 +229,7 @@ export default function Dashboard() {
               ACME
             </button>
             <button
-              onClick={() => { setView('self-signed'); setExpandedDomains(new Set()); }}
+              onClick={() => setView('self-signed')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 view === 'self-signed'
                   ? 'bg-white text-amber-700 shadow-sm'
@@ -328,23 +303,9 @@ export default function Dashboard() {
           </div>
           {expiryData.length > 0 ? (
             (() => {
-              const handleTimelineRowClick = (row: TimelineRow) => {
-                if (row.isChild && row.certId !== undefined) {
-                  navigate(row.certType === 'self-signed' ? `/self-signed/${row.certId}` : `/certificates/${row.certId}`);
-                  return;
-                }
-                // Toggle the domain in BOTH the timeline-expansion set and
-                // the recent-certs expansion set so the two panels stay in
-                // sync. While a domain is "focused" we hide the other
-                // domains from both lists so the user keeps the relevant
-                // rows in view without scrolling.
+              const toggleParent = (row: TimelineRow) => {
+                if (!row.expandable) return;
                 setExpandedTimelineDomains((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(row.domain)) next.delete(row.domain);
-                  else if (row.expandable) next.add(row.domain);
-                  return next;
-                });
-                setExpandedDomains((prev) => {
                   const next = new Set(prev);
                   if (next.has(row.domain)) next.delete(row.domain);
                   else next.add(row.domain);
@@ -357,14 +318,6 @@ export default function Dashboard() {
                 data={visibleExpiryData}
                 layout="vertical"
                 margin={{ left: 20 }}
-                style={{ cursor: 'pointer' }}
-                onClick={(state: unknown) => {
-                  const s = state as { activeTooltipIndex?: number } | null;
-                  const idx = s?.activeTooltipIndex;
-                  if (idx === undefined || idx < 0) return;
-                  const row = visibleExpiryData[idx];
-                  if (row) handleTimelineRowClick(row);
-                }}
               >
                 <CartesianGrid stroke={gridColor} />
                 <XAxis type="number" tick={{ fontSize: 12, fill: axisColor }} stroke={axisColor} />
@@ -380,18 +333,21 @@ export default function Dashboard() {
                     const indent = row.isChild ? 14 : 0;
                     const chevron = row.expandable ? (row.expanded ? '▾' : '▸') : '';
                     return (
-                      <g
-                        transform={`translate(${x},${y})`}
-                        style={{ cursor: 'pointer' }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleTimelineRowClick(row);
-                        }}
-                      >
-                        {/* Invisible hit area so the entire label row is clickable. */}
-                        <rect x={-190} y={-12} width={190} height={24} fill="transparent" />
+                      <g transform={`translate(${x},${y})`}>
+                        {/* Chevron sits on the LEFT of the row and is the
+                            only clickable element — the timeline itself
+                            is non-interactive. */}
                         {chevron && (
-                          <text x={-8} y={4} textAnchor="end" fontSize={11} fill={axisColor}>{chevron}</text>
+                          <g
+                            style={{ cursor: 'pointer' }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleParent(row);
+                            }}
+                          >
+                            <rect x={-190} y={-12} width={20} height={24} fill="transparent" />
+                            <text x={-180} y={4} textAnchor="start" fontSize={11} fill={axisColor}>{chevron}</text>
+                          </g>
                         )}
                         <text
                           x={-22 + indent}
@@ -454,98 +410,37 @@ export default function Dashboard() {
 
         {/* Recent Certificates */}
         <div id="recent-certs" className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Recent certificates
-            </h2>
-            {isFocused && (
-              <span className="text-xs text-slate-400">
-                Click the domain again to show all
-              </span>
-            )}
-          </div>
+          <h2 className="text-lg font-semibold text-slate-900 mb-4">
+            Recent certificates
+          </h2>
           {recentCerts.length > 0 ? (
             <div className="space-y-1">
-              {[...grouped.entries()]
-                .filter(([domain]) => !isFocused || focusedDomains.has(domain))
-                .map(([domain, certs]) =>                certs.length === 1 ? (
-                  <Link
-                    key={`${certs[0].type}:${certs[0].id}`}
-                    to={certs[0].type === 'self-signed' ? `/self-signed/${certs[0].id}` : `/certificates/${certs[0].id}`}
-                    className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      {certs[0].status === 'error' || certs[0].status === 'expired' ? (
-                        <AlertTriangle className="w-5 h-5 text-red-400" />
-                      ) : view === 'self-signed' ? (
-                        <FileLock2 className="w-5 h-5 text-amber-400" />
-                      ) : (
-                        <ShieldCheck className="w-5 h-5 text-emerald-400" />
-                      )}
-                      <div>
-                        <p className="text-sm font-medium text-slate-900">
-                          {certs[0].common_name}
-                        </p>
-                        <p className="text-xs text-slate-400">
-                          {format(new Date(certs[0].created_at), 'd MMM yyyy')}
-                        </p>
-                      </div>
-                    </div>
-                    <StatusBadge status={certs[0].status} />
-                  </Link>
-                ) : (
-                  <div key={domain}>
-                    <button
-                      onClick={() => toggleDomain(domain)}
-                      className="flex items-center justify-between w-full p-3 rounded-lg hover:bg-slate-50 transition-colors text-left"
-                    >
-                      <div className="flex items-center gap-3">
-                        {expandedDomains.has(domain) ? (
-                          <ChevronDown className="w-5 h-5 text-slate-400" />
-                        ) : (
-                          <ChevronRight className="w-5 h-5 text-slate-400" />
-                        )}
-                        <div>
-                          <p className="text-sm font-medium text-slate-900">{domain}</p>
-                          <p className="text-xs text-slate-400">
-                            {certs.length} certificates
-                          </p>
-                        </div>
-                      </div>
-                    </button>
-                    {expandedDomains.has(domain) && (
-                      <div className="ml-8 border-l border-slate-200 pl-3 space-y-1">
-                        {certs.map((cert) => (
-                          <Link
-                            key={`${cert.type}:${cert.id}`}
-                            to={cert.type === 'self-signed' ? `/self-signed/${cert.id}` : `/certificates/${cert.id}`}
-                            className="flex items-center justify-between p-2.5 rounded-lg hover:bg-slate-50 transition-colors"
-                          >
-                            <div className="flex items-center gap-3">
-                              {cert.status === 'error' || cert.status === 'expired' ? (
-                                <AlertTriangle className="w-4 h-4 text-red-400" />
-                              ) : view === 'self-signed' ? (
-                                <FileLock2 className="w-4 h-4 text-amber-400" />
-                              ) : (
-                                <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                              )}
-                              <div>
-                                <p className="text-sm font-medium text-slate-900">
-                                  {cert.common_name}
-                                </p>
-                                <p className="text-xs text-slate-400">
-                                  {format(new Date(cert.created_at), 'd MMM yyyy')}
-                                </p>
-                              </div>
-                            </div>
-                            <StatusBadge status={cert.status} />
-                          </Link>
-                        ))}
-                      </div>
+              {recentCerts.map((cert) => (
+                <Link
+                  key={`${cert.type}:${cert.id}`}
+                  to={cert.type === 'self-signed' ? `/self-signed/${cert.id}` : `/certificates/${cert.id}`}
+                  className="flex items-center justify-between p-3 rounded-lg hover:bg-slate-50 transition-colors"
+                >
+                  <div className="flex items-center gap-3">
+                    {cert.status === 'error' || cert.status === 'expired' ? (
+                      <AlertTriangle className="w-5 h-5 text-red-400" />
+                    ) : cert.type === 'self-signed' ? (
+                      <FileLock2 className="w-5 h-5 text-amber-400" />
+                    ) : (
+                      <ShieldCheck className="w-5 h-5 text-emerald-400" />
                     )}
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">
+                        {cert.common_name}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        {format(new Date(cert.created_at), 'd MMM yyyy')}
+                      </p>
+                    </div>
                   </div>
-                )
-              )}
+                  <StatusBadge status={cert.status} />
+                </Link>
+              ))}
             </div>
           ) : (
             <div className="flex flex-col items-center justify-center h-64 text-slate-400">
