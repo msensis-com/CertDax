@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import {
   ArrowLeft,
@@ -34,6 +34,8 @@ import StatusBadge from '../components/StatusBadge';
 export default function CertificateDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const fromGroup = (location.state as { fromGroup?: string } | null)?.fromGroup;
   const [cert, setCert] = useState<CertDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState('');
@@ -226,6 +228,17 @@ export default function CertificateDetail() {
 
   return (
     <div>
+      {fromGroup && (
+        <div className="mb-4 flex items-center gap-2 text-sm">
+          <button
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1 text-emerald-600 hover:text-emerald-700 font-medium"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            {fromGroup}
+          </button>
+        </div>
+      )}
       <div className="mb-8">
         <div className="flex items-start gap-4">
           <Link
