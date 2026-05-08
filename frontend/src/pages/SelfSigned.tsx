@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FileLock2,
@@ -248,7 +248,7 @@ export default function SelfSigned() {
     return parts.length >= 2 ? parts.slice(-2).join('.') : clean;
   };
 
-  const groups = useMemo(() => {
+  const groups = (() => {
     const map = new Map<string, SelfSignedCertificate[]>();
     for (const c of displayed) {
       const key = registeredDomain(c.common_name);
@@ -262,7 +262,7 @@ export default function SelfSigned() {
         return { domain, certs: items, apex };
       })
       .sort((a, b) => a.domain.localeCompare(b.domain));
-  }, [displayed]);
+  })();
 
   const groupedDisplayed = autoGroup && selectedGroup
     ? displayed.filter((c) => registeredDomain(c.common_name) === selectedGroup)
