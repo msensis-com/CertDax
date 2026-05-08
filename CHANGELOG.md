@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.32.1 — 2026-05-08
+
+### 🐛 Fixes
+- fix(dashboard): timeline click expand + dark-mode axis colors (18b94eb92)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.32.0...v2.32.1)
+
+---
+
+
 ## v2.32.0 — 2026-05-08
 
 ### ✨ Features
