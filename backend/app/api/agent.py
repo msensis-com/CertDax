@@ -45,6 +45,12 @@ def agent_heartbeat(
     if req.recent_logs is not None:
         import json
         target.recent_logs = json.dumps(req.recent_logs[-200:])
+    # Best-effort cleanup of the previous-generation AppRole once the
+    # rotation grace window has elapsed. The agent reaching us here
+    # already has a working mTLS cert, which means it consumed the new
+    # bundle — purging the old role is now safe.
+    from app.services import agent_enrolment
+    agent_enrolment.cleanup_previous_role_if_due(target)
     db.commit()
 
     # Tell the agent whether a newer bundled binary is available so it can

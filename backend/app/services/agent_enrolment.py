@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import datetime, timezone
 
 from app.config import settings
 from app.models.deployment import DeploymentTarget
@@ -165,11 +166,13 @@ def enrol_agent(target: DeploymentTarget) -> AgentEnrolmentBundle:
             "flush the row first so it has a primary key."
         )
 
-    # Drop any previous role for this agent so a re-enrol does not
-    # leave orphan AppRoles in Vault. Policy is upserted, not dropped,
-    # because the policy_name_for() value is stable per agent.
-    if target.vault_role_name:
-        vault.approle_delete(target.vault_role_name)
+    # Two-stage rotation: create the new AppRole first, only mark the
+    # OLD one for deferred cleanup. If anything fails between here and
+    # the agent successfully consuming the wrap_token, the old role is
+    # still valid and the agent stays online. The old role is purged
+    # by the heartbeat after a grace period (see
+    # ``cleanup_previous_role_if_due``).
+    previous_role = target.vault_role_name
 
     policy_name = policy_name_for(target.id)
     role_name = role_name_for(target.id)
@@ -188,6 +191,9 @@ def enrol_agent(target: DeploymentTarget) -> AgentEnrolmentBundle:
     )
 
     target.vault_role_name = role_name
+    if previous_role and previous_role != role_name:
+        target.previous_vault_role_name = previous_role
+        target.previous_role_replaced_at = datetime.now(timezone.utc)
 
     return AgentEnrolmentBundle(
         vault_addr=_resolve_vault_addr(backend_url),
@@ -209,6 +215,17 @@ def revoke_agent(target: DeploymentTarget) -> None:
     must not prevent the DB row from being deleted — otherwise an
     operator can never finish removing a half-broken agent.
     """
+    if target.previous_vault_role_name:
+        try:
+            vault.approle_delete(target.previous_vault_role_name)
+        except Exception:
+            logger.exception(
+                "Vault approle_delete failed for previous %s",
+                target.previous_vault_role_name,
+            )
+        target.previous_vault_role_name = None
+        target.previous_role_replaced_at = None
+
     if target.vault_role_name:
         try:
             vault.approle_delete(target.vault_role_name)
@@ -233,3 +250,37 @@ def revoke_agent(target: DeploymentTarget) -> None:
                 "Vault pki_revoke_serial failed for %s", target.cert_serial
             )
         target.cert_serial = None
+
+
+# Grace period before a previous-generation AppRole is purged after a
+# re-enrol. Long enough for any in-flight agent calls to finish using
+# the old token, short enough to keep Vault tidy. Agents that miss the
+# window will self-heal via the mTLS recover-token path.
+PREVIOUS_ROLE_GRACE_SECONDS = 3600
+
+
+def cleanup_previous_role_if_due(target: DeploymentTarget) -> bool:
+    """Delete the previous AppRole if the grace period has elapsed.
+
+    Called from the heartbeat handler. Returns True when a cleanup was
+    performed (so the caller can commit). Best-effort: a Vault failure
+    is logged but the DB columns are still cleared, because retrying
+    indefinitely against a stuck Vault would block every heartbeat.
+    """
+    role = target.previous_vault_role_name
+    replaced_at = target.previous_role_replaced_at
+    if not role or replaced_at is None:
+        return False
+    # Normalise naive timestamps coming back from SQLite.
+    if replaced_at.tzinfo is None:
+        replaced_at = replaced_at.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - replaced_at).total_seconds()
+    if age < PREVIOUS_ROLE_GRACE_SECONDS:
+        return False
+    try:
+        vault.approle_delete(role)
+    except Exception:
+        logger.exception("Deferred approle_delete failed for %s", role)
+    target.previous_vault_role_name = None
+    target.previous_role_replaced_at = None
+    return True
