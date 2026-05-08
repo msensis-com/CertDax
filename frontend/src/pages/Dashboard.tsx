@@ -296,9 +296,13 @@ export default function Dashboard() {
               Expiry timeline
             </h2>
             {isFocused && (
-              <span className="text-xs text-slate-400">
-                Click the domain again to show all
-              </span>
+              <button
+                type="button"
+                onClick={() => setExpandedTimelineDomains(new Set())}
+                className="text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md px-2.5 py-1 transition-colors"
+              >
+                Show all domains
+              </button>
             )}
           </div>
           {expiryData.length > 0 ? (
@@ -330,14 +334,17 @@ export default function Dashboard() {
                     const { x, y, payload } = props;
                     const row = visibleExpiryData.find((r) => r.name === payload.value);
                     if (!row) return <g />;
-                    const indent = row.isChild ? 14 : 0;
-                    const chevron = row.expandable ? (row.expanded ? '▾' : '▸') : '';
+                    const indent = row.isChild ? 18 : 0;
+                    // Layout: [chevron-button] [domain label] — both
+                    // left-anchored so the chevron always sits directly
+                    // next to the domain name regardless of label
+                    // length. The bars start at x=0; the YAxis area
+                    // spans x=-190..0.
+                    const chevronX = -190 + indent;
+                    const textX = chevronX + 22;
                     return (
                       <g transform={`translate(${x},${y})`}>
-                        {/* Chevron sits on the LEFT of the row and is the
-                            only clickable element — the timeline itself
-                            is non-interactive. */}
-                        {chevron && (
+                        {row.expandable && (
                           <g
                             style={{ cursor: 'pointer' }}
                             onClick={(e) => {
@@ -345,14 +352,32 @@ export default function Dashboard() {
                               toggleParent(row);
                             }}
                           >
-                            <rect x={-190} y={-12} width={20} height={24} fill="transparent" />
-                            <text x={-180} y={4} textAnchor="start" fontSize={11} fill={axisColor}>{chevron}</text>
+                            {/* Generous 28x28 hit area so the chevron is
+                                easy to click. */}
+                            <rect
+                              x={chevronX - 4}
+                              y={-14}
+                              width={28}
+                              height={28}
+                              rx={4}
+                              fill="transparent"
+                            />
+                            <text
+                              x={chevronX + 8}
+                              y={5}
+                              textAnchor="middle"
+                              fontSize={16}
+                              fontWeight={700}
+                              fill={axisColor}
+                            >
+                              {row.expanded ? '▾' : '▸'}
+                            </text>
                           </g>
                         )}
                         <text
-                          x={-22 + indent}
+                          x={textX}
                           y={4}
-                          textAnchor="end"
+                          textAnchor="start"
                           fontSize={12}
                           fill={axisColor}
                           fontWeight={row.isChild ? 400 : 600}
