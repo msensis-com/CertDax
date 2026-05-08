@@ -291,7 +291,7 @@ export default function Agents() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+            <div className="w-10 h-10 shrink-0 bg-blue-100 rounded-lg flex items-center justify-center">
               <Monitor className="w-5 h-5 text-blue-600" />
             </div>
             <div>
@@ -302,7 +302,7 @@ export default function Agents() {
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
+            <div className="w-10 h-10 shrink-0 bg-emerald-100 rounded-lg flex items-center justify-center">
               <Wifi className="w-5 h-5 text-emerald-600" />
             </div>
             <div>
@@ -313,7 +313,7 @@ export default function Agents() {
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-5">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-red-100 rounded-lg flex items-center justify-center">
+            <div className="w-10 h-10 shrink-0 bg-red-100 rounded-lg flex items-center justify-center">
               <WifiOff className="w-5 h-5 text-red-600" />
             </div>
             <div>
@@ -330,7 +330,7 @@ export default function Agents() {
           <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
+                <div className="w-10 h-10 shrink-0 bg-white/20 rounded-lg flex items-center justify-center">
                   <BookOpen className="w-5 h-5 text-white" />
                 </div>
                 <div>

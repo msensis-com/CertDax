@@ -363,7 +363,7 @@ export default function ApiDashboard() {
   return (
     <div>
       <div className="flex items-center gap-3 mb-6">
-        <div className="w-10 h-10 bg-violet-100 rounded-lg flex items-center justify-center">
+        <div className="w-10 h-10 shrink-0 bg-violet-100 rounded-lg flex items-center justify-center">
           <Key className="w-5 h-5 text-violet-600" />
         </div>
         <div>
