@@ -50,6 +50,12 @@ export default function Settings() {
     } else {
       setSearchParams({ section: s });
     }
+    // Scroll to top so users (especially on mobile) don't land halfway
+    // down the destination section after tapping a tile near the bottom
+    // of the overview.
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
   };
 
   const [loading, setLoading] = useState(true);
