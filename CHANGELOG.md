@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.31.0 — 2026-05-08
+
+### ✨ Features
+- feat(dashboard): expandable per-subdomain expiry timeline (08c3d8eb5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.30.4...v2.31.0)
+
+---
+
+
 ## v2.30.4 — 2026-05-08
 
 ### 🏗️ Chores & maintenance
