@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Filter, Layers, ChevronLeft } from 'lucide-react';
 import api from '../services/api';
 import type { Certificate } from '../types';
@@ -25,8 +25,28 @@ export default function Certificates() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [challengeFilter, setChallengeFilter] = useState('');
-  const [autoGroup, setAutoGroup] = useState(false);
-  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  // autoGroup + selectedGroup live in the URL so navigating back from a
+  // certificate detail page restores the stack view the user came from.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const autoGroup = searchParams.get('group') !== null;
+  const selectedGroup = searchParams.get('group') || null;
+
+  const setAutoGroup = (next: boolean) => {
+    setSearchParams((prev) => {
+      const sp = new URLSearchParams(prev);
+      if (next) sp.set('group', '');
+      else sp.delete('group');
+      return sp;
+    });
+  };
+
+  const setSelectedGroup = (group: string | null) => {
+    setSearchParams((prev) => {
+      const sp = new URLSearchParams(prev);
+      sp.set('group', group ?? '');
+      return sp;
+    });
+  };
 
   const fetchCertificates = () => {
     const params: Record<string, string> = {};
@@ -94,10 +114,7 @@ export default function Certificates() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
-              setAutoGroup((v) => {
-                if (v) setSelectedGroup(null);
-                return !v;
-              });
+              setAutoGroup(!autoGroup);
             }}
             title={autoGroup ? 'Disable grouping by registered domain' : 'Group certificates by their registered domain'}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-lg transition-colors font-medium text-sm border ${
