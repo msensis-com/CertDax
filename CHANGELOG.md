@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.34.0 — 2026-05-08
+
+### ✨ Features
+- feat(self-signed): add auto-group by registered domain (b5a061d60)
+
+### 🐛 Fixes
+- fix(certificates): persist auto-group state in URL so back-navigation restores stack view (08de65241)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.33.0...v2.34.0)
+
+---
+
+
 ## v2.33.0 — 2026-05-08
 
 ### ✨ Features
