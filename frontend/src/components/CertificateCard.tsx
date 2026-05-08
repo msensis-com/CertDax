@@ -1,10 +1,21 @@
 import { format, differenceInDays } from 'date-fns';
-import { ShieldCheck, AlertTriangle, XCircle, User } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, XCircle, User, Layers } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Certificate } from '../types';
 import StatusBadge from './StatusBadge';
 
-export default function CertificateCard({ cert }: { cert: Certificate }) {
+type Props = {
+  cert: Certificate;
+  linkState?: unknown;
+  /** When set, renders as a button instead of a Link. Useful for stack/group cards. */
+  onClick?: () => void;
+  /** Optional override for the title (e.g. registered domain instead of CN). */
+  titleOverride?: string;
+  /** Number of certificates inside this stack — shown as a count badge. */
+  stackCount?: number;
+};
+
+export default function CertificateCard({ cert, linkState, onClick, titleOverride, stackCount }: Props) {
   const daysLeft = cert.expires_at
     ? differenceInDays(new Date(cert.expires_at), new Date())
     : null;
@@ -26,18 +37,31 @@ export default function CertificateCard({ cert }: { cert: Certificate }) {
     return <ShieldCheck className="w-10 h-10 text-emerald-400" />;
   };
 
-  return (
-    <Link
-      to={`/certificates/${cert.id}`}
-      className="block bg-white rounded-xl shadow-sm border border-slate-200 p-6 hover:shadow-md transition-shadow"
-    >
+  const cardClass = "block w-full text-left bg-white rounded-xl shadow-sm border border-slate-200 p-6 hover:shadow-md transition-shadow";
+
+  const inner = (
+    <>
       <div className="flex items-start gap-3">
         <div className="flex items-start gap-4 flex-1 min-w-0">
-          <div className="flex-shrink-0">{getIcon()}</div>
+          <div className="flex-shrink-0 relative">
+            {getIcon()}
+            {stackCount !== undefined && (
+              <span className="absolute -top-1 -right-1 bg-slate-700 text-white text-[10px] font-semibold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">
+                {stackCount}
+              </span>
+            )}
+          </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-semibold text-slate-900 break-all">{cert.common_name}</h3>
-              <span className="text-xs text-slate-400 font-mono flex-shrink-0">#{cert.id}</span>
+              <h3 className="font-semibold text-slate-900 break-all">{titleOverride ?? cert.common_name}</h3>
+              {stackCount !== undefined ? (
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                  <Layers className="w-3 h-3" />
+                  {stackCount} cert{stackCount !== 1 ? 's' : ''}
+                </span>
+              ) : (
+                <span className="text-xs text-slate-400 font-mono flex-shrink-0">#{cert.id}</span>
+              )}
             </div>
             {cert.san_domains && (
               <p className="text-xs text-slate-400 mt-0.5">
@@ -97,6 +121,24 @@ export default function CertificateCard({ cert }: { cert: Certificate }) {
           )}
         </div>
       </div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={cardClass}>
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <Link
+      to={`/certificates/${cert.id}`}
+      state={linkState}
+      className={cardClass}
+    >
+      {inner}
     </Link>
   );
 }
