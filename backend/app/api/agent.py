@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_agent_target
+from app.config import settings
 from app.database import get_db
 from app.models.certificate import Certificate
 from app.models.deployment import AgentCertificate, CertificateDeployment, DeploymentTarget
