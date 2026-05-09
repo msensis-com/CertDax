@@ -345,6 +345,15 @@ type Agent struct {
 	tlsClient        *mtlsClient
 	networkDown      bool
 	networkDownSince time.Time
+	// lastNetworkUp records the timestamp of the most recent
+	// successful contact with the backend. It lets setNetworkDown
+	// report a realistic downtime when the host has been suspended
+	// or powered off for a long time: the very first failed request
+	// after wake-up would otherwise make it look like the agent had
+	// only been offline for a few seconds (the gap between detection
+	// and reconnection), when in reality nothing reached the backend
+	// for hours.
+	lastNetworkUp time.Time
 }
 
 // NewAgent creates a new Agent instance backed by an mTLS HTTP client.
@@ -359,6 +368,12 @@ func NewAgent(cfg Config) (*Agent, error) {
 		config:    cfg,
 		client:    hc,
 		tlsClient: &mtlsClient{hc: hc},
+		// Treat agent start-up as the initial "up" baseline. If the
+		// very first heartbeat fails (e.g. the host was offline at
+		// boot) we still report a sensible downtime relative to
+		// process start rather than the moment the failure was
+		// detected.
+		lastNetworkUp: time.Now(),
 	}, nil
 }
 
@@ -367,7 +382,16 @@ func NewAgent(cfg Config) (*Agent, error) {
 func (a *Agent) setNetworkDown(err error) {
 	if !a.networkDown {
 		a.networkDown = true
-		a.networkDownSince = time.Now()
+		// Anchor the downtime to the last time we successfully
+		// reached the backend, not to "now". If the host was
+		// suspended or powered off, the goroutine clock kept
+		// advancing while no requests were made; using lastNetworkUp
+		// reflects the real outage as experienced by the backend.
+		if !a.lastNetworkUp.IsZero() {
+			a.networkDownSince = a.lastNetworkUp
+		} else {
+			a.networkDownSince = time.Now()
+		}
 		log.Printf("[WARN] Network connectivity lost: %v", err)
 	}
 }
@@ -380,6 +404,7 @@ func (a *Agent) setNetworkUp() {
 		log.Printf("[INFO] Network connectivity restored (was offline for %s)", downtime)
 		a.networkDown = false
 	}
+	a.lastNetworkUp = time.Now()
 }
 
 func (a *Agent) apiRequest(method, path string, body interface{}) (*http.Response, error) {

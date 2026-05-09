@@ -319,68 +319,74 @@ export default function Dashboard() {
                 });
               };
               return (
-            <ResponsiveContainer width="100%" height={Math.max(80, visibleExpiryData.length * 50 + 30)}>
+            <ResponsiveContainer width="100%" height={Math.max(100, visibleExpiryData.length * 64 + 40)}>
               <BarChart
                 data={visibleExpiryData}
                 layout="vertical"
                 margin={{ left: 20 }}
               >
                 <CartesianGrid stroke={gridColor} />
-                <XAxis type="number" tick={{ fontSize: 12, fill: axisColor }} stroke={axisColor} />
+                <XAxis type="number" tick={{ fontSize: 13, fill: axisColor }} stroke={axisColor} />
                 <YAxis
                   dataKey="name"
                   type="category"
-                  width={190}
+                  width={220}
                   interval={0}
                   tick={(props: { x: number; y: number; payload: { value: string } }) => {
                     const { x, y, payload } = props;
                     const row = visibleExpiryData.find((r) => r.name === payload.value);
                     if (!row) return <g />;
-                    const indent = row.isChild ? 18 : 0;
+                    const indent = row.isChild ? 22 : 0;
                     // Layout: [chevron-button] [domain label] — both
                     // left-anchored so the chevron always sits directly
                     // next to the domain name regardless of label
                     // length. The bars start at x=0; the YAxis area
-                    // spans x=-190..0.
-                    const chevronX = -190 + indent;
-                    const textX = chevronX + 22;
+                    // spans x=-220..0.
+                    const chevronX = -220 + indent;
+                    const textX = chevronX + 30;
+                    // The whole label area (chevron + domain text)
+                    // is wrapped in a single <g> with the click
+                    // handler so users don't have to aim precisely
+                    // at the small chevron glyph. A transparent
+                    // background rect spans the full YAxis tick
+                    // width to enlarge the hit area.
+                    const rowClickable = row.expandable;
                     return (
-                      <g transform={`translate(${x},${y})`}>
+                      <g
+                        transform={`translate(${x},${y})`}
+                        style={rowClickable ? { cursor: 'pointer' } : undefined}
+                        onClick={rowClickable ? (e) => {
+                          e.stopPropagation();
+                          toggleParent(row);
+                        } : undefined}
+                      >
+                        {rowClickable && (
+                          <rect
+                            x={chevronX - 4}
+                            y={-16}
+                            width={224 - indent}
+                            height={32}
+                            rx={4}
+                            fill="transparent"
+                          />
+                        )}
                         {row.expandable && (
-                          <g
-                            style={{ cursor: 'pointer' }}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleParent(row);
-                            }}
+                          <text
+                            x={chevronX + 10}
+                            y={7}
+                            textAnchor="middle"
+                            fontSize={22}
+                            fontWeight={700}
+                            fill="#0f172a"
                           >
-                            {/* Generous 28x28 hit area so the chevron is
-                                easy to click. */}
-                            <rect
-                              x={chevronX - 4}
-                              y={-14}
-                              width={28}
-                              height={28}
-                              rx={4}
-                              fill="transparent"
-                            />
-                            <text
-                              x={chevronX + 8}
-                              y={5}
-                              textAnchor="middle"
-                              fontSize={16}
-                              fontWeight={700}
-                              fill={axisColor}
-                            >
-                              {row.expanded ? '▾' : '▸'}
-                            </text>
-                          </g>
+                            {row.expanded ? '▾' : '▸'}
+                          </text>
                         )}
                         <text
                           x={textX}
-                          y={4}
+                          y={5}
                           textAnchor="start"
-                          fontSize={12}
+                          fontSize={14}
                           fill={axisColor}
                           fontWeight={row.isChild ? 400 : 600}
                         >
@@ -418,9 +424,26 @@ export default function Dashboard() {
                     );
                   }}
                 />
-                <Bar dataKey="days" radius={[0, 4, 4, 0]} barSize={18}>
+                <Bar
+                  dataKey="days"
+                  radius={[0, 4, 4, 0]}
+                  barSize={26}
+                  onClick={(data) => {
+                    // Clicking the bar of an expandable parent row
+                    // toggles its expansion, so users can interact
+                    // with the timeline anywhere along the row
+                    // instead of needing to aim at the chevron.
+                    const row = data?.payload as TimelineRow | undefined;
+                    if (row?.expandable) toggleParent(row);
+                  }}
+                  style={{ cursor: 'pointer' }}
+                >
                   {visibleExpiryData.map((entry, index) => (
-                    <Cell key={index} fill={getBarColor(entry.barColorDays, entry.isChild)} />
+                    <Cell
+                      key={index}
+                      fill={getBarColor(entry.barColorDays, entry.isChild)}
+                      style={entry.expandable ? { cursor: 'pointer' } : { cursor: 'default' }}
+                    />
                   ))}
                 </Bar>
               </BarChart>

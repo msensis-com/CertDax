@@ -286,6 +286,17 @@ func (a *Agent) renewLoop(stop <-chan struct{}) {
 			continue
 		}
 		last = time.Now().Round(0)
+		// Skip renewal entirely while the network is known to be down.
+		// Both maybeRenewVaultToken and maybeRenewCert ultimately talk
+		// to Vault / the backend; while DNS fails or the link is down
+		// they only produce misleading WARN spam (e.g. "agent must be
+		// re-enrolled") that worries operators about a transient
+		// outage. The heartbeat loop is responsible for flipping
+		// networkDown back to false once connectivity returns; the
+		// next 15-minute tick after that will resume normal renewal.
+		if a.networkDown {
+			continue
+		}
 		// Keep the cached Vault token alive independently of cert
 		// renewal. Without this, a token TTL shorter than the cert
 		// lifetime (default Vault token TTL is 1h, cert TTL is days)
