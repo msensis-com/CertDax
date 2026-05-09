@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.38.0 — 2026-05-09
+
+### ✨ Features
+- feat(deployments): add filter bar matching the Agents page (510425020)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.37.0...v2.38.0)
+
+---
+
+
 ## v2.37.0 — 2026-05-09
 
 ### ✨ Features
