@@ -10,6 +10,8 @@ import {
   ExternalLink,
   ShieldCheck,
   FileLock2,
+  Search,
+  Filter,
 } from 'lucide-react';
 import api from '../services/api';
 import type {
@@ -29,6 +31,14 @@ export default function Deployments() {
   const [loading, setLoading] = useState(true);
   const [expandedAgent, setExpandedAgent] = useState<number | null>(null);
   const [expandedDeployment, setExpandedDeployment] = useState<number | null>(null);
+
+  // Filter state. Mirrors the Agents page filter bar so users get a
+  // consistent experience across both views. ``filterQuery`` matches
+  // against agent name, hostname and certificate name; the OS / agent
+  // status / certificate type buttons further narrow the result set.
+  const [filterQuery, setFilterQuery] = useState('');
+  const [filterAgentStatus, setFilterAgentStatus] = useState('');
+  const [filterCertType, setFilterCertType] = useState('');
 
   const fetchData = async () => {
     const [targetsRes, deploymentsRes] = await Promise.all([
@@ -51,6 +61,42 @@ export default function Deployments() {
     target: t,
     deployments: deployments.filter((d) => d.target_id === t.id),
   }));
+
+  // Apply filters. ``filterCertType`` first narrows the deployments
+  // shown inside each agent block; ``filterQuery`` then keeps any
+  // group where either the agent or one of its (already type-filtered)
+  // deployments matches the search; ``filterAgentStatus`` is a hard
+  // filter on the agent itself.
+  const q = filterQuery.trim().toLowerCase();
+  const filteredGroups = agentGroups
+    .map((g) => {
+      const deps = filterCertType
+        ? g.deployments.filter((d) =>
+            filterCertType === 'self-signed'
+              ? d.certificate_type === 'self-signed'
+              : d.certificate_type !== 'self-signed',
+          )
+        : g.deployments;
+      return { ...g, deployments: deps };
+    })
+    .filter((g) => {
+      if (filterAgentStatus && g.target.status !== filterAgentStatus) return false;
+      // When a cert-type filter is active, hide agents that have no
+      // matching certs left — otherwise the page is cluttered with
+      // empty agent rows.
+      if (filterCertType && g.deployments.length === 0) return false;
+      if (q) {
+        const agentMatch =
+          g.target.name.toLowerCase().includes(q) ||
+          (g.target.hostname || '').toLowerCase().includes(q);
+        const certMatch = g.deployments.some((d) =>
+          (d.certificate_name || '').toLowerCase().includes(q),
+        );
+        if (!agentMatch && !certMatch) return false;
+      }
+      return true;
+    });
+  const filtersActive = !!(filterQuery || filterAgentStatus || filterCertType);
 
   const renderDeploymentTable = (deps: CertificateDeployment[]) => (
     <div className="overflow-x-auto">
@@ -154,8 +200,89 @@ export default function Deployments() {
           </Link>
         </div>
       ) : (
+        <>
+          {/* Filter bar */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-200 px-4 py-3 mb-4 flex flex-wrap gap-2 items-center">
+            <div className="relative flex-1 min-w-48">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                value={filterQuery}
+                onChange={(e) => setFilterQuery(e.target.value)}
+                placeholder="Search agent, hostname or certificate..."
+                className="w-full pl-9 pr-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white"
+              />
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Filter className="w-4 h-4 text-slate-400 shrink-0" />
+              {[
+                { value: '', label: 'All status' },
+                { value: 'online', label: 'Online' },
+                { value: 'offline', label: 'Offline' },
+              ].map((f) => (
+                <button
+                  key={f.value}
+                  onClick={() => setFilterAgentStatus(f.value)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                    filterAgentStatus === f.value
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+              <span className="text-slate-200">|</span>
+              {[
+                { value: '', label: 'All types' },
+                { value: 'acme', label: 'ACME' },
+                { value: 'self-signed', label: 'Self-Signed' },
+              ].map((f) => (
+                <button
+                  key={f.value}
+                  onClick={() => setFilterCertType(f.value)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                    filterCertType === f.value
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+              {filtersActive && (
+                <button
+                  onClick={() => {
+                    setFilterQuery('');
+                    setFilterAgentStatus('');
+                    setFilterCertType('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-600 hover:bg-emerald-50"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredGroups.length === 0 ? (
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-12 text-center">
+              <Search className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+              <p className="font-medium text-slate-500">No deployments match your filters</p>
+              <button
+                onClick={() => {
+                  setFilterQuery('');
+                  setFilterAgentStatus('');
+                  setFilterCertType('');
+                }}
+                className="text-sm text-emerald-600 hover:underline mt-1"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
         <div className="space-y-4">
-          {agentGroups.map(({ target, deployments: agentDeps }) => (
+          {filteredGroups.map(({ target, deployments: agentDeps }) => (
             <div
               key={target.id}
               className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden"
@@ -285,6 +412,8 @@ export default function Deployments() {
             </div>
           ))}
         </div>
+          )}
+        </>
       )}
     </div>
   );
