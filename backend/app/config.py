@@ -11,7 +11,11 @@ class Settings(BaseSettings):
     # Security — SECRET_KEY must be set via .env or environment variable
     SECRET_KEY: str = ""
     JWT_ALGORITHM: str = "HS256"
-    JWT_EXPIRY_MINUTES: int = 1440
+    # Session lifetime for the dashboard JWT. Defaults to 60 minutes
+    # so an unattended browser session is force-logged-out after at
+    # most one hour. Operators can lengthen this via the env var if
+    # they have a different policy.
+    JWT_EXPIRY_MINUTES: int = 60
 
     # ACME
     ACME_CONTACT_EMAIL: str = ""

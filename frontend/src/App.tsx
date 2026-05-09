@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import api from './services/api';
+import { scheduleSessionExpiry } from './services/session';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
@@ -62,6 +63,9 @@ function ProtectedRoute() {
   const [redirect, setRedirect] = useState<string | null>(null);
 
   useEffect(() => {
+    // Arm the auto-logout timer based on the JWT exp claim. Safe to
+    // re-run on every mount: the helper clears any prior timer.
+    scheduleSessionExpiry();
     let attempt = 0;
     const check = () => {
       api.get('/setup/status')

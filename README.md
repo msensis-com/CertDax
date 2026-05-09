@@ -319,7 +319,7 @@ Open http://localhost:5173 in your browser.
 | `DB_PASSWORD` | Docker only | — | PostgreSQL password (Docker Compose sets up the database automatically) |
 | `DATABASE_URL` | No | `sqlite:///./data/certdax.db` | Database connection string. Use PostgreSQL for production |
 | `ACME_CONTACT_EMAIL` | No | `admin@example.com` | Contact email for ACME certificate requests |
-| `JWT_EXPIRY_MINUTES` | No | `1440` | JWT token lifetime in minutes |
+| `JWT_EXPIRY_MINUTES` | No | `60` | JWT token lifetime in minutes |
 | `RENEWAL_CHECK_HOURS` | No | `12` | How often to check for certificates needing renewal |
 | `RENEWAL_THRESHOLD_DAYS` | No | `30` | Default days before expiry to trigger auto-renewal |
 | `CORS_ORIGINS` | Yes | — | Comma-separated list of allowed frontend origins |
