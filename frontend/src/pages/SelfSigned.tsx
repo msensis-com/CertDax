@@ -468,8 +468,23 @@ export default function SelfSigned() {
                 </label>
                 <input
                   type="number"
-                  value={form.validity_days}
-                  onChange={(e) => setForm({ ...form, validity_days: parseInt(e.target.value) || 365 })}
+                  value={form.validity_days === 0 ? '' : form.validity_days}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === '') {
+                      // Allow the user to clear the field while
+                      // editing. We use 0 as a transient sentinel
+                      // for "empty"; onBlur restores the default if
+                      // they leave it blank.
+                      setForm({ ...form, validity_days: 0 });
+                      return;
+                    }
+                    const n = parseInt(raw);
+                    if (!isNaN(n)) setForm({ ...form, validity_days: n });
+                  }}
+                  onBlur={() => {
+                    if (!form.validity_days) setForm({ ...form, validity_days: 365 });
+                  }}
                   min={1}
                   max={3650}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"

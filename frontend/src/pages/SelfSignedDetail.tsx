@@ -767,8 +767,22 @@ export default function SelfSignedDetail() {
               type="number"
               min={1}
               max={3650}
-              value={renewDays}
-              onChange={(e) => setRenewDays(Math.max(1, Math.min(3650, Number(e.target.value) || 1)))}
+              value={renewDays === 0 ? '' : renewDays}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  // Sentinel 0 = "empty while editing". onBlur
+                  // restores the cert's current validity if the user
+                  // leaves the field blank.
+                  setRenewDays(0);
+                  return;
+                }
+                const n = parseInt(raw);
+                if (!isNaN(n)) setRenewDays(Math.max(1, Math.min(3650, n)));
+              }}
+              onBlur={() => {
+                if (!renewDays) setRenewDays(cert?.validity_days || 365);
+              }}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
             />
             <p className="text-xs text-slate-500 mt-1">Between 1 and 3650 days</p>
