@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.38.2 — 2026-05-09
+
+### 🐛 Fixes
+- fix(self-signed): allow clearing the validity (days) input (371a3dacd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.38.1...v2.38.2)
+
+---
+
+
 ## v2.38.1 — 2026-05-09
 
 ### 🐛 Fixes
