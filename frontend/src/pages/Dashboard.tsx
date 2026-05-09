@@ -377,7 +377,7 @@ export default function Dashboard() {
                             textAnchor="middle"
                             fontSize={22}
                             fontWeight={700}
-                            fill="#0f172a"
+                            fill={axisColor}
                           >
                             {row.expanded ? '▾' : '▸'}
                           </text>

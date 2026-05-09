@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Lock, LogIn, ShieldCheck, KeyRound } from 'lucide-react';
 import api from '../services/api';
+import { scheduleSessionExpiry } from '../services/session';
 
 type TotpStage = 'none' | 'verify' | 'setup';
 
@@ -42,6 +43,7 @@ export default function Login() {
     const token = searchParams.get('token');
     if (token) {
       localStorage.setItem('token', token);
+      scheduleSessionExpiry();
       navigate('/', { replace: true });
       return;
     }
@@ -103,6 +105,7 @@ export default function Login() {
       }
 
       localStorage.setItem('token', data.access_token);
+      scheduleSessionExpiry();
       navigate('/');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {
@@ -131,6 +134,7 @@ export default function Login() {
         { headers: { Authorization: `Bearer ${interimToken}` } },
       );
       localStorage.setItem('token', data.access_token);
+      scheduleSessionExpiry();
       navigate('/');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, User, Mail, ChevronRight, ChevronLeft, Check, Rocket, Globe } from 'lucide-react';
 import api from '../services/api';
+import { scheduleSessionExpiry } from '../services/session';
 
 type Step = 'welcome' | 'domain' | 'admin' | 'smtp' | 'complete';
 
@@ -86,6 +87,7 @@ export default function Setup() {
 
       const { data } = await api.post('/setup/complete', body);
       localStorage.setItem('token', data.access_token);
+      scheduleSessionExpiry();
       setStep('complete');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {

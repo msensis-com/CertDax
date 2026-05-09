@@ -202,9 +202,9 @@ export default function SelfSignedDetail() {
           <div className="flex-1 min-w-0">
             <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-3 flex-wrap">
               {cert.is_ca ? (
-                <Building2 className="w-6 h-6 text-amber-600 flex-shrink-0" />
+                <Building2 className="w-6 h-6 text-purple-400 flex-shrink-0" />
               ) : (
-                <FileLock2 className="w-6 h-6 text-amber-500 flex-shrink-0" />
+                <FileLock2 className="w-6 h-6 text-amber-400 flex-shrink-0" />
               )}
               <span className="break-all">{cert.common_name}</span>
               <span className="text-sm text-slate-400 font-mono font-normal">ID: {cert.id}</span>
@@ -583,7 +583,7 @@ export default function SelfSignedDetail() {
                   className="flex items-center justify-between p-3 bg-slate-50 rounded-lg hover:bg-slate-100 transition-colors"
                 >
                   <div className="flex items-center gap-3">
-                    <FileLock2 className="w-4 h-4 text-amber-500" />
+                    <FileLock2 className="w-4 h-4 text-amber-400" />
                     <span className="text-sm font-medium text-slate-900">{sc.common_name}</span>
                     {sc.organization && (
                       <span className="text-xs text-slate-400">{sc.organization}</span>
