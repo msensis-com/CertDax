@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.37.0 — 2026-05-09
+
+### ✨ Features
+- feat: 1h session cap + dark-mode chevron + self-signed icon consistency (9736f1b79)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.36.4...v2.37.0)
+
+---
+
+
 ## v2.36.4 — 2026-05-09
 
 ### 🐛 Fixes
