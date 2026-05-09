@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.36.4 — 2026-05-09
+
+### 🐛 Fixes
+- fix: silence renewal warnings while offline + bigger clickable timeline rows (b6f8590bf)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.36.3...v2.36.4)
+
+---
+
+
 ## v2.36.3 — 2026-05-08
 
 ### 🐛 Fixes
