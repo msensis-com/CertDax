@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.38.1 — 2026-05-09
+
+### 🐛 Fixes
+- fix(profile): suppress password-manager autofill on profile fields (f57868496)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.38.0...v2.38.1)
+
+---
+
+
 ## v2.38.0 — 2026-05-09
 
 ### ✨ Features
