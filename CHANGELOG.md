@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.39.0 — 2026-05-10
+
+### ✨ Features
+- feat: migrate acme-dns password hashing to argon2id (1cee0d473)
+
+### 🔧 Other changes
+- Changed Status of RCF's (12aad1ca6)
+- Changed .github to .gitlab (0e3aaa3f1)
+
+### 🏗️ Chores & maintenance
+- docs(readme): document audit log, internal DNS/ACME, auto-grouping and persistent agent log (c1e93d0d1)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.38.2...v2.39.0)
+
+---
+
+
 ## v2.38.2 — 2026-05-09
 
 ### 🐛 Fixes
