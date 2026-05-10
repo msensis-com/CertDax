@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.41.0 — 2026-05-10
+
+### ✨ Features
+- feat: add mTLS Helm example config to docs + commit Helm chart changes (88ae20b67)
+
+### 🏗️ Chores & maintenance
+- docs: clarify role_id and wrap_token in ACME server mTLS Helm example (9d05dbb8f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.40.0...v2.41.0)
+
+---
+
+
 ## v2.40.0 — 2026-05-10
 
 ### ✨ Features
