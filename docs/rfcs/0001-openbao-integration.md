@@ -2,7 +2,7 @@
 
 | Field      | Value                                                  |
 | ---------- | ------------------------------------------------------ |
-| Status     | Draft                                                  |
+| Status     | Implemented                                            |
 | Author     | Patrick Boerman                                        |
 | Created    | 2026-05-01                                             |
 | Target     | v2.0.0 (breaking change)                               |
