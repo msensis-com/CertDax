@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.41.1 — 2026-05-10
+
+### 🏗️ Chores & maintenance
+- docs: align lego/certbot/cert-manager examples with actual API paths (4b5b88a58)
+- docs: rename lego storage file to acme-dns.json (8ef8e218b)
+- docs: fix lego acme-dns storage file requirement and deprecated --dns.disable-cp flag (f7ef4241b)
+- docs: add internal ACME Server client-side usage guide (lego, certbot, cert-manager) (7a3fc51c6)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.41.0...v2.41.1)
+
+---
+
+
 ## v2.41.0 — 2026-05-10
 
 ### ✨ Features
