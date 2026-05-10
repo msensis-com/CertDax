@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.40.0 — 2026-05-10
+
+### ✨ Features
+- feat: implement mTLS Phase 2 for certdax-acme-server (RFC 0002) (b20398a25)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.39.0...v2.40.0)
+
+---
+
+
 ## v2.39.0 — 2026-05-10
 
 ### ✨ Features
