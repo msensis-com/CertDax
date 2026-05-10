@@ -1,0 +1,26 @@
+{{- if and .Values.acmeServer.enabled .Values.acmeServer.vault.addr -}}
+{{- /*
+  Persistent volume for the certdax-acme-server mTLS state directory.
+
+  Stores: cert.pem, cert.key, ca.pem, vault_token
+  Only provisioned when mTLS is configured (acmeServer.vault.addr set).
+  A single replica owns the volume; for HA deployments each replica
+  should get its own PVC via a StatefulSet (future improvement).
+*/ -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "certdax.fullname" . }}-acme-server-state
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: acme-server
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.acmeServer.persistence.size }}
+  {{- with .Values.acmeServer.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+{{- end }}
