@@ -376,17 +376,38 @@ internal nameserver (BIND forward zone, Unbound local-zone, CoreDNS forward, …
 
 #### 2. Request a certificate
 
-**lego:**
+**lego** requires a storage file that maps each domain to its acme-dns credentials
+(lego reads this instead of calling `/register`, which CertDax does not expose):
+
+```json
+// /etc/lego/acmedns.json
+{
+  "myapp.internal": {
+    "username": "<KID>",
+    "password": "<HMAC>",
+    "fulldomain": "_acme-challenge.myapp.internal",
+    "subdomain": "myapp.internal",
+    "allowfrom": []
+  },
+  "*.myapp.internal": {
+    "username": "<KID>",
+    "password": "<HMAC>",
+    "fulldomain": "_acme-challenge.myapp.internal",
+    "subdomain": "myapp.internal",
+    "allowfrom": []
+  }
+}
+```
+
 ```bash
 ACME_DNS_API_BASE=http://<certdax-acme-server-ip>:8053 \
-ACME_DNS_USERNAME=<KID> \
-ACME_DNS_PASSWORD=<HMAC> \
+ACME_DNS_STORAGE_PATH=/etc/lego/acmedns.json \
 lego \
   --server https://certdax.example.com/openbao/v1/pki_acme/acme/directory \
   --eab --kid <KID> --hmac <HMAC> \
   --email ops@example.com \
   --dns acme-dns \
-  --dns.disable-cp \
+  --dns.propagation-disable-ans \
   -d myapp.internal -d "*.myapp.internal" \
   run
 ```
