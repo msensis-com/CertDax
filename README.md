@@ -386,24 +386,24 @@ internal nameserver (BIND forward zone, Unbound local-zone, CoreDNS forward, …
     "username": "<KID>",
     "password": "<HMAC>",
     "fulldomain": "_acme-challenge.myapp.internal",
-    "subdomain": "myapp.internal",
+    "subdomain": "_acme-challenge.myapp.internal",
     "allowfrom": []
   },
   "*.myapp.internal": {
     "username": "<KID>",
     "password": "<HMAC>",
     "fulldomain": "_acme-challenge.myapp.internal",
-    "subdomain": "myapp.internal",
+    "subdomain": "_acme-challenge.myapp.internal",
     "allowfrom": []
   }
 }
 ```
 
 ```bash
-ACME_DNS_API_BASE=http://<certdax-acme-server-ip>:8053 \
+ACME_DNS_API_BASE=https://<certdax-host>/acme-dns \
 ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \
 lego \
-  --server https://certdax.example.com/openbao/v1/pki_acme/acme/directory \
+  --server https://<certdax-host>/v1/pki_acme/acme/directory \
   --eab --kid <KID> --hmac <HMAC> \
   --email ops@example.com \
   --dns acme-dns \
@@ -413,12 +413,12 @@ lego \
 ```
 
 **cert-manager** — create a `ClusterIssuer` with `acmeDNS` solver pointing at
-`http://<certdax-acme-server-ip>:8053` and the ACME server URL above (see
+`https://<certdax-host>/acme-dns` and the ACME server URL above (see
 [docs.certdax.com → Internal ACME Server](https://docs.certdax.com/#internal-acme)
 for the full YAML).
 
-> **Directory URL:** `https://<certdax-host>/openbao/v1/pki_acme/acme/directory`
-> (or `https://<certdax-host>:8200/v1/pki_acme/acme/directory` without a reverse proxy)
+> **Directory URL:** `https://<certdax-host>/v1/pki_acme/acme/directory`
+> (nginx proxies `/v1/pki_acme/` to OpenBao; direct access: `https://<certdax-host>:8200/v1/pki_acme/acme/directory`)
 
 > **Wildcards** require `dns-01` — the internal ACME server is the recommended
 > path for any `*.internal` wildcard because no external DNS delegation is needed.
