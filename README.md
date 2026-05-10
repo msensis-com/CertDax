@@ -359,6 +359,49 @@ external acme-dns instance.
 | `acmeServer.vault.certTTL` | `24h` | Certificate lifetime |
 | `acmeServer.persistence.size` | `10Mi` | PVC size for the mTLS state dir |
 
+### Requesting certificates via the Internal ACME Server
+
+Once the acme-server is running you can obtain certificates from the **internal
+OpenBao ACME CA** (`pki_acme`) using any standard ACME client and `dns-01`
+validation — no external DNS provider, no per-domain CNAME records.
+
+#### 1. Enable the resolver and create an EAB credential
+
+Go to **Settings → Internal ACME Server** in the CertDax dashboard, toggle
+**Enable resolver**, and then create an EAB credential. You'll receive a
+**KID** and an **HMAC** — copy both (the HMAC can be revealed again by admins).
+
+Delegate `_acme-challenge.<yourdomain>` queries to the acme-server IP in your
+internal nameserver (BIND forward zone, Unbound local-zone, CoreDNS forward, …).
+
+#### 2. Request a certificate
+
+**lego:**
+```bash
+ACME_DNS_API_BASE=http://<certdax-acme-server-ip>:8053 \
+ACME_DNS_USERNAME=<KID> \
+ACME_DNS_PASSWORD=<HMAC> \
+lego \
+  --server https://certdax.example.com/openbao/v1/pki_acme/acme/directory \
+  --eab --kid <KID> --hmac <HMAC> \
+  --email ops@example.com \
+  --dns acme-dns \
+  --dns.disable-cp \
+  -d myapp.internal -d "*.myapp.internal" \
+  run
+```
+
+**cert-manager** — create a `ClusterIssuer` with `acmeDNS` solver pointing at
+`http://<certdax-acme-server-ip>:8053` and the ACME server URL above (see
+[docs.certdax.com → Internal ACME Server](https://docs.certdax.com/#internal-acme)
+for the full YAML).
+
+> **Directory URL:** `https://<certdax-host>/openbao/v1/pki_acme/acme/directory`
+> (or `https://<certdax-host>:8200/v1/pki_acme/acme/directory` without a reverse proxy)
+
+> **Wildcards** require `dns-01` — the internal ACME server is the recommended
+> path for any `*.internal` wildcard because no external DNS delegation is needed.
+
 ## Development Setup
 
 **Backend:**
