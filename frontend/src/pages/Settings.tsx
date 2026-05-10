@@ -1647,7 +1647,7 @@ export default function Settings() {
                     const legoFlags = normalisedResolvers
                       ? `--dns acme-dns --dns.resolvers ${normalisedResolvers}`
                       : hasPrivateTld
-                        ? '--dns acme-dns --dns.disable-cp'
+                        ? '--dns acme-dns --dns.propagation-disable-ans'
                         : '--dns acme-dns';
                     const downloadJson = () => {
                       const blob = new Blob([storageJson + '\n'], {
@@ -1789,7 +1789,7 @@ lego --server ${directory} --eab --kid ${newEabResult.kid} --hmac ${newEabResult
                         {hasPrivateTld && !normalisedResolvers && (
                           <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5 mt-2">
                             <strong>Private TLD detected.</strong> Added{' '}
-                            <code>--dns.disable-cp</code> so lego skips the public-resolver
+                            <code>--dns.propagation-disable-ans</code> so lego skips the public-resolver
                             SOA pre-check (which always returns NXDOMAIN for{' '}
                             <code>.home</code>, <code>.local</code>, <code>.lan</code>,{' '}
                             <code>.internal</code>, etc.). For a real propagation check,

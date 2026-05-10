@@ -359,6 +359,70 @@ external acme-dns instance.
 | `acmeServer.vault.certTTL` | `24h` | Certificate lifetime |
 | `acmeServer.persistence.size` | `10Mi` | PVC size for the mTLS state dir |
 
+### Requesting certificates via the Internal ACME Server
+
+Once the acme-server is running you can obtain certificates from the **internal
+OpenBao ACME CA** (`pki_acme`) using any standard ACME client and `dns-01`
+validation — no external DNS provider, no per-domain CNAME records.
+
+#### 1. Enable the resolver and create an EAB credential
+
+Go to **Settings → Internal ACME Server** in the CertDax dashboard, toggle
+**Enable resolver**, and then create an EAB credential. You'll receive a
+**KID** and an **HMAC** — copy both (the HMAC can be revealed again by admins).
+
+Delegate `_acme-challenge.<yourdomain>` queries to the acme-server IP in your
+internal nameserver (BIND forward zone, Unbound local-zone, CoreDNS forward, …).
+
+#### 2. Request a certificate
+
+**lego** requires a storage file that maps each domain to its acme-dns credentials
+(lego reads this instead of calling `/register`, which CertDax does not expose):
+
+```json
+// /etc/lego/acme-dns.json
+{
+  "myapp.internal": {
+    "username": "<KID>",
+    "password": "<HMAC>",
+    "fulldomain": "_acme-challenge.myapp.internal",
+    "subdomain": "_acme-challenge.myapp.internal",
+    "allowfrom": []
+  },
+  "*.myapp.internal": {
+    "username": "<KID>",
+    "password": "<HMAC>",
+    "fulldomain": "_acme-challenge.myapp.internal",
+    "subdomain": "_acme-challenge.myapp.internal",
+    "allowfrom": []
+  }
+}
+```
+
+```bash
+ACME_DNS_API_BASE=https://<certdax-host>/acme-dns \
+ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \
+lego \
+  --server https://<certdax-host>/v1/pki_acme/acme/directory \
+  --eab --kid <KID> --hmac <HMAC> \
+  --email ops@example.com \
+  --dns acme-dns \
+  --dns.propagation-disable-ans \
+  -d myapp.internal -d "*.myapp.internal" \
+  run
+```
+
+**cert-manager** — create a `ClusterIssuer` with `acmeDNS` solver pointing at
+`https://<certdax-host>/acme-dns` and the ACME server URL above (see
+[docs.certdax.com → Internal ACME Server](https://docs.certdax.com/#internal-acme)
+for the full YAML).
+
+> **Directory URL:** `https://<certdax-host>/v1/pki_acme/acme/directory`
+> (nginx proxies `/v1/pki_acme/` to OpenBao; direct access: `https://<certdax-host>:8200/v1/pki_acme/acme/directory`)
+
+> **Wildcards** require `dns-01` — the internal ACME server is the recommended
+> path for any `*.internal` wildcard because no external DNS delegation is needed.
+
 ## Development Setup
 
 **Backend:**
