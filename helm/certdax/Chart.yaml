@@ -3,7 +3,7 @@ name: certdax
 description: CertDax — SSL Certificate Management Dashboard with ACME, CA signing, deploy agents, and auto-renewal
 type: application
 version: 0.8.133
-appVersion: "0.1.1"
+appVersion: "1.1.10"
 keywords:
   - certificates
   - tls
