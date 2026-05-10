@@ -20,6 +20,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -49,9 +50,38 @@ type config struct {
 	AcmednsAuthZone    string // e.g. "auth.certdax.example.com" (RFC 0003)
 	InsecureSkipVerify bool
 	HTTPClientTimeout  time.Duration
+
+	// mTLS enrolment (Phase 2 — RFC 0002 §4.1).
+	VaultAddr  string // CERTDAX_VAULT_ADDR — OpenBao/Vault URL
+	RoleID     string // CERTDAX_VAULT_ROLE_ID
+	WrapToken  string // CERTDAX_VAULT_WRAP_TOKEN (one-time; cleared after first use)
+	SecretID   string // CERTDAX_VAULT_SECRET_ID (alternative to wrap token)
+	PKIMount   string // CERTDAX_VAULT_PKI_MOUNT (default: pki_internal)
+	PKIRole    string // CERTDAX_VAULT_PKI_ROLE  (default: acme-server)
+	PKICertCN  string // CERTDAX_VAULT_PKI_CN    (default: acme-server.certdax.internal)
+	StateDir   string // CERTDAX_ACME_STATE_DIR  (default: /var/lib/certdax-acme-server)
+	CertTTL    time.Duration
+	CAChainPEM string // CERTDAX_VAULT_CA_CHAIN_PEM — bootstrap CA chain (PEM)
+}
+
+// mtlsEnabled returns true when the mTLS enrolment config is present.
+func (c *config) mtlsEnabled() bool {
+	return c.VaultAddr != "" && c.RoleID != ""
+}
+
+// configured returns true when the resolver has either a bearer token
+// or mTLS credentials — i.e. it can actually talk to the backend.
+func (c *config) configured() bool {
+	return c.ServerToken != "" || c.mtlsEnabled()
 }
 
 func loadConfig() (*config, error) {
+	certTTL := 24 * time.Hour
+	if raw := os.Getenv("CERTDAX_VAULT_CERT_TTL"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil {
+			certTTL = d
+		}
+	}
 	c := &config{
 		BackendURL:         env("CERTDAX_BACKEND_URL", "http://backend:8000"),
 		ServerToken:        os.Getenv("CERTDAX_ACME_SERVER_TOKEN"),
@@ -62,6 +92,17 @@ func loadConfig() (*config, error) {
 		AcmednsAuthZone:    strings.ToLower(strings.Trim(env("CERTDAX_ACMEDNS_AUTH_ZONE", ""), ". ")),
 		InsecureSkipVerify: env("CERTDAX_TLS_INSECURE_SKIP_VERIFY", "0") == "1",
 		HTTPClientTimeout:  5 * time.Second,
+		// mTLS
+		VaultAddr:  os.Getenv("CERTDAX_VAULT_ADDR"),
+		RoleID:     os.Getenv("CERTDAX_VAULT_ROLE_ID"),
+		WrapToken:  os.Getenv("CERTDAX_VAULT_WRAP_TOKEN"),
+		SecretID:   os.Getenv("CERTDAX_VAULT_SECRET_ID"),
+		PKIMount:   env("CERTDAX_VAULT_PKI_MOUNT", "pki_internal"),
+		PKIRole:    env("CERTDAX_VAULT_PKI_ROLE", "acme-server"),
+		PKICertCN:  env("CERTDAX_VAULT_PKI_CN", "acme-server.certdax.internal"),
+		StateDir:   env("CERTDAX_ACME_STATE_DIR", "/var/lib/certdax-acme-server"),
+		CertTTL:    certTTL,
+		CAChainPEM: os.Getenv("CERTDAX_VAULT_CA_CHAIN_PEM"),
 	}
 	// CERTDAX_ACME_RESOLVER_IP is the resolver's own reachable address
 	// (comma-separated allowed for v4+v6). When set, we synthesize A/AAAA
@@ -99,16 +140,33 @@ func env(key, def string) string {
 type backendClient struct {
 	cfg  *config
 	http *http.Client
+	mt   *mtlsTransport // non-nil when mTLS is active; used by cert renewal
 }
 
 func newBackendClient(cfg *config) *backendClient {
+	if cfg.mtlsEnabled() {
+		// mTLS path: ensureCertificate() has already populated StateDir.
+		tr, err := buildMTLSTransport(cfg.StateDir)
+		if err != nil {
+			// Should not happen — ensureCertificate() succeeded — but
+			// be defensive and fall back to a plain transport.
+			log.Printf("[WARN] mTLS: could not build transport: %v — falling back to plain TLS", err)
+			tr = http.DefaultTransport.(*http.Transport).Clone()
+		}
+		mt := &mtlsTransport{tr: tr}
+		return &backendClient{
+			cfg:  cfg,
+			http: &http.Client{Timeout: cfg.HTTPClientTimeout, Transport: mt},
+			mt:   mt,
+		}
+	}
+	// Legacy bearer-token path.
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	if cfg.InsecureSkipVerify {
-		// Internal-only deployments often run with a self-signed
-		// backend cert. The resolver lives on the same trusted
-		// network, so plain TLS-skip is acceptable; use mTLS
-		// (Phase 2) when the threat model needs it.
-		tr.TLSClientConfig = nil
+		// Internal-only deployments often run with a self-signed backend
+		// cert. Plain TLS-skip is acceptable on a trusted network; use
+		// mTLS (Phase 2) when the threat model demands it.
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 	}
 	return &backendClient{
 		cfg:  cfg,
@@ -116,10 +174,20 @@ func newBackendClient(cfg *config) *backendClient {
 	}
 }
 
-// LookupTXT calls GET /api/internal-acme/txt/{fqdn} with the server
-// token. Returns the active TXT values for the FQDN (may be empty).
+// addAuth attaches the server token as a Bearer header when set. With
+// mTLS the client cert already authenticates the request; the header
+// is still sent when a token is configured so mixed deployments and
+// transition periods work without a flag day on the backend.
+func (b *backendClient) addAuth(req *http.Request) {
+	if b.cfg.ServerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	}
+}
+
+// LookupTXT calls GET /api/internal-acme/txt/{fqdn}.
+// Returns the active TXT values for the FQDN (may be empty).
 func (b *backendClient) LookupTXT(ctx context.Context, fqdn string) ([]string, error) {
-	if b.cfg.ServerToken == "" {
+	if !b.cfg.configured() {
 		// Resolver running unconfigured — surface as "no records"
 		// so DNS returns NXDOMAIN instead of SERVFAIL.
 		return nil, nil
@@ -129,7 +197,7 @@ func (b *backendClient) LookupTXT(ctx context.Context, fqdn string) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	b.addAuth(req)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -171,7 +239,7 @@ type resolveResponse struct {
 // both in one call so a single backend round-trip drives both the
 // answer and the fallback decision.
 func (b *backendClient) Resolve(ctx context.Context, name, qtype string) (*resolveResponse, error) {
-	if b.cfg.ServerToken == "" {
+	if !b.cfg.configured() {
 		return &resolveResponse{Name: name, Type: qtype}, nil
 	}
 	url := strings.TrimRight(b.cfg.BackendURL, "/") +
@@ -180,7 +248,7 @@ func (b *backendClient) Resolve(ctx context.Context, name, qtype string) (*resol
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	b.addAuth(req)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -209,6 +277,7 @@ func (b *backendClient) ForwardUpdate(ctx context.Context, kid, hmacKey string, 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Api-User", kid)
 	req.Header.Set("X-Api-Key", hmacKey)
+	b.addAuth(req)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -222,8 +291,8 @@ func (b *backendClient) ForwardUpdate(ctx context.Context, kid, hmacKey string, 
 // (RFC 0003). The backend verifies the argon2id password and persists
 // the TXT atomically; the resolver never touches password material.
 func (b *backendClient) AcmednsUpdate(ctx context.Context, username, password, subdomain, txt string) (int, []byte, error) {
-	if b.cfg.ServerToken == "" {
-		return 0, nil, fmt.Errorf("server token not configured")
+	if !b.cfg.configured() {
+		return 0, nil, fmt.Errorf("resolver not configured (no server token or mTLS credentials)")
 	}
 	body, _ := json.Marshal(map[string]string{
 		"username":  username,
@@ -237,7 +306,7 @@ func (b *backendClient) AcmednsUpdate(ctx context.Context, username, password, s
 		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	b.addAuth(req)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		return 0, nil, err
@@ -251,7 +320,7 @@ func (b *backendClient) AcmednsUpdate(ctx context.Context, username, password, s
 // to fetch the active TXT values the DNS handler should serve. A
 // 404 is translated to (nil, nil) — caller renders NXDOMAIN.
 func (b *backendClient) AcmednsLookupTXT(ctx context.Context, uuid string) ([]string, error) {
-	if b.cfg.ServerToken == "" {
+	if !b.cfg.configured() {
 		return nil, nil
 	}
 	url := strings.TrimRight(b.cfg.BackendURL, "/") + "/api/internal-acme/acmedns/txt/" + uuid
@@ -259,7 +328,7 @@ func (b *backendClient) AcmednsLookupTXT(ctx context.Context, uuid string) ([]st
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+b.cfg.ServerToken)
+	b.addAuth(req)
 	resp, err := b.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -862,10 +931,24 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	log.Printf("certdax-acme-server starting: dns=%s http=%s backend=%s domain=%s acmedns_zone=%s",
-		cfg.DNSAddr, cfg.HTTPAddr, cfg.BackendURL, cfg.ResolverDomain, cfg.AcmednsAuthZone)
+	log.Printf("certdax-acme-server starting: dns=%s http=%s backend=%s domain=%s acmedns_zone=%s mtls=%v",
+		cfg.DNSAddr, cfg.HTTPAddr, cfg.BackendURL, cfg.ResolverDomain, cfg.AcmednsAuthZone, cfg.mtlsEnabled())
+
+	// Phase 2 mTLS: enrol against OpenBao and obtain a client cert before
+	// building the backend client so the transport has a cert from the start.
+	if cfg.mtlsEnabled() {
+		if err := ensureCertificate(cfg); err != nil {
+			log.Fatalf("mTLS: initial enrolment failed: %v", err)
+		}
+	}
 
 	backend := newBackendClient(cfg)
+
+	// Start the cert renewal goroutine (checks every hour; renews when
+	// cert is past 50% lifetime). No-op when mTLS is not configured.
+	if cfg.mtlsEnabled() && backend.mt != nil {
+		startCertRenewal(cfg, backend.mt, 1*time.Hour)
+	}
 
 	// HTTP (acme-dns compatible)
 	httpH := &httpHandler{cfg: cfg, backend: backend}

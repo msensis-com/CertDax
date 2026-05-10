@@ -30,7 +30,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import acme_server_authenticated, require_admin
 from app.config import settings as app_settings
 from app.database import get_db
 from app.models.user import User
@@ -187,20 +187,24 @@ def clear_txt(
 # Resolver lookup (called by certdax-acme-server :53 listener)
 #
 # Read-only, idempotent. Authenticated by a shared server token
-# (CERTDAX_ACME_SERVER_TOKEN) carried in an Authorization: Bearer
-# header. EAB credentials are *not* applicable here because the
-# resolver answers DNS queries from OpenBao on behalf of *every* EAB.
-# Phase 2's mTLS-binding (pki_internal) supersedes the bearer; until
-# then, an internal-only Compose/ClusterIP exposure is the boundary.
-# ---------------------------------------------------------------------
+# Resolver authentication.
+#
+# Phase 2: the acme-server presents an mTLS client cert (CN=acme-server.certdax.internal).
+# Phase 1: shared bearer token (CERTDAX_ACME_SERVER_TOKEN) as fallback.
+# Both methods are accepted simultaneously so deployments can migrate
+# without a flag day. When mTLS is configured, the token may be left empty.
+# When mTLS is NOT configured, the token is required.
 
 
-def _auth_server_token(authorization: str | None) -> None:
+def _auth_server(authorization: str | None, request: Request) -> None:
+    # mTLS takes priority: if the acme-server presented its cert, accept immediately.
+    if acme_server_authenticated(request):
+        return
+
+    # Bearer-token fallback (Phase 1 / transition).
     expected = (app_settings.CERTDAX_ACME_SERVER_TOKEN or "").strip()
     if not expected:
-        # Misconfiguration is treated as a hard 503 rather than a 401:
-        # the operator has not configured the resolver companion yet,
-        # so calls to this endpoint are not expected.
+        # Neither mTLS nor a bearer token is configured.
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Resolver lookup is not configured.",
@@ -229,7 +233,7 @@ def lookup_txt(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    _auth_server_token(authorization)
+    _auth_server(authorization, request)
     values = acme_dns_service.list_txt(db, fqdn=fqdn)
     acme_dns_service.record_activity(
         db,
@@ -331,13 +335,14 @@ class AcmednsTxtResponse(BaseModel):
 @router.get("/acmedns/lookup/{username}", response_model=AcmednsLookupResponse)
 def acmedns_lookup(
     username: str,
+    request: Request,
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
     """Resolve a HTTP-Basic ``username`` to its bcrypt hash so the
     Go server can verify the password without holding the DB itself.
     """
-    _auth_server_token(authorization)
+    _auth_server(authorization, request)
     from app.models.acmedns_account import AcmeDnsAccount
 
     row = (
@@ -373,7 +378,7 @@ def acmedns_update(
     UUID (joohoi semantics) — anything else is rejected so a stolen
     credential cannot write under a different operator's UUID.
     """
-    _auth_server_token(authorization)
+    _auth_server(authorization, request)
     from datetime import datetime, timezone
 
     from app.models.acmedns_account import AcmeDnsAccount
@@ -435,7 +440,7 @@ def acmedns_set_txt(
     Rotates ``last_txt`` → ``prev_txt`` so two overlapping ACME
     orders for the same FQDN both validate. Mirrors joohoi behaviour.
     """
-    _auth_server_token(authorization)
+    _auth_server(authorization, request)
     from datetime import datetime, timezone
 
     from app.models.acmedns_account import AcmeDnsAccount
@@ -473,11 +478,12 @@ def acmedns_set_txt(
 @router.get("/acmedns/txt/{account_uuid}", response_model=AcmednsTxtResponse)
 def acmedns_get_txt(
     account_uuid: str,
+    request: Request,
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
     """Return the TXTs the DNS handler should serve for this UUID."""
-    _auth_server_token(authorization)
+    _auth_server(authorization, request)
     from app.models.acmedns_account import AcmeDnsAccount
 
     row = (

@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import acme_server_authenticated, require_admin
 from app.config import settings as app_settings
 from app.database import get_db
 from app.models.app_settings import AppSettings
@@ -184,7 +184,16 @@ class ForwarderSettings(BaseModel):
 # ---------------------------------------------------------------------
 
 
-def _auth_server_token(authorization: str | None) -> None:
+# Resolver authentication.
+#
+# Phase 2: the acme-server presents an mTLS client cert (CN=acme-server.certdax.internal).
+# Phase 1: shared bearer token (CERTDAX_ACME_SERVER_TOKEN) as fallback.
+# Both methods are accepted simultaneously for a seamless migration path.
+
+
+def _auth_server(authorization: str | None, request: Request) -> None:
+    if acme_server_authenticated(request):
+        return
     expected = (app_settings.CERTDAX_ACME_SERVER_TOKEN or "").strip()
     if not expected:
         raise HTTPException(
@@ -634,10 +643,11 @@ def _split_qname_into_zone(db: Session, qname: str) -> tuple[DnsZone, str] | Non
 def resolve(
     name: str,
     type: str,  # noqa: A002 — DNS rrtype name
+    request: Request,
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    _auth_server_token(authorization)
+    _auth_server(authorization, request)
     rtype = (type or "").upper().strip()
     qname = (name or "").strip().rstrip(".").lower()
     answers: list[ResolvedAnswer] = []

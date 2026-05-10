@@ -262,6 +262,22 @@ def operator_id_from_mtls(request: Request) -> int | None:
     return _parse_operator_id_from_cn(cn)
 
 
+# ---------------------------------------------------------------------------
+# certdax-acme-server authentication.
+#
+# The acme-server presents a Vault-issued mTLS client cert with a fixed CN.
+# CN format: ``acme-server.certdax.internal``  (CERTDAX_VAULT_PKI_CN default).
+# ---------------------------------------------------------------------------
+
+_ACME_SERVER_CN = "acme-server.certdax.internal"
+
+
+def acme_server_authenticated(request: Request) -> bool:
+    """Return True when the request carries a verified acme-server client cert."""
+    cn = _agent_cn_from_request(request)
+    return cn == _ACME_SERVER_CN
+
+
 def visible_group_ids(db: Session, user: User, resource_type: str) -> list[int]:
     """Return group IDs the user can see for a given resource type.
 

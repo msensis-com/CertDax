@@ -187,17 +187,33 @@ CREATE INDEX ON acme_activity (occurred_at DESC);
 
 #### Resolver ↔ backend transport
 
-`certdax-acme-server` authenticates to the backend with a shared
-bearer token (`CERTDAX_ACME_SERVER_TOKEN`). Every resolver-to-backend
-request carries `Authorization: Bearer <token>`. The token is set on
-both sides via environment variable and compared with `hmac.compare_digest`.
+`certdax-acme-server` authenticates to the backend using an mTLS client
+certificate issued by `pki_internal` (Phase 2, shipped in v2.39.0). The
+resolver performs an AppRole login against OpenBao on startup to obtain a
+short-lived client cert (default TTL 24 h). The cert is stored in
+`CERTDAX_ACME_STATE_DIR` and renewed automatically at the 50 % lifetime mark.
+The backend verifies the cert CN (`acme-server.certdax.internal`) via the same
+nginx / ASGI middleware already used for agent and operator mTLS.
 
-> **Note — Phase 2 (mTLS):** The original design called for the resolver
-> to enrol via `pki_internal` AppRole (reusing the agent flow) and present
-> a short-lived client certificate on every request. Phase 1 ships the
-> bearer-token model to keep the resolver stateless and the deployment
-> simple. mTLS upgrade is a separate future change and does not block the
-> current `Implemented` status.
+A shared bearer token (`CERTDAX_ACME_SERVER_TOKEN`) is still accepted as a
+fallback so existing single-node deployments can migrate without a flag day.
+The token may be left empty once mTLS is configured. Both methods are active
+simultaneously during a transition.
+
+**New environment variables (acme-server):**
+
+| Variable | Default | Description |
+|---|---|---|
+| `CERTDAX_VAULT_ADDR` | — | OpenBao/Vault URL (enables mTLS when set) |
+| `CERTDAX_VAULT_ROLE_ID` | — | AppRole role\_id |
+| `CERTDAX_VAULT_WRAP_TOKEN` | — | One-time wrap token (cleared after first use) |
+| `CERTDAX_VAULT_SECRET_ID` | — | Alternative to wrap token |
+| `CERTDAX_VAULT_PKI_MOUNT` | `pki_internal` | PKI secrets engine mount |
+| `CERTDAX_VAULT_PKI_ROLE` | `acme-server` | PKI role name |
+| `CERTDAX_VAULT_PKI_CN` | `acme-server.certdax.internal` | Certificate CN |
+| `CERTDAX_VAULT_CERT_TTL` | `24h` | Certificate lifetime |
+| `CERTDAX_VAULT_CA_CHAIN_PEM` | — | Bootstrap CA chain (PEM, first boot only) |
+| `CERTDAX_ACME_STATE_DIR` | `/var/lib/certdax-acme-server` | Persistent state dir |
 
 ### 4.2 End-to-end flow
 
@@ -333,10 +349,11 @@ who prefer to keep using acme-dns or any other resolver.
      EAB-HMAC verification against OpenBao.
    - SSE endpoint `/api/internal-acme/events`.
    - HMAC re-display endpoint with re-auth + audit.
-2. **Phase 2 — `certdax-acme-server` Go service**
+2. **Phase 2 — `certdax-acme-server` Go service** *(Implemented — v2.39.0)*
    - DNS authoritative listener.
    - acme-dns-compatible HTTP API that forwards to the backend.
-   - mTLS enrolment (reuse `pki_internal`).
+   - mTLS enrolment via `pki_internal` AppRole (CN `acme-server.certdax.internal`).
+   - Bearer-token fallback for backward compatibility.
    - Multi-arch Docker image + CI pipeline.
 3. **Phase 3 — UI**
    - Settings: enable toggle + status panel.
