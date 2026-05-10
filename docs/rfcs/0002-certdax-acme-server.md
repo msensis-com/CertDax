@@ -88,7 +88,7 @@ The result for the operator is a one-toggle workflow:
    │  POST   /api/internal-acme/txt        (EAB-HMAC auth)   │
    │  DELETE /api/internal-acme/txt/{fqdn} (EAB-HMAC auth)   │
    │  GET    /api/internal-acme/events     (admin SSE)       │
-   │  GET    /api/internal-acme/eab/{kid}/hmac (admin only)  │
+   │  POST   /api/acme/eab/{kid}/reveal-hmac (admin only)    │
    │                                                         │
    │  models: AcmeDnsRecord, AcmeActivity                    │
    └────────┬───────────────────────────────────┬────────────┘
@@ -187,11 +187,17 @@ CREATE INDEX ON acme_activity (occurred_at DESC);
 
 #### Resolver ↔ backend transport
 
-Reuse the existing internal mTLS chain: the resolver enrols on first
-boot via the same `pki_internal` AppRole flow that agents use
-(`/certdax-acme-server/enrol.go` mirrors `/agent/enrol.go`). After
-enrolment it presents a client cert on every request. No long-lived
-secrets in env vars.
+`certdax-acme-server` authenticates to the backend with a shared
+bearer token (`CERTDAX_ACME_SERVER_TOKEN`). Every resolver-to-backend
+request carries `Authorization: Bearer <token>`. The token is set on
+both sides via environment variable and compared with `hmac.compare_digest`.
+
+> **Note — Phase 2 (mTLS):** The original design called for the resolver
+> to enrol via `pki_internal` AppRole (reusing the agent flow) and present
+> a short-lived client certificate on every request. Phase 1 ships the
+> bearer-token model to keep the resolver stateless and the deployment
+> simple. mTLS upgrade is a separate future change and does not block the
+> current `Implemented` status.
 
 ### 4.2 End-to-end flow
 

@@ -219,7 +219,7 @@ func (b *backendClient) ForwardUpdate(ctx context.Context, kid, hmacKey string, 
 }
 
 // AcmednsUpdate forwards a UUID-mode /update payload to the backend
-// (RFC 0003). The backend verifies the bcrypt password and persists
+// (RFC 0003). The backend verifies the argon2id password and persists
 // the TXT atomically; the resolver never touches password material.
 func (b *backendClient) AcmednsUpdate(ctx context.Context, username, password, subdomain, txt string) (int, []byte, error) {
 	if b.cfg.ServerToken == "" {
@@ -879,6 +879,34 @@ func main() {
 			log.Fatalf("http: %v", err)
 		}
 	}()
+
+	// Metrics + healthz (:9090 by default, RFC 0002 §4.1)
+	// Serves /healthz for liveness probes and /metrics as a stub for
+	// future Prometheus instrumentation. Disabled when MetricsAddr is
+	// empty.
+	if cfg.MetricsAddr != "" {
+		metricsMux := http.NewServeMux()
+		metricsMux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"status":"ok"}`))
+		})
+		metricsMux.HandleFunc("/metrics", func(w http.ResponseWriter, _ *http.Request) {
+			// Prometheus text format stub — no instrumentation yet.
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+			w.WriteHeader(http.StatusOK)
+		})
+		metricsServer := &http.Server{
+			Addr:              cfg.MetricsAddr,
+			Handler:           metricsMux,
+			ReadHeaderTimeout: 5 * time.Second,
+		}
+		go func() {
+			if err := metricsServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("metrics: %v", err)
+			}
+		}()
+	}
 
 	// DNS UDP + TCP
 	dnsH := newDNSHandler(cfg, backend)

@@ -23,6 +23,8 @@ import json
 from typing import AsyncIterator
 
 import bcrypt as _bcrypt
+from argon2 import PasswordHasher as _PasswordHasher
+from argon2.exceptions import VerifyMismatchError as _VerifyMismatchError
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -33,6 +35,41 @@ from app.config import settings as app_settings
 from app.database import get_db
 from app.models.user import User
 from app.services import acme_dns_service
+
+# Dummy-hash used for constant-time rejection when no row is found.
+_DUMMY_HASH = _PasswordHasher(
+    memory_cost=65536, time_cost=3, parallelism=4
+).hash("dummy")
+
+
+def _verify_argon2(hash_str: str, password: str) -> bool:
+    ph = _PasswordHasher(memory_cost=65536, time_cost=3, parallelism=4)
+    try:
+        return ph.verify(hash_str, password)
+    except _VerifyMismatchError:
+        return False
+    except Exception:
+        return False
+
+
+def _hash_password(plain: str) -> str:
+    """Hash *plain* with argon2id (memory=64 MiB, time=3, parallelism=4)."""
+    return _PasswordHasher(memory_cost=65536, time_cost=3, parallelism=4).hash(plain)
+
+
+def _verify_password(hash_str: str, password: str) -> bool:
+    """Verify a password against either an argon2id or a legacy bcrypt hash.
+
+    The bcrypt branch covers accounts created before the argon2id migration
+    (hashes starting with ``$2b$``). New accounts always use argon2id.
+    """
+    if hash_str.startswith("$2b$") or hash_str.startswith("$2a$"):
+        try:
+            return _bcrypt.checkpw(password.encode("utf-8"), hash_str.encode("ascii"))
+        except Exception:
+            return False
+    return _verify_argon2(hash_str, password)
+
 
 router = APIRouter()
 
@@ -347,18 +384,20 @@ def acmedns_update(
         .filter(AcmeDnsAccount.revoked_at.is_(None))
         .first()
     )
-    # Constant-time-ish: still hash a dummy password if no row exists
-    # so timing doesn't reveal valid vs. invalid usernames.
+    # Constant-time-ish: verify against a pre-computed dummy hash so
+    # timing doesn't reveal valid vs. invalid usernames.
     if not row:
-        try:
-            _bcrypt.checkpw(b"x", _bcrypt.hashpw(b"x", _bcrypt.gensalt(rounds=4)))
-        except Exception:
-            pass
+        _verify_argon2(_DUMMY_HASH, body.password)
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    if not _bcrypt.checkpw(body.password.encode("utf-8"), row.password_hash.encode("ascii")):
+    if not _verify_password(row.password_hash, body.password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     if body.subdomain != row.uuid:
         raise HTTPException(status_code=403, detail="subdomain does not match account")
+
+    # On-use migration: upgrade a bcrypt hash to argon2id transparently.
+    # The new hash is persisted in the same commit as the TXT update below.
+    if row.password_hash.startswith("$2b$") or row.password_hash.startswith("$2a$"):
+        row.password_hash = _hash_password(body.password)
 
     if row.last_txt and row.last_txt != body.txt:
         row.prev_txt = row.last_txt
