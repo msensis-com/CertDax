@@ -423,6 +423,79 @@ for the full YAML).
 > **Wildcards** require `dns-01` — the internal ACME server is the recommended
 > path for any `*.internal` wildcard because no external DNS delegation is needed.
 
+---
+
+### Let's Encrypt via CertDax acme-dns (public certificates)
+
+certdax-acme-server also works as the `dns-01` backend for **public** ACME CAs such
+as Let's Encrypt — no separate joohoi/acme-dns instance needed.
+
+#### 1. Public DNS setup (once per deployment)
+
+Add two records in your public DNS (replace `auth.certdax.example.com` with your
+chosen sub-zone):
+
+| Name | Type | Value |
+|------|------|-------|
+| `ns.auth.certdax.example.com.` | A | Public IP of the CertDax host |
+| `auth.certdax.example.com.` | NS | `ns.auth.certdax.example.com.` |
+
+Then set `CERTDAX_ACMEDNS_AUTH_ZONE=auth.certdax.example.com` in `.env` (Docker
+Compose) or `acmeServer.acmednsAuthZone=auth.certdax.example.com` (Helm).
+
+> **Behind NAT or Kubernetes?** Run an nginx `stream {}` proxy on your public IP
+> to forward UDP/TCP port 53 to the internal certdax-acme-server host:
+> ```nginx
+> upstream certdax_dns { server 10.8.3.100:53; }
+> server {
+>     listen 0.0.0.0:53; listen 0.0.0.0:53 udp;
+>     listen [::]:53;    listen [::]:53 udp;
+>     proxy_pass certdax_dns;
+> }
+> ```
+
+#### 2. Create an acme-dns account
+
+Go to **Settings → DNS Providers → ACME-DNS (built-in / joohoi)** and click
+**Register account**. Copy the `username`, `password`, `fulldomain`, and `subdomain`
+(UUID) — the password is shown only once.
+
+#### 3. Add a CNAME per domain (once, permanent)
+
+```dns
+_acme-challenge.myapp.example.com. CNAME <uuid>.auth.certdax.example.com.
+```
+
+#### 4. Run lego
+
+```json
+// /etc/lego/acme-dns.json
+{
+  "myapp.example.com": {
+    "username": "<username>",
+    "password": "<password>",
+    "fulldomain": "<uuid>.auth.certdax.example.com",
+    "subdomain": "<uuid>",
+    "allowfrom": []
+  }
+}
+```
+
+```bash
+ACME_DNS_API_BASE=https://<certdax-host>/acme-dns \
+ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \
+lego \
+  --server https://acme-v02.api.letsencrypt.org/directory \
+  --email ops@example.com \
+  --dns acme-dns \
+  -d myapp.example.com \
+  run
+```
+
+No `--eab` flags — Let's Encrypt does not use External Account Binding.
+See [docs.certdax.com → Let's Encrypt via CertDax acme-dns](https://docs.certdax.com/#public-acme)
+for the full setup guide including cert-manager and nginx stream proxy config.
+
 ## Development Setup
 
 **Backend:**
