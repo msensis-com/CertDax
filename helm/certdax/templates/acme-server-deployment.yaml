@@ -51,6 +51,59 @@ spec:
             - name: CERTDAX_ACMEDNS_AUTH_ZONE
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.acmeServer.vault.addr }}
+            # mTLS enrolment env vars (RFC 0002 Phase 2)
+            - name: CERTDAX_ACME_STATE_DIR
+              value: "/var/lib/certdax-acme-server"
+            - name: CERTDAX_VAULT_ADDR
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: vault-addr
+            - name: CERTDAX_VAULT_ROLE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: role-id
+            - name: CERTDAX_VAULT_SECRET_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: secret-id
+                  optional: true
+            - name: CERTDAX_VAULT_WRAP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: wrap-token
+                  optional: true
+            - name: CERTDAX_VAULT_PKI_MOUNT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: pki-mount
+            - name: CERTDAX_VAULT_PKI_ROLE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: pki-role
+            - name: CERTDAX_VAULT_PKI_CN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: pki-cert-cn
+            - name: CERTDAX_VAULT_CERT_TTL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: cert-ttl
+            - name: CERTDAX_VAULT_CA_CHAIN_PEM
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "certdax.fullname" . }}-acme-server-vault
+                  key: ca-chain-pem
+                  optional: true
+            {{- end }}
           ports:
             - name: dns-udp
               containerPort: 53
@@ -75,4 +128,16 @@ spec:
             periodSeconds: 20
           resources:
             {{- toYaml .Values.acmeServer.resources | nindent 12 }}
+          {{- if .Values.acmeServer.vault.addr }}
+          volumeMounts:
+            - name: acme-server-state
+              mountPath: /var/lib/certdax-acme-server
+          {{- end }}
+      {{- if .Values.acmeServer.vault.addr }}
+      volumes:
+        - name: acme-server-state
+          persistentVolumeClaim:
+            claimName: {{ include "certdax.fullname" . }}-acme-server-state
+      {{- end }}
 {{- end }}
+

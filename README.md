@@ -274,6 +274,69 @@ that replays unseal keys after pod restarts), backend/frontend
 replicas + HPA, hard pod-anti-affinity on raft pods, and zone
 topology spread. Requires at least 3 worker nodes.
 
+#### Internal ACME DNS resolver (Helm)
+
+The chart ships an optional `certdax-acme-server` pod — a small Go
+service that acts as an authoritative DNS resolver and acme-dns-compatible
+HTTP API for ACME `dns-01` challenges. Enable it with:
+
+```bash
+helm upgrade certdax certdax/certdax \
+  -n certdax \
+  --set acmeServer.enabled=true \
+  --set acmeServer.resolverDomain=acme.certdax.internal \
+  --set acmeServer.resolverIP=10.0.0.50
+```
+
+For production, enable mTLS so the acme-server authenticates to the backend
+with a Vault-issued client certificate instead of only a shared bearer token:
+
+```bash
+helm upgrade certdax certdax/certdax \
+  -n certdax \
+  --set acmeServer.enabled=true \
+  --set acmeServer.resolverDomain=acme.certdax.internal \
+  --set acmeServer.resolverIP=10.0.0.50 \
+  --set acmeServer.vault.addr=https://certdax-openbao:8200 \
+  --set acmeServer.vault.roleId=<role_id> \
+  --set acmeServer.vault.wrapToken=<wrap_token> \
+  --set acmeServer.vault.caChainPEM="$(kubectl get secret certdax-openbao-keys -n certdax \
+      -o jsonpath='{.data.ca-chain}' | base64 -d)"
+```
+
+The resolver enrols against OpenBao on startup, caches the cert+key in a
+PVC (`/var/lib/certdax-acme-server`), and renews automatically at 50% cert
+lifetime. The bearer token (`acmeServer.serverToken`) can be omitted once
+mTLS is working but is kept as a fallback during the transition.
+
+For joohoi-mode (UUID-based acme-dns accounts, RFC 0003), also set:
+
+```bash
+  --set acmeServer.acmednsAuthZone=auth.certdax.example.com
+```
+
+Operators then point `_acme-challenge.<fqdn> CNAME <uuid>.auth.certdax.example.com`
+in their public DNS and CertDax handles the rest without delegating to an
+external acme-dns instance.
+
+**Key Helm values for the ACME resolver:**
+
+| Value | Default | Description |
+|---|---|---|
+| `acmeServer.enabled` | `false` | Deploy the acme-server pod |
+| `acmeServer.resolverDomain` | `acme.certdax.internal` | Authoritative zone for `_acme-challenge.*` |
+| `acmeServer.resolverIP` | `""` | Reachable IP(s) of the pod (comma-separated v4+v6) |
+| `acmeServer.acmednsAuthZone` | `""` | Public auth zone for joohoi-mode (RFC 0003) |
+| `acmeServer.serverToken` | `""` | Shared bearer token (auto-generated if empty) |
+| `acmeServer.vault.addr` | `""` | OpenBao URL — enables mTLS when set |
+| `acmeServer.vault.roleId` | `""` | AppRole role\_id |
+| `acmeServer.vault.wrapToken` | `""` | One-time wrap token (clears after first use) |
+| `acmeServer.vault.pkiMount` | `pki_internal` | PKI secrets engine mount |
+| `acmeServer.vault.pkiRole` | `acme-server` | PKI role name |
+| `acmeServer.vault.pkiCertCN` | `acme-server.certdax.internal` | Certificate CN |
+| `acmeServer.vault.certTTL` | `24h` | Certificate lifetime |
+| `acmeServer.persistence.size` | `10Mi` | PVC size for the mTLS state dir |
+
 ## Development Setup
 
 **Backend:**

@@ -316,7 +316,45 @@ acmeServer:
   # When empty, a random token is generated at install time and
   # rendered into a Secret. Provide your own to keep upgrades
   # idempotent across `helm upgrade --reuse-values`.
+  # Leave empty when using mTLS (vault section below) — mTLS is
+  # the primary auth path and the token becomes optional.
   serverToken: ""
+
+  # mTLS enrolment against OpenBao/Vault (RFC 0002 Phase 2).
+  # When vault.addr is set the acme-server enrols via AppRole on startup
+  # and presents a Vault-issued client cert on every backend request.
+  # The bearer token above is kept as a fallback during migration; once
+  # all pods use mTLS the token can be removed.
+  vault:
+    # OpenBao/Vault address. When empty, mTLS is disabled and the
+    # bearer token is the sole auth method.
+    addr: ""
+    # AppRole role_id. Required when addr is set.
+    roleId: ""
+    # AppRole secret_id. Provide this OR wrapToken (not both).
+    # Stored in the acme-server-vault Secret.
+    secretId: ""
+    # One-time wrap token. Mutually exclusive with secretId.
+    # Cleared from the pod env after first use.
+    wrapToken: ""
+    # PKI mount, role name, and certificate CN.
+    pkiMount: "pki_internal"
+    pkiRole: "acme-server"
+    pkiCertCN: "acme-server.certdax.internal"
+    # Certificate lifetime (Go duration string, e.g. 24h, 12h).
+    certTTL: "24h"
+    # Bootstrap CA chain PEM. Paste the internal CA chain here on first
+    # install so the acme-server can verify the backend's TLS cert before
+    # its state dir is populated. The value is stored in the Secret and
+    # mounted as an env var; subsequent boots reload the chain from disk.
+    caChainPEM: ""
+
+  # Persistent volume for the mTLS state directory (cert, key, CA,
+  # vault token). Only provisioned when acmeServer.vault.addr is set.
+  persistence:
+    storageClass: ""
+    size: 10Mi
+
   service:
     # ClusterIP keeps the resolver internal-only. Switch to
     # LoadBalancer if external DNS clients need to forward queries
