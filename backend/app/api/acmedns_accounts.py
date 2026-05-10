@@ -13,7 +13,7 @@ import secrets
 import uuid as _uuid
 from datetime import datetime, timezone
 
-import bcrypt as _bcrypt
+from argon2 import PasswordHasher as _PasswordHasher
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
@@ -49,8 +49,12 @@ def _auth_zone() -> str | None:
     return raw or None
 
 
+# argon2id — memory=64 MiB, time=3, parallelism=4 (RFC 0003 §6)
+_ph = _PasswordHasher(memory_cost=65536, time_cost=3, parallelism=4)
+
+
 def _hash_password(plain: str) -> str:
-    return _bcrypt.hashpw(plain.encode("utf-8"), _bcrypt.gensalt()).decode("ascii")
+    return _ph.hash(plain)
 
 
 def _new_credentials() -> tuple[str, str, str, str]:

@@ -87,26 +87,26 @@ default empty / disabled). When set, the DNS handler:
 
 Two endpoints:
 
-* `POST /register` — unauthenticated by default; can be gated by
-  `CERTDAX_ACMEDNS_REGISTER_TOKEN` (an admin-set bearer that the
-  CertDax backend includes when proxying). Returns:
-
-  ```json
-  {
-    "username":   "<32-hex>",
-    "password":   "<40-hex>",
-    "fulldomain": "<uuid>.auth.certdax.squadrasec.com",
-    "subdomain":  "<uuid>",
-    "allowfrom":  []
-  }
-  ```
+* `POST /register` on `certdax-acme-server` — returns `410 Gone` with
+  a JSON body directing the client to the CertDax dashboard. Account
+  creation is handled exclusively by the backend (see §4.4) so that
+  credentials are persisted, hashed, and audited before the Go server
+  ever sees them. Tools that probe `/register` receive a clear error
+  message instead of a silent failure.
 
 * `POST /update` — accepts the existing acme-dns payload. Auth
   detection:
-  * `X-Api-User` looks like a UUID → joohoi-mode, validate
-    `username`+`password` (HTTP Basic-style) against
-    `acmedns_accounts.password_hash`.
-  * Else → existing EAB-mode (KID/HMAC).
+  * `payload.subdomain` is a UUID shape → joohoi-mode, forward to
+    backend `POST /api/internal-acme/acmedns/update` which verifies
+    the argon2id hash and persists the TXT atomically.
+  * Else → existing EAB-mode (KID/HMAC forwarded to
+    `POST /api/internal-acme/txt`).
+
+  > **Implementation note:** The discriminator uses `payload.subdomain`
+  > (not `X-Api-User`) because joohoi usernames are 32-hex strings —
+  > not UUID-shaped — so checking the header would mis-route every
+  > joohoi `/update` into the EAB path. Subdomain is UUID for joohoi
+  > and a dotted FQDN for EAB; the shapes are unambiguous.
 
 ### 4.3 Database
 
@@ -121,7 +121,7 @@ CREATE TABLE acmedns_accounts (
   group_id        INTEGER NULL REFERENCES groups(id) ON DELETE SET NULL,
   uuid            VARCHAR(36) NOT NULL UNIQUE,
   username        VARCHAR(64) NOT NULL UNIQUE,
-  password_hash   VARCHAR(128) NOT NULL,        -- argon2id
+  password_hash   VARCHAR(255) NOT NULL,       -- argon2id (memory=64 MiB, time=3, p=4)
   fulldomain      VARCHAR(253) NOT NULL,
   label           VARCHAR(255) NULL,            -- operator-supplied
   last_txt        VARCHAR(255) NULL,            -- most recent TXT
@@ -140,14 +140,14 @@ operator at registration time.
 
 ### 4.4 Backend API
 
-| Method | Path                                   | Purpose                                                           |
-|--------|----------------------------------------|-------------------------------------------------------------------|
-| POST   | `/api/acmedns-accounts`                | Mint a new account (UI calls this from the provider form)         |
-| GET    | `/api/acmedns-accounts`                | List accounts in current group (no password_hash)                 |
-| DELETE | `/api/acmedns-accounts/{uuid}`         | Revoke. Sets `revoked_at`; `/update` and DNS lookups stop working |
-| GET    | `/internal/acmedns/lookup/{username}`  | `certdax-acme-server` → backend, returns hash + uuid (token-auth) |
-| POST   | `/internal/acmedns/txt/{uuid}`         | `certdax-acme-server` → backend, persists `last_txt`/`prev_txt`   |
-| GET    | `/internal/acmedns/txt/{uuid}`         | DNS handler reads the TXT to serve                                |
+| Method | Path                                              | Purpose                                                                    |
+|--------|---------------------------------------------------|----------------------------------------------------------------------------|
+| POST   | `/api/acmedns-accounts`                           | Mint a new account (UI calls this from the provider form)                  |
+| GET    | `/api/acmedns-accounts`                           | List accounts in current group (no password_hash)                          |
+| DELETE | `/api/acmedns-accounts/{uuid}`                    | Revoke. Sets `revoked_at`; `/update` and DNS lookups stop working          |
+| GET    | `/api/internal-acme/acmedns/lookup/{username}`    | `certdax-acme-server` → backend, returns argon2id hash + uuid (token-auth) |
+| POST   | `/api/internal-acme/acmedns/update`               | `certdax-acme-server` → backend, verifies credentials + persists TXT       |
+| GET    | `/api/internal-acme/acmedns/txt/{uuid}`           | DNS handler reads the current TXT slots to serve                           |
 
 ### 4.5 Provider integration
 
@@ -244,8 +244,10 @@ Drop in next to the existing `:10443` stream-server.
   layer (nginx `limit_req`). The endpoint is unauthenticated by
   default to keep parity with joohoi; deployments that prefer
   authenticated registration set `CERTDAX_ACMEDNS_REGISTER_TOKEN`.
-* **Password hashing**: argon2id with the same parameters used
-  elsewhere in CertDax (`memory=64 MiB`, `iter=3`, `parallelism=4`).
+* **Password hashing**: argon2id (`memory=64 MiB`, `time=3`,
+  `parallelism=4`) via `argon2-cffi`. The hash is verified by the
+  backend on every `/update` call; the Go resolver never sees or stores
+  password material.
 * **Revocation**: `DELETE /api/acmedns-accounts/{uuid}` sets
   `revoked_at` and immediately invalidates both `/update` calls and
   DNS responses (the handler filters revoked rows).
