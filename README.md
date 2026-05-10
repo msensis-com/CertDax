@@ -380,7 +380,7 @@ internal nameserver (BIND forward zone, Unbound local-zone, CoreDNS forward, …
 (lego reads this instead of calling `/register`, which CertDax does not expose):
 
 ```json
-// /etc/lego/acmedns.json
+// /etc/lego/acme-dns.json
 {
   "myapp.internal": {
     "username": "<KID>",
@@ -401,7 +401,7 @@ internal nameserver (BIND forward zone, Unbound local-zone, CoreDNS forward, …
 
 ```bash
 ACME_DNS_API_BASE=http://<certdax-acme-server-ip>:8053 \
-ACME_DNS_STORAGE_PATH=/etc/lego/acmedns.json \
+ACME_DNS_STORAGE_PATH=/etc/lego/acme-dns.json \
 lego \
   --server https://certdax.example.com/openbao/v1/pki_acme/acme/directory \
   --eab --kid <KID> --hmac <HMAC> \
