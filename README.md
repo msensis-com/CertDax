@@ -67,9 +67,13 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 - **ACME Protocol** — Request certificates from Let's Encrypt and other ACME-compatible CAs (DNS-01 and HTTP-01 challenges); choose between ECDSA (P-256/P-384, default) and RSA (2048/4096) per certificate
 - **Self-Signed & CA Signing** — Generate self-signed certificates, create internal CAs, and sign certificates with your own CA (ECDSA P-256 by default; P-384 and RSA available)
 - **Auto-Renewal** — Automatic certificate renewal with configurable per-certificate thresholds
-- **Deploy Agents** — Lightweight Go agents for automated certificate deployment to servers (amd64, arm64, arm, 386); agents self-update automatically when a new version is available
+- **Deploy Agents** — Lightweight Go agents for automated certificate deployment to servers (amd64, arm64, arm, 386); agents self-update automatically when a new version is available, recover their mTLS identity if the on-disk token is lost, and write a persistent on-disk log with weekly rotation
 - **Kubernetes Operator** — Helm-based operator that syncs certificates to TLS secrets, supports Traefik IngressRoute & Nginx Ingress, and can request new certificates directly from YAML CRDs
 - **Agent Groups** — Group agents and share certificates across multiple servers
+- **Internal DNS Server** — Built-in authoritative DNS server for ACME `dns-01` validation against domains you don't want to delegate to a public DNS provider, with a master enable/disable toggle in *Settings* (see [docs/internal-dns.md](docs/internal-dns.md))
+- **Internal ACME Server** — Optional CertDax-hosted ACME endpoint that lets clients (cert-manager, certbot, Caddy, ...) request certificates from your internal CAs over standard ACME, including External Account Binding (EAB). See [docs/rfcs/0002-certdax-acme-server.md](docs/rfcs/0002-certdax-acme-server.md).
+- **Auto-Grouping** — Certificates and self-signed certificates auto-group by registered domain in the dashboard for cleaner overviews of large fleets
+- **Audit Log** — Password-gated audit log of every privileged action (logins, certificate issue/renew/delete, agent enrol/revoke, settings changes) with a 5-minute idle relock
 - **DNS Providers** — Cloudflare, TransIP, Hetzner, DigitalOcean, Vultr, OVH, AWS Route 53, Google Cloud DNS, and manual validation
 - **Multi-Tenant** — Group-based resource isolation with inter-group sharing
 - **SSO / OIDC** — Single sign-on via Authentik, Keycloak, Entra ID, or any OpenID Connect provider with auto-provisioning and admin group mapping
@@ -441,6 +445,8 @@ sudo certdax-agent --uninstall   # Stop the service and remove binary, config an
 ```
 
 On Windows, run `--logs` and `--uninstall` from an **elevated PowerShell** (Run as Administrator). On Linux, both require `sudo` (or root) for `--uninstall`; `--logs` works for any user that can read the journal.
+
+In addition to the system journal / Event Log, the agent always writes a **persistent on-disk log** at `/var/log/certdax-agent.log` (Linux) or `C:\ProgramData\CertDax\logs\certdax-agent.log` (Windows). The log is rotated weekly (Sunday 02:00 local time), so `--logs` keeps working even after a service restart or a journald purge.
 
 ### Usage Without Config File
 
