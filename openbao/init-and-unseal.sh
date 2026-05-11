@@ -281,6 +281,17 @@ case "$audit_list" in
     ;;
 esac
 
+# Normalise audit.log permissions so the backend container (running
+# as a different uid) can tail it over its read-only mount. We do
+# this from the supervisor instead of declaring `mode = "0644"` in
+# the audit stanza because OpenBao validates the HCL audit config
+# against the persisted audit table on every unseal — adding a
+# field to an already-registered device makes unseal fail with
+# HTTP 500 "modifications to audit devices are not allowed".
+if [ -e "$AUDIT_LOG_PATH" ]; then
+  chmod 0644 "$AUDIT_LOG_PATH" 2>/dev/null || true
+fi
+
 # Hand the root token off to the vault-bootstrap volume. Rotated
 # every run so a stale file is never left behind.
 umask 077

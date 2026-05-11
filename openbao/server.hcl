@@ -38,18 +38,21 @@ ui = false
 // 'type' field selects the backend. The file lives on a dedicated
 // openbao-audit volume that is chowned to the openbao user by
 // the openbao-init one-shot before the server is initialised.
+//
+// IMPORTANT — do NOT add fields like `mode` or `format` here on an
+// existing install. OpenBao validates the HCL audit stanza against
+// the persisted audit table on every unseal; any field present in
+// the config that is not in the table makes unseal fail with HTTP
+// 500 "modifications to audit devices are not allowed". File
+// permissions are normalised post-unseal by openbao/init-and-unseal.sh
+// (chmod 0644 on the audit.log so the backend container can tail it
+// over the read-only mount). Audit log contents are already
+// HMAC-shrouded by OpenBao and the openbao-audit volume is only
+// mounted by the openbao server (rw) and the backend (ro) — never
+// bind-mounted to the host — so 0644 inside the volume is safe.
 audit "file" "audit-log" {
   description = "File audit device for the docker-compose deployment"
   options = {
     file_path = "/openbao/audit/audit.log"
-    // World-readable so the certdax-backend container (which runs
-    // as a different unprivileged user than the openbao server)
-    // can tail the log for the OpenBao activity dashboard. The
-    // contents are already HMAC-shrouded by OpenBao (tokens,
-    // accessors, request bodies) and the openbao-audit volume is
-    // only mounted by the openbao server (rw) and the backend (ro)
-    // — never bind-mounted to the host — so no other process on
-    // the host can reach it.
-    mode = "0644"
   }
 }
