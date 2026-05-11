@@ -118,6 +118,21 @@ wait_for_api() {
   done
 }
 
+# Variant used by the watch loop: waits indefinitely for the API to
+# come back instead of exiting. openbao container recreates and
+# transient network hiccups should NOT take the supervisor down —
+# the whole point of running it as a long-lived service is to
+# outlive openbao restarts and re-unseal afterwards.
+wait_for_api_forever() {
+  while :; do
+    body="$(seal_status_body)"
+    case "$body" in
+      *'"sealed"'*) return 0 ;;
+    esac
+    sleep 2
+  done
+}
+
 # Extract a single string field from the init JSON without depending
 # on jq. Flattens whitespace so the regex doesn't have to match
 # across pretty-printed lines.
@@ -147,6 +162,13 @@ current_sealed() {
 # or we run out of shares. Returns 0 on success, 1 if still sealed
 # afterwards. Idempotent — safe to call when already unsealed
 # (the for-loop short-circuits on the first sealed=false check).
+#
+# A single failed `bao operator unseal` call is NOT fatal: openbao
+# returns non-zero for several recoverable cases (vault was already
+# unsealed by a previous call, transient connection drop during a
+# container restart, etc.). We re-check seal-status after every
+# call so a successful-but-error-reporting threshold submit still
+# counts as success.
 apply_unseal_shares() {
   if [ ! -s "$INIT_FILE" ]; then
     log "ERROR: $INIT_FILE missing; cannot unseal"
@@ -155,11 +177,31 @@ apply_unseal_shares() {
   applied=0
   for key in $(json_unseal_keys "$INIT_FILE"); do
     [ -n "$key" ] || continue
-    [ "$(current_sealed)" = "false" ] && break
+    if [ "$(current_sealed)" = "false" ]; then
+      break
+    fi
     log "unsealing (share $((applied + 1)))..."
-    if ! bao operator unseal "$key" >/dev/null 2>&1; then
-      log "unseal call failed for share $((applied + 1)); aborting"
-      return 1
+    # Capture stderr so we surface the real reason on failure.
+    # Use a temp file because POSIX sh has no clean way to split
+    # stdout from stderr into separate variables.
+    err_file="$(mktemp 2>/dev/null || echo /tmp/openbao-unseal-err.$$)"
+    rc=0
+    bao operator unseal "$key" >/dev/null 2>"$err_file" || rc=$?
+    err="$(cat "$err_file" 2>/dev/null || true)"
+    rm -f "$err_file"
+    if [ "$rc" -ne 0 ]; then
+      # Re-check seal status: if the share happened to push us over
+      # the threshold (or another actor unsealed concurrently), the
+      # CLI may report an error even though the vault is now open.
+      if [ "$(current_sealed)" = "false" ]; then
+        log "unseal CLI returned non-zero but vault is now unsealed"
+        applied=$((applied + 1))
+        break
+      fi
+      log "unseal call failed for share $((applied + 1)) (rc=$rc): ${err:-<no stderr>}"
+      # Don't abort — try the next share. The init.json holds all
+      # shares; only $KEY_THRESHOLD of them need to succeed.
+      continue
     fi
     applied=$((applied + 1))
   done
@@ -269,7 +311,7 @@ while :; do
       # so dependents don't race ahead while we recover.
       rm -f "$READY_MARKER"
       log "openbao API unreachable; waiting for it to come back"
-      wait_for_api
+      wait_for_api_forever
       ;;
     *'"sealed":true'*)
       rm -f "$READY_MARKER"
