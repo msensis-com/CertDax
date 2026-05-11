@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-shot init + unseal + audit-enable helper for the docker-compose
+# Init + unseal + audit-enable supervisor for the docker-compose
 # openbao service.
 #
 # Lifecycle:
@@ -20,6 +20,15 @@
 #      0400) so the openbao-bootstrap container can authenticate
 #      without ever mounting /openbao/keys. The unseal key NEVER
 #      leaves /openbao/keys.
+#   6. Write /openbao/keys/ready as a healthcheck marker and stay
+#      running, polling seal-status every $UNSEAL_WATCH_INTERVAL
+#      seconds. If openbao ever re-seals (manual `bao operator seal`,
+#      crash-restart of the openbao container, host reboot bringing
+#      openbao back up before this supervisor, etc.) we reapply the
+#      stored shares automatically. This is what makes the stack
+#      survive a host reboot: openbao restarts sealed, this
+#      supervisor restarts (via `restart: unless-stopped`) and
+#      unseals it again without any operator action.
 #
 # Storage paths:
 #   /openbao/keys                Volume: openbao-keys (only this
@@ -38,15 +47,23 @@ export VAULT_ADDR
 
 KEYS_DIR="/openbao/keys"
 INIT_FILE="$KEYS_DIR/init.json"
+READY_MARKER="$KEYS_DIR/ready"
 ROOT_TOKEN_FILE="/vault-bootstrap/root_token"
 AUDIT_LOG_PATH="/openbao/audit/audit.log"
 AUDIT_DEVICE_NAME="audit-log"
 
 KEY_SHARES="${OPENBAO_KEY_SHARES:-5}"
 KEY_THRESHOLD="${OPENBAO_KEY_THRESHOLD:-3}"
+UNSEAL_WATCH_INTERVAL="${OPENBAO_UNSEAL_WATCH_INTERVAL:-15}"
 
 mkdir -p "$KEYS_DIR"
 chmod 700 "$KEYS_DIR"
+
+# Clear any stale ready marker from a previous container instance.
+# Recreated only after a successful unseal pass below, so the
+# healthcheck (which tests for this file) reports "starting" until
+# openbao is verifiably open.
+rm -f "$READY_MARKER"
 
 # Fix ownership on the openbao-managed volumes. Fresh named volumes
 # inherit root:root ownership from the host, but the openbao server
@@ -126,6 +143,35 @@ current_sealed() {
     | sed -n 's/.*"sealed":\s*\(true\|false\).*/\1/p'
 }
 
+# Apply unseal shares from $INIT_FILE until openbao reports unsealed
+# or we run out of shares. Returns 0 on success, 1 if still sealed
+# afterwards. Idempotent — safe to call when already unsealed
+# (the for-loop short-circuits on the first sealed=false check).
+apply_unseal_shares() {
+  if [ ! -s "$INIT_FILE" ]; then
+    log "ERROR: $INIT_FILE missing; cannot unseal"
+    return 1
+  fi
+  applied=0
+  for key in $(json_unseal_keys "$INIT_FILE"); do
+    [ -n "$key" ] || continue
+    [ "$(current_sealed)" = "false" ] && break
+    log "unsealing (share $((applied + 1)))..."
+    if ! bao operator unseal "$key" >/dev/null 2>&1; then
+      log "unseal call failed for share $((applied + 1)); aborting"
+      return 1
+    fi
+    applied=$((applied + 1))
+  done
+  if [ "$(current_sealed)" != "false" ]; then
+    log "ERROR: still sealed after $applied share(s); threshold is $KEY_THRESHOLD"
+    log "       Provide remaining shares manually:"
+    log "         docker compose exec openbao bao operator unseal <share>"
+    return 1
+  fi
+  return 0
+}
+
 wait_for_api
 
 initialised="$(seal_status_body \
@@ -164,21 +210,7 @@ else
 fi
 
 if [ "$(current_sealed)" = "true" ]; then
-  applied=0
-  for key in $(json_unseal_keys "$INIT_FILE"); do
-    [ -n "$key" ] || continue
-    log "unsealing (share $((applied + 1)))..."
-    if ! bao operator unseal "$key" >/dev/null 2>&1; then
-      log "unseal call failed for share $((applied + 1)); aborting"
-      exit 1
-    fi
-    applied=$((applied + 1))
-    [ "$(current_sealed)" = "false" ] && break
-  done
-  if [ "$(current_sealed)" != "false" ]; then
-    log "ERROR: still sealed after $applied share(s); threshold is $KEY_THRESHOLD"
-    log "       Provide remaining shares manually:"
-    log "         docker compose exec openbao bao operator unseal <share>"
+  if ! apply_unseal_shares; then
     exit 1
   fi
 fi
@@ -215,4 +247,48 @@ mv "$ROOT_TOKEN_FILE.tmp" "$ROOT_TOKEN_FILE"
 chmod 0400 "$ROOT_TOKEN_FILE"
 
 log "openbao is unsealed, audit logging is on, root token handed off"
+
+# Publish the ready marker AFTER the bootstrap handoff is on disk;
+# the healthcheck below tests for this file so dependent services
+# only proceed once everything is in place.
+: > "$READY_MARKER"
+chmod 0444 "$READY_MARKER"
 log "ready"
+
+# Stay running and re-unseal whenever openbao gets sealed again.
+# Host reboots, manual `bao operator seal`, and container crash
+# loops all leave openbao sealed; without this watcher the operator
+# would have to run `init-and-unseal.sh` by hand every time.
+log "entering unseal watch loop (interval ${UNSEAL_WATCH_INTERVAL}s)"
+while :; do
+  sleep "$UNSEAL_WATCH_INTERVAL"
+  body="$(seal_status_body)"
+  case "$body" in
+    "")
+      # API unreachable (openbao restarting). Drop the ready marker
+      # so dependents don't race ahead while we recover.
+      rm -f "$READY_MARKER"
+      log "openbao API unreachable; waiting for it to come back"
+      wait_for_api
+      ;;
+    *'"sealed":true'*)
+      rm -f "$READY_MARKER"
+      log "openbao is sealed again; re-applying unseal shares"
+      if apply_unseal_shares; then
+        : > "$READY_MARKER"
+        chmod 0444 "$READY_MARKER"
+        log "re-unseal complete"
+      else
+        log "re-unseal failed; will retry on next tick"
+      fi
+      ;;
+    *)
+      # Healthy + unsealed. Make sure the marker exists (could have
+      # been deleted by an operator or a previous failed pass).
+      if [ ! -e "$READY_MARKER" ]; then
+        : > "$READY_MARKER"
+        chmod 0444 "$READY_MARKER"
+      fi
+      ;;
+  esac
+done

@@ -102,17 +102,21 @@ services:
         max-size: "10m"
         max-file: "5"
 
-  # One-shot init/unseal helper. Initialises openbao on first boot
+  # Init/unseal supervisor. On first boot it initialises openbao
   # (writes the unseal key + root token to the openbao-keys volume,
-  # enables the file audit device) and unseals on every restart.
-  # Idempotent. See openbao/init-and-unseal.sh.
+  # enables the file audit device). After that it stays running and
+  # re-unseals on every host reboot or manual seal — without this
+  # supervisor the stack does not survive `reboot` because openbao
+  # uses Shamir unseal (no cloud KMS auto-unseal in the compose
+  # shape) and would come back sealed, taking the backend down with
+  # it. Idempotent. See openbao/init-and-unseal.sh.
   #
   # The root token is handed off to openbao-bootstrap via a tiny,
   # short-lived file in the shared vault-bootstrap volume. The unseal
   # key never leaves openbao-keys.
   openbao-init:
     image: openbao/openbao:latest
-    restart: "no"
+    restart: unless-stopped
     user: "0:0"
     entrypoint: ["/bin/sh", "/openbao/scripts/init-and-unseal.sh"]
     environment:
@@ -127,6 +131,19 @@ services:
     depends_on:
       openbao:
         condition: service_healthy
+    healthcheck:
+      # The supervisor writes /openbao/keys/ready after a successful
+      # init + unseal + audit + root-token-handoff pass, and removes
+      # it whenever openbao re-seals or becomes unreachable. Using a
+      # file marker (instead of calling `bao status`) keeps the
+      # healthcheck cheap and lets dependents block on
+      # `service_healthy` until the bootstrap surface is actually
+      # usable.
+      test: ["CMD-SHELL", "test -f /openbao/keys/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+      start_period: 30s
     # openbao-init runs as root by design (user: "0:0" above) so it
     # can chmod/chown the keys volume; we still drop everything that
     # is not needed by the entrypoint + bao CLI.
@@ -184,7 +201,7 @@ services:
       openbao:
         condition: service_healthy
       openbao-init:
-        condition: service_completed_successfully
+        condition: service_healthy
     logging:
       driver: json-file
       options:

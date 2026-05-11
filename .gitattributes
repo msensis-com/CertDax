@@ -1,0 +1,10 @@
+# Force LF for files that are executed inside Linux containers (e.g.
+# bind-mounted into the openbao busybox image). Without this a clone
+# on a Windows host converts these to CRLF and `sh` fails with
+# "illegal option -" / ": not found" the moment it hits a continued
+# line ending in \r. The Compose stack mounts these directly from
+# the working tree, so the host's checkout encoding matters.
+*.sh         text eol=lf
+*.bash       text eol=lf
+Dockerfile   text eol=lf
+*.hcl        text eol=lf
