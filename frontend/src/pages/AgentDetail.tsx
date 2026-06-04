@@ -81,6 +81,9 @@ export default function AgentDetailPage() {
   // Live logs modal
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
+  const [logMode, setLogMode] = useState<'live' | 'history'>('live');
+  const [historyLogs, setHistoryLogs] = useState<Array<{ timestamp: string; line: string }>>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [copied, setCopied] = useState('');
   const logContainerRef = useRef<HTMLDivElement>(null);
   const prevLogCountRef = useRef(0);
@@ -154,6 +157,21 @@ export default function AgentDetailPage() {
     }
     prevLogCountRef.current = newCount;
   }, [agent?.recent_logs, autoScroll]);
+
+  const loadLogHistory = async () => {
+    if (!id) return;
+    setHistoryLoading(true);
+    try {
+      const { data } = await api.get(`/agents/${id}/logs/history`, {
+        params: { hours: 48, limit: 5000 },
+      });
+      setHistoryLogs(Array.isArray(data?.items) ? data.items : []);
+    } catch {
+      setHistoryLogs([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
 
   // When a cert we were tracking (in deletingKeys) disappears from
   // assigned_certificates, the agent has confirmed removal.  Show a brief
@@ -510,7 +528,10 @@ export default function AgentDetailPage() {
         </div>
         <div className="flex items-center gap-2 mt-3 ml-11">
           <button
-            onClick={() => setShowLogsModal(true)}
+            onClick={() => {
+              setLogMode('live');
+              setShowLogsModal(true);
+            }}
             className="flex items-center gap-1.5 px-3 py-1.5 text-slate-600 border border-slate-200 rounded-lg hover:bg-slate-50 text-sm font-medium"
           >
             <ScrollText className="w-4 h-4" />
@@ -1191,22 +1212,42 @@ export default function AgentDetailPage() {
                 <ScrollText className="w-4 h-4 text-emerald-400" />
                 Live Logs — {agent.name}
                 <span className="text-xs text-slate-500">
-                  ({agent.recent_logs?.length || 0} lines)
+                  ({logMode === 'live' ? (agent.recent_logs?.length || 0) : historyLogs.length} lines)
                 </span>
               </h2>
               <div className="flex items-center gap-4">
+                <div className="flex items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5">
+                  <button
+                    onClick={() => setLogMode('live')}
+                    className={`px-2 py-1 text-[11px] rounded ${logMode === 'live' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
+                  >
+                    Live
+                  </button>
+                  <button
+                    onClick={() => {
+                      setLogMode('history');
+                      if (historyLogs.length === 0) loadLogHistory();
+                    }}
+                    className={`px-2 py-1 text-[11px] rounded ${logMode === 'history' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
+                  >
+                    Last 48h
+                  </button>
+                </div>
                 <label className="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={autoScroll}
                     onChange={(e) => setAutoScroll(e.target.checked)}
+                    disabled={logMode !== 'live'}
                     className="rounded border-slate-600 bg-slate-800 text-emerald-500 focus:ring-emerald-500 focus:ring-offset-0"
                   />
                   Auto-scroll
                 </label>
                 <button
                   onClick={() => {
-                    const text = (agent.recent_logs || []).join('\n');
+                    const text = logMode === 'live'
+                      ? (agent.recent_logs || []).join('\n')
+                      : historyLogs.map((l) => `${l.timestamp} ${l.line}`).join('\n');
                     copyToClipboard(text, 'logs');
                   }}
                   className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1"
@@ -1227,7 +1268,29 @@ export default function AgentDetailPage() {
               ref={logContainerRef}
               className="overflow-auto flex-1 p-4 font-mono text-xs leading-5"
             >
-              {agent.recent_logs && agent.recent_logs.length > 0 ? (
+              {logMode === 'history' ? (
+                historyLoading ? (
+                  <div className="text-slate-500 text-center py-12">Loading last 48 hours…</div>
+                ) : historyLogs.length > 0 ? (
+                  historyLogs.map((entry, i) => {
+                    const line = `${entry.timestamp} ${entry.line}`;
+                    const isError = /\bERROR\b/i.test(line);
+                    const isWarn = /\bWARN\b/i.test(line);
+                    return (
+                      <div
+                        key={i}
+                        className={isError ? 'text-red-400' : isWarn ? 'text-amber-400' : 'text-slate-300'}
+                      >
+                        {line}
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="text-slate-500 text-center py-12">
+                    No historical logs for the last 48 hours.
+                  </div>
+                )
+              ) : agent.recent_logs && agent.recent_logs.length > 0 ? (
                 agent.recent_logs.map((line, i) => {
                   const isError = /\bERROR\b/i.test(line);
                   const isWarn = /\bWARN\b/i.test(line);
