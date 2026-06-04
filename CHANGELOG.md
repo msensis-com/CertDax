@@ -1,5 +1,23 @@
 # Changelog
 
+## v2.42.0 — 2026-06-04
+
+### 🐛 Fixes
+- fix(auth): clear legacy pre-OpenBao TOTP enrolments so users re-enrol (848b202b4)
+- fix(compose): drop deploy.restart_policy so backend actually restarts on reboot (9217e4f86)
+- fix(openbao): drop mode option from audit stanza so existing installs can unseal (5630a5275)
+- fix(openbao): don't abort the unseal supervisor on a single failed share (0caed3d2c)
+- fix(openbao): auto-unseal after host reboot so the backend comes back online (d150c2792)
+
+### 🏗️ Chores & maintenance
+- docs: add Let's Encrypt via CertDax acme-dns (joohoi UUID mode) guide (fc20dbeaf)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.41.1...v2.42.0)
+
+---
+
+
 ## v2.41.2 — 2026-05-11
 
 ### 🐛 Fixes
