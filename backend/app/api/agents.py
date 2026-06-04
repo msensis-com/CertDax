@@ -1019,6 +1019,10 @@ rm -f "${{CA_CERT_FILE}}"
 # Create config + state dirs
 mkdir -p "${{CONFIG_DIR}}" "${{STATE_DIR}}"
 chmod 700 "${{STATE_DIR}}"
+# Fresh enrolment bundle implies fresh Vault/AppRole identity.
+# Remove stale state from previous installs so the agent does not
+# reuse an old cached vault_token/cert pair bound to an outdated role.
+rm -f "${{STATE_DIR}}/vault_token" "${{STATE_DIR}}/cert.pem" "${{STATE_DIR}}/cert.key" "${{STATE_DIR}}/cert.serial" "${{STATE_DIR}}/ca.pem"
 cat > "${{CONFIG_DIR}}/config.yaml" <<YAML
 backend_url: "${{API_URL}}"
 agent_id: {agent_id}
@@ -1584,6 +1588,14 @@ Write-Host "   Binary downloaded to $BinaryPath" -ForegroundColor Green
 # Step 3 – Write configuration file
 Write-Host "[3/4] Writing configuration..." -ForegroundColor Yellow
 New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+# Fresh enrolment bundle implies fresh Vault/AppRole identity.
+# Remove stale state from previous installs so the agent does not
+# reuse an old cached vault_token/cert pair bound to an outdated role.
+Remove-Item -Path "$StateDir\\vault_token" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$StateDir\\cert.pem" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$StateDir\\cert.key" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$StateDir\\cert.serial" -Force -ErrorAction SilentlyContinue
+Remove-Item -Path "$StateDir\\ca.pem" -Force -ErrorAction SilentlyContinue
 @"
 backend_url: "$ApiUrl"
 agent_id: $AgentId
