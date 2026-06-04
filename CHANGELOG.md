@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.2 — 2026-06-04
+
+### ✨ Features
+- feat(agent-logs): add 48h browser history with live default (75429b077)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.1...v2.42.2)
+
+---
+
+
 ## v2.42.1 — 2026-06-04
 
 ### 🐛 Fixes
