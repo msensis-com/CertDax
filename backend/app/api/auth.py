@@ -397,7 +397,10 @@ def _verify_totp_code(secret: str, code: str) -> bool:
     code = (code or "").strip().replace(" ", "")
     if not code.isdigit() or len(code) != 6:
         return False
-    return pyotp.TOTP(secret).verify(code, valid_window=1)
+    # Clamp to a small safe range so misconfigured env values cannot
+    # accidentally make verification too permissive.
+    window = max(0, min(int(settings.TOTP_VALID_WINDOW), 3))
+    return pyotp.TOTP(secret).verify(code, valid_window=window)
 
 
 @router.post("/totp/setup", response_model=TOTPSetupResponse)
