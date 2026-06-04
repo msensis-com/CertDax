@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.5 — 2026-06-04
+
+### 🐛 Fixes
+- fix(windows-agent): make service upgrade start more reliable (bd832515e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.4...v2.42.5)
+
+---
+
+
 ## v2.42.4 — 2026-06-04
 
 ### 🐛 Fixes
