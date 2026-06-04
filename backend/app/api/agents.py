@@ -1496,6 +1496,26 @@ $ConfigPath = "$InstallDir\\config.yaml"
 $StateDir   = "$InstallDir\\state"
 $ServiceName = "CertDaxAgent"
 
+function Wait-ServiceStopped([string]$Name, [int]$TimeoutSec = 30) {{
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {{
+        $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        if (-not $svc -or $svc.Status -eq 'Stopped') {{ return $true }}
+        Start-Sleep -Milliseconds 500
+    }}
+    return $false
+}}
+
+function Wait-ServiceDeleted([string]$Name, [int]$TimeoutSec = 30) {{
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {{
+        $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
+        if (-not $svc) {{ return $true }}
+        Start-Sleep -Milliseconds 500
+    }}
+    return $false
+}}
+
 Write-Host "CertDax Agent Installer" -ForegroundColor Cyan
 Write-Host "=========================" -ForegroundColor Cyan
 Write-Host "Agent: $AgentName"
@@ -1554,7 +1574,9 @@ $existingService = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($existingService) {{
     Write-Host "   Existing service found — stopping before upgrade..." -ForegroundColor Yellow
     Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
+    if (-not (Wait-ServiceStopped -Name $ServiceName -TimeoutSec 30)) {{
+        Write-Host "   WARN: Service did not fully stop within timeout; continuing upgrade." -ForegroundColor DarkYellow
+    }}
 }}
 Invoke-WebRequest -Uri $BinaryUrl -Headers $headers -OutFile $BinaryPath
 Write-Host "   Binary downloaded to $BinaryPath" -ForegroundColor Green
@@ -1582,7 +1604,9 @@ if ($existingService) {{
     Write-Host "[4/4] Re-registering Windows service (upgrade)..." -ForegroundColor Yellow
     Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
     sc.exe delete $ServiceName | Out-Null
-    Start-Sleep -Seconds 2
+    if (-not (Wait-ServiceDeleted -Name $ServiceName -TimeoutSec 30)) {{
+        throw "Service '$ServiceName' could not be deleted in time (likely marked-for-delete or still locked)."
+    }}
 }} else {{
     Write-Host "[4/4] Installing Windows service..." -ForegroundColor Yellow
 }}
@@ -1594,7 +1618,23 @@ New-Service -Name $ServiceName `
 # Configure recovery: restart after 30 s on 1st, 2nd, and subsequent failures.
 # Reset the failure count after 1 day of clean uptime.
 sc.exe failure $ServiceName reset= 86400 actions= restart/30000/restart/30000/restart/30000 | Out-Null
-Start-Service -Name $ServiceName
+for ($attempt = 1; $attempt -le 3; $attempt++) {{
+    try {{
+        Start-Service -Name $ServiceName -ErrorAction Stop
+        break
+    }} catch {{
+        if ($attempt -eq 3) {{
+            & sc.exe query $ServiceName | Out-Host
+            if (Test-Path "$InstallDir\\logs\\certdax-agent.log") {{
+                Write-Host "---- Last agent log lines ----" -ForegroundColor DarkYellow
+                Get-Content -Path "$InstallDir\\logs\\certdax-agent.log" -Tail 40 -ErrorAction SilentlyContinue | Out-Host
+                Write-Host "------------------------------" -ForegroundColor DarkYellow
+            }}
+            throw
+        }}
+        Start-Sleep -Seconds 2
+    }}
+}}
 Write-Host "   Service '$ServiceName' installed and started." -ForegroundColor Green
 
 # Write uninstall helper script
