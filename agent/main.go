@@ -1096,8 +1096,13 @@ func (a *Agent) applyUpdate(latest string) {
 		latest = "newer"
 	}
 	log.Printf("[INFO] Update available: %s -> %s, downloading...", version, latest)
+	// Flush this update-intent log line to the backend before we
+	// potentially restart. Without this, the line can stay only in the
+	// local ring buffer and never reach the 48h history view.
+	_ = a.heartbeat()
 	if err := a.performUpdate(); err != nil {
 		log.Printf("[ERROR] Self-update failed: %v", err)
+		_ = a.heartbeat()
 	}
 }
 
@@ -1179,6 +1184,9 @@ func (a *Agent) performUpdate() error {
 	}
 
 	log.Printf("[INFO] New binary downloaded, replacing %s...", executable)
+	// Flush the download-complete line before restart so it appears in
+	// server-side historical logs as well.
+	_ = a.heartbeat()
 	return restartWithNewBinary(executable, tmpPath)
 }
 
