@@ -108,18 +108,21 @@ def _policy_hcl(agent_id: int) -> str:
     """
     cn = common_name_for(agent_id)
     pki = settings.VAULT_PKI_MOUNT
+    # NOTE on allowed_parameters: OpenBao/Vault denies a request when it
+    # carries ANY parameter that is not listed here. The agent always
+    # sends ``ttl`` (see vault.go IssueCert), so ``ttl`` MUST be present.
+    # An empty value list ("ttl" = []) permits any value while the PKI
+    # role still enforces the real max_ttl ceiling — this keeps support
+    # for non-standard cert_ttl values without a brittle hardcoded list.
     return f"""
 path "{pki}/issue/agent" {{
   capabilities = ["update"]
   allowed_parameters = {{
     "common_name" = ["{cn}"]
+    "ttl"         = []
     "format"      = ["pem", "der"]
     "private_key_format" = ["der", "pkcs8"]
   }}
-  # "ttl" is intentionally not restricted here: the PKI role itself
-  # enforces the max_ttl ceiling (72h), so adding a fixed whitelist
-  # here would silently break agents whose cert_ttl config diverges
-  # from the hardcoded list (e.g. "8h" or "48h").
 }}
 
 path "auth/token/renew-self" {{ capabilities = ["update"] }}
