@@ -113,10 +113,13 @@ path "{pki}/issue/agent" {{
   capabilities = ["update"]
   allowed_parameters = {{
     "common_name" = ["{cn}"]
-    "ttl"         = ["24h", "12h", "6h", "1h"]
     "format"      = ["pem", "der"]
     "private_key_format" = ["der", "pkcs8"]
   }}
+  # "ttl" is intentionally not restricted here: the PKI role itself
+  # enforces the max_ttl ceiling (72h), so adding a fixed whitelist
+  # here would silently break agents whose cert_ttl config diverges
+  # from the hardcoded list (e.g. "8h" or "48h").
 }}
 
 path "auth/token/renew-self" {{ capabilities = ["update"] }}

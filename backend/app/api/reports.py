@@ -108,24 +108,20 @@ def list_report_periods(
         local = ts.astimezone(tz)
         seen.add((local.year, local.month))
 
-    for (issued, renewed, updated, expires) in db.query(
+    for (issued, renewed, updated) in db.query(
         Certificate.issued_at,
         Certificate.last_renewal_attempt,
         Certificate.updated_at,
-        Certificate.expires_at,
     ).all():
         _add(issued)
         _add(renewed)
         _add(updated)
-        _add(expires)
-    for (issued, renewed, expires) in db.query(
+    for (issued, renewed) in db.query(
         SelfSignedCertificate.issued_at,
         SelfSignedCertificate.last_renewal_attempt,
-        SelfSignedCertificate.expires_at,
     ).all():
         _add(issued)
         _add(renewed)
-        _add(expires)
     for (deployed, created) in db.query(
         CertificateDeployment.deployed_at,
         CertificateDeployment.created_at,
