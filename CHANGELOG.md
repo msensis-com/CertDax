@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.1 — 2026-06-04
+
+### 🐛 Fixes
+- fix(reports,agent): tighten report periods and relax agent cert ttl policy (3c9c3471f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.0...v2.42.1)
+
+---
+
+
 ## v2.42.0 — 2026-06-04
 
 ### 🐛 Fixes
