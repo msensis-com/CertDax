@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.7 — 2026-06-04
+
+### 🐛 Fixes
+- fix(agent-install): clear stale state before re-enrol on upgrade (ab5a19e5e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.6...v2.42.7)
+
+---
+
+
 ## v2.42.6 — 2026-06-04
 
 ### 🐛 Fixes
