@@ -1226,7 +1226,7 @@ export default function AgentDetailPage() {
                   <button
                     onClick={() => {
                       setLogMode('history');
-                      if (historyLogs.length === 0) loadLogHistory();
+                      loadLogHistory();
                     }}
                     className={`px-2 py-1 text-[11px] rounded ${logMode === 'history' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
                   >
