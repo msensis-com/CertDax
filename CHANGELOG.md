@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.4 — 2026-06-04
+
+### 🐛 Fixes
+- fix(agent-logs): flush update logs before self-restart (2a8f765a7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.3...v2.42.4)
+
+---
+
+
 ## v2.42.3 — 2026-06-04
 
 ### 🐛 Fixes
