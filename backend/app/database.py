@@ -1,7 +1,11 @@
+import logging
+
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 connect_args = {}
 if settings.DATABASE_URL.startswith("sqlite"):
@@ -357,6 +361,36 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE users ADD COLUMN notify_browser BOOLEAN NOT NULL DEFAULT TRUE"
                 ))
+
+        # Self-heal pre-OpenBao TOTP enrolments. Before OpenBao Phase 2
+        # the TOTP secret was Fernet-encrypted and stored directly in
+        # ``totp_secret_encrypted``. Phase 2 moved secrets into OpenBao
+        # KV and now stores only the vault path ("app/totp/<id>") in this
+        # column, but shipped no data migration -- and the old Fernet key
+        # and decrypt() were removed, so the legacy ciphertext is
+        # unrecoverable. A row still holding a legacy (non-path) value
+        # can never be verified against KV, so the login flow routes the
+        # user to the verify screen and rejects every code, locking them
+        # out. Clear those rows so the affected users are sent through a
+        # fresh TOTP enrolment on their next login. Idempotent: once the
+        # legacy rows are cleared there is nothing left to match.
+        if "totp_secret_encrypted" in existing_cols and "totp_enabled" in existing_cols:
+            with engine.begin() as conn:
+                result = conn.execute(
+                    text(
+                        "UPDATE users SET totp_enabled = FALSE, "
+                        "totp_secret_encrypted = NULL "
+                        "WHERE totp_secret_encrypted IS NOT NULL "
+                        "AND totp_secret_encrypted NOT LIKE :path_prefix"
+                    ),
+                    {"path_prefix": "app/totp/%"},
+                )
+                if result.rowcount:
+                    logger.warning(
+                        "Cleared %d legacy (pre-OpenBao) TOTP enrolment(s); "
+                        "affected users must re-enrol on next login.",
+                        result.rowcount,
+                    )
 
     # --- Auto-renewal & threshold migration ---
     if "certificates" in existing_tables:
