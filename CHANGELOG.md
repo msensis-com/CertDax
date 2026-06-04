@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.6 — 2026-06-04
+
+### 🐛 Fixes
+- fix(auth): make TOTP verification window configurable (3a0eab28d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.5...v2.42.6)
+
+---
+
+
 ## v2.42.5 — 2026-06-04
 
 ### 🐛 Fixes
