@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.8 — 2026-06-04
+
+### 🐛 Fixes
+- fix(agent-enrolment): re-allow ttl param in Vault issue policy (cca9becbc)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.7...v2.42.8)
+
+---
+
+
 ## v2.42.7 — 2026-06-04
 
 ### 🐛 Fixes
