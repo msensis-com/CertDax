@@ -12,6 +12,7 @@ from app.api.deps import get_current_user, resolve_user_from_raw_token, visible_
 _optional_bearer = HTTPBearer(auto_error=False)
 from app.config import settings
 from app.database import get_db
+from app.models.agent_log import AgentLog
 from app.models.certificate import Certificate
 from app.models.deployment import AgentCertificate, CertificateDeployment, DeploymentTarget
 from app.models.agent_group import AgentGroup, AgentGroupMember
@@ -457,6 +458,45 @@ def get_agent(
     resp.agent_groups = group_refs
 
     return resp
+
+
+@router.get("/{agent_id}/logs/history")
+def get_agent_log_history(
+    agent_id: int,
+    hours: int = Query(default=48, ge=1, le=168),
+    limit: int = Query(default=5000, ge=100, le=20000),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    target = db.query(DeploymentTarget).filter(
+        DeploymentTarget.id == agent_id,
+        DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+    ).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    rows = (
+        db.query(AgentLog)
+        .filter(
+            AgentLog.target_id == agent_id,
+            AgentLog.timestamp >= cutoff,
+        )
+        .order_by(AgentLog.timestamp.asc(), AgentLog.id.asc())
+        .limit(limit)
+        .all()
+    )
+    return {
+        "hours": hours,
+        "count": len(rows),
+        "items": [
+            {
+                "timestamp": r.timestamp,
+                "line": r.line,
+            }
+            for r in rows
+        ],
+    }
 
 
 @router.put("/{agent_id}", response_model=DeploymentTargetResponse)

@@ -587,6 +587,24 @@ def _migrate_db():
                 )
             """))
 
+    # --- Agent logs history table ---
+    if "agent_logs" not in existing_tables:
+        if _is_sqlite:
+            pk_def = "id INTEGER PRIMARY KEY"
+        else:
+            pk_def = "id SERIAL PRIMARY KEY"
+        with engine.begin() as conn:
+            conn.execute(text(f"""
+                CREATE TABLE agent_logs (
+                    {pk_def},
+                    target_id INTEGER NOT NULL REFERENCES deployment_targets(id) ON DELETE CASCADE,
+                    timestamp TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    line TEXT NOT NULL
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_agent_logs_target_id ON agent_logs(target_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_agent_logs_timestamp ON agent_logs(timestamp)"))
+
     # --- ACME EAB: encrypted HMAC for re-display (RFC 0002) ---
     if "acme_eab_credentials" in inspector.get_table_names():
         existing_cols = {c["name"] for c in inspector.get_columns("acme_eab_credentials")}

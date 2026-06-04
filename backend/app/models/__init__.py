@@ -25,6 +25,7 @@ from app.models.dns_zone import DnsZone, DnsRecord
 from app.models.openbao_event import OpenBaoEvent, OpenBaoAuditCursor
 from app.models.domain_ownership import DomainOwnershipToken
 from app.models.acmedns_account import AcmeDnsAccount
+from app.models.agent_log import AgentLog
 
 __all__ = [
     "Group",
@@ -59,4 +60,5 @@ __all__ = [
     "OpenBaoAuditCursor",
     "DomainOwnershipToken",
     "AcmeDnsAccount",
+    "AgentLog",
 ]

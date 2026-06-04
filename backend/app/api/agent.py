@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -9,6 +9,7 @@ from app.api.deps import get_agent_target
 from app.config import settings
 from app.database import get_db
 from app.models.certificate import Certificate
+from app.models.agent_log import AgentLog
 from app.models.deployment import AgentCertificate, CertificateDeployment, DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
 from app.schemas.deployment import (
@@ -20,6 +21,24 @@ from app.services import secret_store
 import base64
 
 router = APIRouter()
+
+
+def _new_log_lines(previous: list[str], current: list[str]) -> list[str]:
+    """Return only the lines newly appended to ``current`` vs ``previous``.
+
+    The agent sends a rolling recent-logs window on every heartbeat, so
+    subsequent payloads overlap heavily. We find the longest suffix/prefix
+    overlap and keep only the non-overlapping tail.
+    """
+    if not current:
+        return []
+    if not previous:
+        return current
+    max_overlap = min(len(previous), len(current))
+    for overlap in range(max_overlap, 0, -1):
+        if previous[-overlap:] == current[:overlap]:
+            return current[overlap:]
+    return current
 
 
 @router.post("/heartbeat")
@@ -45,7 +64,28 @@ def agent_heartbeat(
         target.agent_ip = client_ip
     if req.recent_logs is not None:
         import json
-        target.recent_logs = json.dumps(req.recent_logs[-200:])
+
+        incoming = req.recent_logs[-200:]
+        previous: list[str] = []
+        if target.recent_logs:
+            try:
+                parsed = json.loads(target.recent_logs)
+                if isinstance(parsed, list):
+                    previous = [str(v) for v in parsed]
+            except Exception:
+                previous = []
+
+        for line in _new_log_lines(previous, incoming):
+            db.add(AgentLog(target_id=target.id, line=line))
+
+        # Keep only 48h of history for browser lookback.
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+        db.query(AgentLog).filter(
+            AgentLog.target_id == target.id,
+            AgentLog.timestamp < cutoff,
+        ).delete(synchronize_session=False)
+
+        target.recent_logs = json.dumps(incoming)
     # Best-effort cleanup of the previous-generation AppRole once the
     # rotation grace window has elapsed. The agent reaching us here
     # already has a working mTLS cert, which means it consumed the new
