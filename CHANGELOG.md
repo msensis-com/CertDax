@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.3 — 2026-06-04
+
+### 🐛 Fixes
+- fix(agent-logs): refresh 48h history on tab switch (63cc476fc)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.2...v2.42.3)
+
+---
+
+
 ## v2.42.2 — 2026-06-04
 
 ### ✨ Features
