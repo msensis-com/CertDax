@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     # they have a different policy.
     JWT_EXPIRY_MINUTES: int = 60
 
+    # TOTP verification tolerance in 30-second steps.
+    # 1 means current step plus +/-1 adjacent step (~90s total window),
+    # 2 means +/-2 steps (~150s total). A slightly wider window helps
+    # with occasional device/server clock drift at code-boundary moments.
+    TOTP_VALID_WINDOW: int = 2
+
     # ACME
     ACME_CONTACT_EMAIL: str = ""
 
