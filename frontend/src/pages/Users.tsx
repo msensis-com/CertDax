@@ -610,7 +610,7 @@ export default function Users() {
                     className="px-6 py-4 cursor-pointer"
                     onClick={() => setViewingUser(user)}
                   >
-                    <div className="group flex w-full items-center gap-3 rounded-lg -m-2 px-2 py-2 text-left transition-colors hover:bg-slate-100/80">
+                    <div className="group flex w-full items-center gap-3 rounded-lg -m-2 px-2 py-2 text-left transition-colors">
                       {user.profile_image ? (
                         <img
                           src={user.profile_image}
