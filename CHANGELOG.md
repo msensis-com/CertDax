@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.47.0 — 2026-06-07
+
+### ✨ Features
+- feat(users,auth): admin passkey reset, SSO MFA bypass, user detail panel (689b7b574)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.46.0...v2.47.0)
+
+---
+
+
 ## v2.46.0 — 2026-06-07
 
 ### ✨ Features
