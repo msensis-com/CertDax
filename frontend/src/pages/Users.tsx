@@ -9,6 +9,8 @@ import {
   Shield,
   Share2,
   ShieldOff,
+  KeyRound,
+  Info,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User, Group, GroupShare } from '../types';
@@ -38,6 +40,9 @@ export default function Users() {
   const [shareTargetGroupId, setShareTargetGroupId] = useState<number | ''>('');
   const [shareResourceType, setShareResourceType] = useState('certificates');
   const [shareError, setShareError] = useState('');
+
+  // User detail panel
+  const [viewingUser, setViewingUser] = useState<User | null>(null);
 
   const RESOURCE_TYPE_LABELS: Record<string, string> = {
     certificates: 'Certificates',
@@ -146,6 +151,24 @@ export default function Users() {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { detail?: string } } };
         setError(axiosErr.response?.data?.detail || 'Unable to reset TOTP');
+      }
+    }
+  };
+
+  const handleResetPasskeys = async (user: User) => {
+    if (!confirm(
+      `Reset passkeys for "${user.username}"?\n\n` +
+      `All of their registered passkeys will be removed. Use this when a user ` +
+      `is locked out after losing every device that held a passkey. They can ` +
+      `register new passkeys after their next login.`
+    )) return;
+    try {
+      await api.post(`/users/${user.id}/passkeys/reset`);
+      fetchData();
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'Unable to reset passkeys');
       }
     }
   };
@@ -588,17 +611,34 @@ export default function Users() {
                         <img
                           src={user.profile_image}
                           alt={user.username}
-                          className="w-8 h-8 rounded-full object-cover"
+                          className="w-8 h-8 rounded-full object-cover cursor-pointer"
+                          onClick={() => setViewingUser(user)}
                         />
                       ) : (
-                        <div className="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center">
+                        <div
+                          className="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center cursor-pointer"
+                          onClick={() => setViewingUser(user)}
+                        >
                           <span className="text-sm font-medium text-slate-600">
                             {user.username.charAt(0).toUpperCase()}
                           </span>
                         </div>
                       )}
                       <div className="min-w-0">
-                        <div className="font-medium text-slate-900">{user.username}</div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setViewingUser(user)}
+                            className="font-medium text-slate-900 hover:text-emerald-600 transition-colors text-left"
+                          >
+                            {user.username}
+                          </button>
+                          {user.oidc_managed && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-medium uppercase tracking-wide">
+                              SSO
+                            </span>
+                          )}
+                        </div>
                         {user.bio && (
                           <p
                             className="text-xs text-slate-500 mt-0.5 max-w-xs truncate"
@@ -640,19 +680,37 @@ export default function Users() {
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
-                      <button
-                        onClick={() => handleResetTotp(user)}
-                        className={`transition-colors ${user.totp_enabled ? 'text-amber-500 hover:text-amber-600' : 'text-slate-300 hover:text-slate-500'}`}
-                        title={user.totp_enabled ? 'Reset TOTP (user will re-enrol on next login)' : 'TOTP not enrolled — click to clear any pending setup'}
-                      >
-                        <ShieldOff className="w-4 h-4" />
-                      </button>
+                      {!user.oidc_managed && (
+                        <>
+                          <button
+                            onClick={() => handleResetTotp(user)}
+                            className={`transition-colors ${user.totp_enabled ? 'text-amber-500 hover:text-amber-600' : 'text-slate-300 hover:text-slate-500'}`}
+                            title={user.totp_enabled ? 'Reset TOTP (user will re-enrol on next login)' : 'TOTP not enrolled — click to clear any pending setup'}
+                          >
+                            <ShieldOff className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleResetPasskeys(user)}
+                            className="text-slate-400 hover:text-amber-600 transition-colors"
+                            title="Reset passkeys (removes all of the user's passkeys)"
+                          >
+                            <KeyRound className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                       <button
                         onClick={() => handleDeleteUser(user)}
                         className="text-slate-400 hover:text-red-500 transition-colors"
                         title="Delete"
                       >
                         <Trash2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setViewingUser(user)}
+                        className="text-slate-400 hover:text-blue-500 transition-colors"
+                        title="View profile"
+                      >
+                        <Info className="w-4 h-4" />
                       </button>
                     </div>
                   </td>
@@ -669,6 +727,143 @@ export default function Users() {
           </table>
         </div>
       </div>
+
+      {/* User detail slide-over */}
+      {viewingUser && (
+        <div className="fixed inset-0 z-50 flex">
+          {/* Backdrop */}
+          <div
+            className="flex-1 bg-black/40"
+            onClick={() => setViewingUser(null)}
+          />
+          {/* Panel */}
+          <div className="w-full max-w-md bg-white shadow-xl flex flex-col overflow-y-auto">
+            {/* Header */}
+            <div className="p-6 border-b border-slate-200 flex items-start justify-between">
+              <div className="flex items-center gap-4">
+                {viewingUser.profile_image ? (
+                  <img
+                    src={viewingUser.profile_image}
+                    alt={viewingUser.username}
+                    className="w-14 h-14 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center">
+                    <span className="text-xl font-semibold text-emerald-700">
+                      {viewingUser.username.charAt(0).toUpperCase()}
+                    </span>
+                  </div>
+                )}
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-semibold text-slate-900">
+                      {viewingUser.display_name || viewingUser.username}
+                    </h3>
+                    {viewingUser.oidc_managed && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-medium uppercase tracking-wide">
+                        SSO
+                      </span>
+                    )}
+                  </div>
+                  {viewingUser.display_name && (
+                    <p className="text-sm text-slate-500">@{viewingUser.username}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                onClick={() => setViewingUser(null)}
+                className="text-slate-400 hover:text-slate-600 transition-colors mt-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-6 space-y-5 flex-1">
+              {/* Contact */}
+              <div>
+                <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Contact</p>
+                <p className="text-sm text-slate-700">{viewingUser.email}</p>
+              </div>
+
+              {/* Role & group */}
+              <div className="flex gap-4">
+                <div className="flex-1">
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Role</p>
+                  {viewingUser.is_admin ? (
+                    <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-1 rounded-full">
+                      <Shield className="w-3 h-3" />
+                      Admin
+                    </span>
+                  ) : (
+                    <span className="text-sm text-slate-600">User</span>
+                  )}
+                </div>
+                {viewingUser.group_name && (
+                  <div className="flex-1">
+                    <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Group</p>
+                    <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-1 rounded-full">
+                      <FolderOpen className="w-3 h-3" />
+                      {viewingUser.group_name}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* About me */}
+              {viewingUser.bio ? (
+                <div>
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">About</p>
+                  <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+                    {viewingUser.bio}
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">About</p>
+                  <p className="text-sm text-slate-400 italic">No information provided.</p>
+                </div>
+              )}
+
+              {/* Security */}
+              {!viewingUser.oidc_managed && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Security</p>
+                  <div className="flex items-center gap-2">
+                    {viewingUser.totp_enabled ? (
+                      <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 text-xs font-medium px-2.5 py-1 rounded-full">
+                        <Shield className="w-3 h-3" />
+                        Two-factor active
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 bg-slate-100 text-slate-500 text-xs font-medium px-2.5 py-1 rounded-full">
+                        No two-factor
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer actions */}
+            <div className="p-6 border-t border-slate-200 flex items-center gap-3">
+              <button
+                onClick={() => { setViewingUser(null); openEditUser(viewingUser); }}
+                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+              >
+                <Pencil className="w-4 h-4" />
+                Edit user
+              </button>
+              <button
+                onClick={() => setViewingUser(null)}
+                className="px-4 py-2 border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

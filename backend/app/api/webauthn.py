@@ -205,6 +205,11 @@ def register_options(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if user.oidc_sub is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Passkeys are managed by your identity provider.",
+        )
     rp_id, origin = _rp_params(request)
     existing = (
         db.query(WebauthnCredential)

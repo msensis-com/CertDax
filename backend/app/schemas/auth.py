@@ -39,6 +39,10 @@ class UserResponse(BaseModel):
     totp_enabled: bool = False
     notify_email: bool = True
     notify_browser: bool = True
+    # True when the account is provisioned/managed by an external identity
+    # provider (OIDC). Such accounts use the IdP's own MFA, so CertDax does not
+    # offer TOTP or passkeys for them.
+    oidc_managed: bool = False
 
     model_config = {"from_attributes": True}
 
