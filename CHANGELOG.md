@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.43.0 — 2026-06-07
+
+### ✨ Features
+- feat(auth): optional passkey/WebAuthn login alongside TOTP (70fe91060)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.9...v2.43.0)
+
+---
+
+
 ## v2.42.9 — 2026-06-07
 
 ### 🐛 Fixes
