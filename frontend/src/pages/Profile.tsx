@@ -22,6 +22,14 @@ interface Passkey {
   last_used_at: string | null;
 }
 
+// WebAuthn/passkeys require a secure context (HTTPS or localhost). Over plain
+// HTTP the browser exposes neither `PublicKeyCredential` nor an authenticator,
+// so we hide the registration UI entirely instead of letting it fail.
+const PASSKEYS_SUPPORTED =
+  typeof window !== 'undefined' &&
+  window.isSecureContext &&
+  typeof window.PublicKeyCredential !== 'undefined';
+
 export default function Profile() {
   const [user, setUser] = useState<User | null>(null);
   const [email, setEmail] = useState('');
@@ -657,7 +665,12 @@ export default function Profile() {
               two-factor authentication stays required.
             </p>
 
-            {!totpStatus?.enabled && (
+            {!PASSKEYS_SUPPORTED ? (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+                Passkeys require a secure connection. Open CertDax over HTTPS (or via
+                localhost) to register and use passkeys.
+              </p>
+            ) : !totpStatus?.enabled && (
               <p className="text-xs text-slate-500 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
                 Set up an authenticator app first. Passkeys are an alternative to the code at login,
                 but two-factor authentication must be enabled.
@@ -704,7 +717,7 @@ export default function Profile() {
               </ul>
             )}
 
-            {totpStatus?.enabled && (
+            {totpStatus?.enabled && PASSKEYS_SUPPORTED && (
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"

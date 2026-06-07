@@ -7,6 +7,13 @@ import { scheduleSessionExpiry } from '../services/session';
 
 type TotpStage = 'none' | 'verify' | 'setup';
 
+// WebAuthn/passkeys only work in a secure context (HTTPS or localhost). Hide
+// the passkey options entirely when CertDax is served over plain HTTP.
+const PASSKEYS_SUPPORTED =
+  typeof window !== 'undefined' &&
+  window.isSecureContext &&
+  typeof window.PublicKeyCredential !== 'undefined';
+
 interface TotpSetupData {
   secret: string;
   otpauth_uri: string;
@@ -40,6 +47,7 @@ export default function Login() {
   const [setupData, setSetupData] = useState<TotpSetupData | null>(null);
   const [passkeyAvailable, setPasskeyAvailable] = useState(false);
   const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passwordlessBusy, setPasswordlessBusy] = useState(false);
 
   useEffect(() => {
     // Handle OIDC callback token
@@ -181,6 +189,33 @@ export default function Login() {
     }
   };
 
+  const signInWithPasskey = async () => {
+    setError('');
+    setPasswordlessBusy(true);
+    try {
+      const { data: opt } = await api.post('/auth/webauthn/login/begin', {});
+      const assertion = await startAuthentication({ optionsJSON: opt.options });
+      const { data } = await api.post(
+        '/auth/webauthn/login/complete',
+        { credential: assertion, state: opt.state },
+      );
+      localStorage.setItem('token', data.access_token);
+      scheduleSessionExpiry();
+      navigate('/');
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'NotAllowedError') {
+        setError('Passkey sign-in was cancelled or no passkey was available.');
+      } else if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setError(axiosErr.response?.data?.detail || 'Passkey sign-in failed');
+      } else {
+        setError('Passkey sign-in failed');
+      }
+    } finally {
+      setPasswordlessBusy(false);
+    }
+  };
+
   const cancelTotp = () => {
     setTotpStage('none');
     setInterimToken('');
@@ -279,7 +314,7 @@ export default function Login() {
                 </button>
               </form>
 
-              {passkeyAvailable && (
+              {passkeyAvailable && PASSKEYS_SUPPORTED && (
                 <>
                   <div className="flex items-center gap-3 my-5">
                     <div className="h-px flex-1 bg-slate-200" />
@@ -493,6 +528,28 @@ export default function Login() {
                     : 'Login'}
                 </button>
               </form>
+
+              {!isRegister && PASSKEYS_SUPPORTED && (
+                <div className="mt-4">
+                  <div className="relative my-4">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-slate-200" />
+                    </div>
+                    <div className="relative flex justify-center text-xs uppercase">
+                      <span className="bg-white px-2 text-slate-400">or</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={signInWithPasskey}
+                    disabled={passwordlessBusy}
+                    className="w-full flex items-center justify-center gap-2 border border-slate-300 text-slate-700 py-2.5 rounded-lg hover:bg-slate-50 transition-colors font-medium disabled:opacity-50"
+                  >
+                    <Fingerprint className="w-5 h-5 text-emerald-600" />
+                    {passwordlessBusy ? 'Waiting for passkey…' : 'Sign in with a passkey'}
+                  </button>
+                </div>
+              )}
 
               {oidcConfig && !isRegister && (
                 <div className="mt-4">
