@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.42.9 — 2026-06-07
+
+### 🐛 Fixes
+- fix(vault): prevent token-renewal deadlock and self-heal on 403 (bc87ac869)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.42.8...v2.42.9)
+
+---
+
+
 ## v2.42.8 — 2026-06-04
 
 ### 🐛 Fixes
