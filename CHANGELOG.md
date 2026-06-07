@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.47.5 — 2026-06-07
+
+### 🐛 Fixes
+- fix(users): remove stray hover background on user row (195dcb962)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.47.4...v2.47.5)
+
+---
+
+
 ## v2.47.4 — 2026-06-07
 
 ### 🐛 Fixes
