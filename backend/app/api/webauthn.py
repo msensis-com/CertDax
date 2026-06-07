@@ -53,6 +53,7 @@ router = APIRouter()
 _CHALLENGE_TTL_SECONDS = 300
 _REG_PURPOSE = "webauthn_reg"
 _AUTH_PURPOSE = "webauthn_auth"
+_LOGIN_PURPOSE = "webauthn_login"
 
 
 # ---------------------------------------------------------------------------
@@ -105,6 +106,42 @@ def _read_state(state: str, user_id: int, purpose: str) -> tuple[bytes, str, str
     except JWTError:
         raise HTTPException(status_code=400, detail="Challenge expired, please retry")
     if payload.get("purpose") != purpose or payload.get("sub") != str(user_id):
+        raise HTTPException(status_code=400, detail="Invalid challenge token")
+    try:
+        challenge = base64url_to_bytes(payload["challenge"])
+    except Exception:
+        raise HTTPException(status_code=400, detail="Malformed challenge token")
+    return challenge, payload.get("rp_id", ""), payload.get("origin", "")
+
+
+def _make_login_state(challenge: bytes, rp_id: str, origin: str) -> str:
+    """State for a passwordless (usernameless) passkey login challenge.
+
+    Unlike ``_make_state`` this is not bound to a user — the user is
+    discovered from the credential the authenticator returns.
+    """
+    expire = datetime.now(timezone.utc) + timedelta(seconds=_CHALLENGE_TTL_SECONDS)
+    return jwt.encode(
+        {
+            "purpose": _LOGIN_PURPOSE,
+            "challenge": bytes_to_base64url(challenge),
+            "rp_id": rp_id,
+            "origin": origin,
+            "exp": expire,
+        },
+        settings.SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
+def _read_login_state(state: str) -> tuple[bytes, str, str]:
+    try:
+        payload = jwt.decode(
+            state, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
+        )
+    except JWTError:
+        raise HTTPException(status_code=400, detail="Challenge expired, please retry")
+    if payload.get("purpose") != _LOGIN_PURPOSE:
         raise HTTPException(status_code=400, detail="Invalid challenge token")
     try:
         challenge = base64url_to_bytes(payload["challenge"])
@@ -372,6 +409,108 @@ def login_verify(
         resource_type="auth_method",
         resource_name="Passkey",
         details={"method": "passkey"},
+        db=db,
+    )
+    return {"access_token": create_token(user.id), "token_type": "bearer"}
+
+
+# ---------------------------------------------------------------------------
+# Passwordless (usernameless) passkey login. No credentials of any kind are
+# required up front: the browser offers the user's discoverable passkeys, and
+# the user is identified from the credential that signs the challenge. User
+# verification (PIN/biometric) is *required*, so a single passkey tap provides
+# both possession and inherence factors — a phishing-resistant equivalent of
+# password + TOTP.
+# ---------------------------------------------------------------------------
+
+
+@router.post("/login/begin", response_model=OptionsResponse)
+def login_begin(request: Request, db: Session = Depends(get_db)):
+    rp_id, origin = _rp_params(request)
+    # No allow_credentials → the authenticator shows all discoverable
+    # passkeys for this RP and the user picks one.
+    options = generate_authentication_options(
+        rp_id=rp_id,
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    state = _make_login_state(options.challenge, rp_id, origin)
+    return OptionsResponse(options=json.loads(options_to_json(options)), state=state)
+
+
+@router.post("/login/complete")
+def login_complete(
+    req: LoginVerifyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    # Imported here to avoid a circular import at module load.
+    from app.api.auth import create_token
+
+    challenge, rp_id, origin = _read_login_state(req.state)
+
+    raw_id = req.credential.get("id") or req.credential.get("rawId")
+    if not raw_id:
+        raise HTTPException(status_code=400, detail="Malformed passkey response")
+    cred = (
+        db.query(WebauthnCredential)
+        .filter(WebauthnCredential.credential_id == raw_id)
+        .first()
+    )
+    if not cred:
+        raise HTTPException(status_code=401, detail="Unknown passkey")
+    user = db.query(User).filter(User.id == cred.user_id).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Unknown passkey")
+
+    # Defence in depth: if the authenticator returned a user handle, it must
+    # match the credential's owner.
+    user_handle = req.credential.get("response", {}).get("userHandle")
+    if user_handle:
+        try:
+            if base64url_to_bytes(user_handle).decode() != str(user.id):
+                raise HTTPException(status_code=401, detail="Passkey does not match user")
+        except HTTPException:
+            raise
+        except Exception:
+            # Unparseable user handle — ignore and rely on credential lookup.
+            pass
+
+    try:
+        verification = verify_authentication_response(
+            credential=json.dumps(req.credential),
+            expected_challenge=challenge,
+            expected_rp_id=rp_id,
+            expected_origin=origin,
+            credential_public_key=base64url_to_bytes(cred.public_key),
+            credential_current_sign_count=cred.sign_count,
+            require_user_verification=True,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Passwordless WebAuthn login failed: %s", exc)
+        audit_service.log_action(
+            action="auth.passkey_login",
+            user=user,
+            success=False,
+            request=request,
+            resource_type="auth_method",
+            resource_name="Passkey",
+            details={"method": "passkey_passwordless"},
+            db=db,
+        )
+        raise HTTPException(status_code=401, detail="Passkey verification failed")
+
+    cred.sign_count = verification.new_sign_count
+    cred.last_used_at = datetime.now(timezone.utc)
+    db.commit()
+
+    audit_service.log_action(
+        action="auth.passkey_login",
+        user=user,
+        success=True,
+        request=request,
+        resource_type="auth_method",
+        resource_name="Passkey",
+        details={"method": "passkey_passwordless"},
         db=db,
     )
     return {"access_token": create_token(user.id), "token_type": "bearer"}

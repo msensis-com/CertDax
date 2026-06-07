@@ -20,9 +20,16 @@ function needsAuditUnlock(url: string): boolean {
 }
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  // Respect an Authorization header explicitly set on the request — e.g. the
+  // short-lived totp_pending / interim token used during the login flow.
+  // Only fall back to the stored session token when none was provided, so a
+  // lingering full session token can't override the interim token (which the
+  // totp_pending endpoints would reject with "Invalid token for this action").
+  if (!config.headers.Authorization) {
+    const token = localStorage.getItem('token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
   }
   const url = config.url || '';
   if (needsAuditUnlock(url)) {
