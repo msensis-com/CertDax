@@ -606,27 +606,19 @@ export default function Users() {
             <tbody className="divide-y divide-slate-100">
               {users.map((user) => (
                 <tr key={user.id} className="hover:bg-slate-50">
-                  <td className="px-6 py-4">
-                    <div className="group relative flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setViewingUser(user)}
-                        className="hidden md:inline-flex absolute left-0 top-1/2 items-center h-7 px-2 rounded-md text-xs font-medium border border-blue-200 text-blue-700 bg-blue-50 whitespace-nowrap opacity-0 pointer-events-none -translate-y-1/2 -translate-x-full group-hover:opacity-100 group-hover:pointer-events-auto group-hover:-translate-x-[calc(100%+0.5rem)] transition-all duration-200 z-10"
-                      >
-                        View profile
-                      </button>
+                  <td
+                    className="px-6 py-4 cursor-pointer"
+                    onClick={() => setViewingUser(user)}
+                  >
+                    <div className="group flex w-full items-center gap-3 rounded-lg -m-2 px-2 py-2 text-left transition-colors hover:bg-slate-100/80">
                       {user.profile_image ? (
                         <img
                           src={user.profile_image}
                           alt={user.username}
-                          className="w-8 h-8 rounded-full object-cover cursor-pointer"
-                          onClick={() => setViewingUser(user)}
+                          className="w-8 h-8 rounded-full object-cover"
                         />
                       ) : (
-                        <div
-                          className="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center cursor-pointer"
-                          onClick={() => setViewingUser(user)}
-                        >
+                        <div className="w-8 h-8 bg-slate-200 rounded-full flex items-center justify-center">
                           <span className="text-sm font-medium text-slate-600">
                             {user.username.charAt(0).toUpperCase()}
                           </span>
@@ -634,13 +626,9 @@ export default function Users() {
                       )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setViewingUser(user)}
-                            className="font-medium text-slate-900 hover:text-emerald-600 transition-colors text-left"
-                          >
+                          <span className="font-medium text-slate-900 transition-colors group-hover:text-emerald-600">
                             {user.username}
-                          </button>
+                          </span>
                           {user.oidc_managed && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-medium uppercase tracking-wide">
                               SSO
@@ -657,8 +645,16 @@ export default function Users() {
                       </div>
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-sm text-slate-600">{user.email}</td>
-                  <td className="px-6 py-4">
+                  <td
+                    className="px-6 py-4 text-sm text-slate-600 cursor-pointer"
+                    onClick={() => setViewingUser(user)}
+                  >
+                    {user.email}
+                  </td>
+                  <td
+                    className="px-6 py-4 cursor-pointer"
+                    onClick={() => setViewingUser(user)}
+                  >
                     {user.group_name ? (
                       <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 text-xs font-medium px-2.5 py-1 rounded-full">
                         <FolderOpen className="w-3 h-3" />
@@ -668,7 +664,10 @@ export default function Users() {
                       <span className="text-xs text-slate-400">No group</span>
                     )}
                   </td>
-                  <td className="px-6 py-4">
+                  <td
+                    className="px-6 py-4 cursor-pointer"
+                    onClick={() => setViewingUser(user)}
+                  >
                     {user.is_admin ? (
                       <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 text-xs font-medium px-2.5 py-1 rounded-full">
                         <Shield className="w-3 h-3" />
@@ -678,7 +677,10 @@ export default function Users() {
                       <span className="text-xs text-slate-500">User</span>
                     )}
                   </td>
-                  <td className="px-6 py-4">
+                  <td
+                    className="px-6 py-4"
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => openEditUser(user)}
