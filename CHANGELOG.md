@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.47.3 — 2026-06-07
+
+### 🐛 Fixes
+- fix(users): keep avatar position fixed by absolutely positioning hover button (f45a43f93)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.47.2...v2.47.3)
+
+---
+
+
 ## v2.47.2 — 2026-06-07
 
 ### 🐛 Fixes
