@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import logging
@@ -76,6 +77,32 @@ def _discover(issuer_url: str) -> dict:
     resp = httpx.get(well_known, timeout=10, follow_redirects=True)
     resp.raise_for_status()
     return resp.json()
+
+
+def _fetch_profile_image_from_url(picture_url: str | None) -> str | None:
+    """
+    Fetch profile picture from URL and convert to base64.
+    Returns None if URL is invalid, unreachable, or image is too large (>2MB).
+    """
+    if not picture_url:
+        return None
+    try:
+        resp = httpx.get(picture_url, timeout=5, follow_redirects=True)
+        resp.raise_for_status()
+        image_data = resp.content
+        
+        # Limit to 2MB (same as frontend limit)
+        if len(image_data) > 2_000_000:
+            logger.warning(f"Profile picture too large from {picture_url}: {len(image_data)} bytes")
+            return None
+        
+        # Convert to base64 data URL
+        content_type = resp.headers.get("content-type", "image/jpeg")
+        b64_data = base64.b64encode(image_data).decode()
+        return f"data:{content_type};base64,{b64_data}"
+    except Exception as e:
+        logger.warning(f"Failed to fetch profile picture from {picture_url}: {e}")
+        return None
 
 
 @router.get("/config")
@@ -193,7 +220,7 @@ def oidc_callback(
             if ui_resp.status_code == 200:
                 userinfo = ui_resp.json()
                 # Merge: userinfo takes precedence for profile data
-                for key in ("email", "preferred_username", "name", "groups", cfg.group_claim):
+                for key in ("email", "preferred_username", "name", "groups", cfg.group_claim, "picture"):
                     if key in userinfo and key not in claims:
                         claims[key] = userinfo[key]
         except Exception:
@@ -278,6 +305,10 @@ def oidc_callback(
             default_group = db.query(Group).first()
             group_id = default_group.id if default_group else None
 
+        # Fetch profile picture if available from IdP
+        picture_url = claims.get("picture")
+        profile_image = _fetch_profile_image_from_url(picture_url)
+
         user = User(
             username=username,
             display_name=display_name,
@@ -286,6 +317,7 @@ def oidc_callback(
             oidc_sub=sub,
             is_admin=is_admin,
             group_id=group_id,
+            profile_image=profile_image,
         )
         db.add(user)
         db.commit()
@@ -308,6 +340,12 @@ def oidc_callback(
             if matched:
                 user.group_id = matched.id
                 break
+        # Update profile picture if available from IdP
+        picture_url = claims.get("picture")
+        if picture_url:
+            profile_image = _fetch_profile_image_from_url(picture_url)
+            if profile_image:
+                user.profile_image = profile_image
         db.commit()
 
     # Create our own JWT and redirect to frontend
