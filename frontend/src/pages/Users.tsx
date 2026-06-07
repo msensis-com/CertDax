@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Users as UsersIcon,
@@ -606,7 +607,14 @@ export default function Users() {
               {users.map((user) => (
                 <tr key={user.id} className="hover:bg-slate-50">
                   <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
+                    <div className="group relative flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setViewingUser(user)}
+                        className="inline-flex items-center h-7 px-2 rounded-md text-xs font-medium border border-blue-200 text-blue-700 bg-blue-50 overflow-hidden max-w-0 opacity-0 -translate-x-2 pointer-events-none group-hover:max-w-32 group-hover:opacity-100 group-hover:translate-x-0 group-hover:pointer-events-auto transition-all duration-200"
+                      >
+                        View profile
+                      </button>
                       {user.profile_image ? (
                         <img
                           src={user.profile_image}
@@ -642,7 +650,6 @@ export default function Users() {
                         {user.bio && (
                           <p
                             className="text-xs text-slate-500 mt-0.5 max-w-xs truncate"
-                            title={user.bio}
                           >
                             {user.bio}
                           </p>
@@ -729,15 +736,15 @@ export default function Users() {
       </div>
 
       {/* User detail slide-over */}
-      {viewingUser && (
-        <div className="fixed inset-0 z-50 flex">
+      {viewingUser && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[100] flex">
           {/* Backdrop */}
           <div
             className="flex-1 bg-black/40"
             onClick={() => setViewingUser(null)}
           />
           {/* Panel */}
-          <div className="w-full max-w-md bg-white shadow-xl flex flex-col overflow-y-auto">
+          <div className="w-full max-w-md h-screen bg-white shadow-xl flex flex-col overflow-y-auto">
             {/* Header */}
             <div className="p-6 border-b border-slate-200 flex items-start justify-between">
               <div className="flex items-center gap-4">
@@ -862,7 +869,8 @@ export default function Users() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
