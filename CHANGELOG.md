@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.0 — 2026-06-07
+
+### ✨ Features
+- feat(oidc): fetch and set profile picture from external IDP (Microsoft Entra, Keycloak, Authentik) (6d1ac7466)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.47.5...v2.48.0)
+
+---
+
+
 ## v2.47.5 — 2026-06-07
 
 ### 🐛 Fixes
