@@ -611,7 +611,7 @@ export default function Users() {
                       <button
                         type="button"
                         onClick={() => setViewingUser(user)}
-                        className="inline-flex items-center h-7 px-2 rounded-md text-xs font-medium border border-blue-200 text-blue-700 bg-blue-50 overflow-hidden max-w-0 opacity-0 -translate-x-2 pointer-events-none group-hover:max-w-32 group-hover:opacity-100 group-hover:translate-x-0 group-hover:pointer-events-auto transition-all duration-200"
+                        className="hidden md:inline-flex items-center h-7 px-2 rounded-md text-xs font-medium border border-blue-200 text-blue-700 bg-blue-50 overflow-hidden max-w-0 opacity-0 -translate-x-2 pointer-events-none group-hover:max-w-32 group-hover:opacity-100 group-hover:translate-x-0 group-hover:pointer-events-auto transition-all duration-200"
                       >
                         View profile
                       </button>

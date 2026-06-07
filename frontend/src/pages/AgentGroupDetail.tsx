@@ -236,14 +236,14 @@ export default function AgentGroupDetailPage() {
 
       {/* Members */}
       <div className="mb-6">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
             <Monitor className="w-5 h-5" />
             Group members
           </h2>
           <button
             onClick={() => setShowAddMember(!showAddMember)}
-            className="flex items-center gap-2 bg-teal-500 text-white px-3 py-2 rounded-lg hover:bg-teal-600 text-sm font-medium"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-teal-500 text-white px-3 py-2 rounded-lg hover:bg-teal-600 text-sm font-medium"
           >
             <Plus className="w-4 h-4" />
             Add agent
@@ -252,7 +252,7 @@ export default function AgentGroupDetailPage() {
 
         {showAddMember && (
           <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-4">
-            <div className="flex items-end gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-4">
               <div className="flex-1">
                 <label className="block text-sm font-medium text-slate-700 mb-1">Agent</label>
                 <select
@@ -268,17 +268,17 @@ export default function AgentGroupDetailPage() {
                   ))}
                 </select>
               </div>
-              <div className="flex gap-2">
+              <div className="flex w-full sm:w-auto gap-2">
                 <button
                   onClick={() => setShowAddMember(false)}
-                  className="px-4 py-2.5 text-slate-600 hover:bg-slate-100 rounded-lg text-sm"
+                  className="flex-1 sm:flex-none px-4 py-2.5 text-slate-600 hover:bg-slate-100 rounded-lg text-sm"
                 >
                   Cancel
                 </button>
                 <button
                   onClick={handleAddMember}
                   disabled={!selectedAgent}
-                  className="px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 text-sm font-medium disabled:opacity-50"
+                  className="flex-1 sm:flex-none px-4 py-2.5 bg-teal-500 text-white rounded-lg hover:bg-teal-600 text-sm font-medium disabled:opacity-50"
                 >
                   Add
                 </button>
@@ -358,29 +358,29 @@ export default function AgentGroupDetailPage() {
 
       {/* Assign certificate to entire group */}
       <div className="mb-6">
-        <div className="flex items-center justify-between mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
           <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
             <ShieldCheck className="w-5 h-5" />
             Assign certificate to group
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="w-full sm:w-auto grid grid-cols-1 sm:flex sm:items-center gap-2">
             <Link
               to={`/certificates/new?agent_group=${id}`}
-              className="flex items-center gap-2 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-600 text-sm font-medium"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-blue-500 text-white px-3 py-2 rounded-lg hover:bg-blue-600 text-sm font-medium"
             >
               <Plus className="w-4 h-4" />
               New ACME certificate
             </Link>
             <Link
               to={`/self-signed?agent_group=${id}`}
-              className="flex items-center gap-2 bg-amber-500 text-white px-3 py-2 rounded-lg hover:bg-amber-600 text-sm font-medium"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-amber-500 text-white px-3 py-2 rounded-lg hover:bg-amber-600 text-sm font-medium"
             >
               <FileLock2 className="w-4 h-4" />
               New self-signed certificate
             </Link>
             <button
               onClick={() => setShowAssignCert(!showAssignCert)}
-              className="flex items-center gap-2 bg-emerald-500 text-white px-3 py-2 rounded-lg hover:bg-emerald-600 text-sm font-medium"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-500 text-white px-3 py-2 rounded-lg hover:bg-emerald-600 text-sm font-medium"
             >
               <Plus className="w-4 h-4" />
               Assign certificate
