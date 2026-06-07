@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.47.4 — 2026-06-07
+
+### 🐛 Fixes
+- fix(users): make user details columns open profile (3a0ed12d8)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.47.3...v2.47.4)
+
+---
+
+
 ## v2.47.3 — 2026-06-07
 
 ### 🐛 Fixes
