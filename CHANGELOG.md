@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.44.0 — 2026-06-07
+
+### ✨ Features
+- feat(profile): bio/about-me field, group display and Gravatar avatar (0110cb63b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.43.0...v2.44.0)
+
+---
+
+
 ## v2.43.0 — 2026-06-07
 
 ### ✨ Features
