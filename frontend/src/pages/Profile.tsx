@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail, ChevronDown, Fingerprint, Trash2, Plus } from 'lucide-react';
+import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail, ChevronDown, Fingerprint, Trash2, Plus, Users, Globe } from 'lucide-react';
 import { startRegistration } from '@simplewebauthn/browser';
 import api from '../services/api';
 import type { User } from '../types';
@@ -26,9 +26,11 @@ export default function Profile() {
   const [user, setUser] = useState<User | null>(null);
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [bio, setBio] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [profileImage, setProfileImage] = useState<string | null>(null);
+  const [gravatarBusy, setGravatarBusy] = useState(false);
   const [notifyEmail, setNotifyEmail] = useState(true);
   const [notifyBrowser, setNotifyBrowser] = useState(true);
   const [notifyExpanded, setNotifyExpanded] = useState(false);
@@ -70,6 +72,7 @@ export default function Profile() {
       setUser(data);
       setEmail(data.email);
       setDisplayName(data.display_name || '');
+      setBio(data.bio || '');
       setProfileImage(data.profile_image);
       setNotifyEmail(data.notify_email !== false);
       const choice = localStorage.getItem('certdax-notif-prompt-choice');
@@ -203,6 +206,35 @@ export default function Profile() {
     reader.readAsDataURL(file);
   };
 
+  const useGravatar = async () => {
+    setError('');
+    setSuccess('');
+    if (!email.trim()) {
+      setError('Enter an email address first to load a Gravatar.');
+      return;
+    }
+    setGravatarBusy(true);
+    try {
+      const normalized = email.trim().toLowerCase();
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
+      const hash = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      // Probe with d=404 so we can tell whether a Gravatar actually exists.
+      await new Promise<void>((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('not found'));
+        img.src = `https://www.gravatar.com/avatar/${hash}?s=200&d=404`;
+      });
+      setProfileImage(`https://www.gravatar.com/avatar/${hash}?s=200`);
+      setSuccess('Gravatar loaded. Click “Save changes” to apply it.');
+    } catch {
+      setError('No Gravatar was found for this email address.');
+    } finally {
+      setGravatarBusy(false);
+    }
+  };
   const handleToggleBrowser = async (enabled: boolean) => {
     if (!('Notification' in window)) {
       setNotifyBrowser(enabled);
@@ -245,6 +277,7 @@ export default function Profile() {
     try {
       const body: Record<string, string | boolean | null> = {};
       if (displayName !== (user?.display_name || '')) body.display_name = displayName || null;
+      if (bio !== (user?.bio || '')) body.bio = bio || null;
       if (email !== user?.email) body.email = email;
       if (password) body.password = password;
       if (profileImage !== user?.profile_image) body.profile_image = profileImage;
@@ -260,6 +293,7 @@ export default function Profile() {
       const { data } = await api.put('/auth/me', body);
       setUser(data);
       setProfileImage(data.profile_image);
+      setBio(data.bio || '');
       setPassword('');
       setConfirmPassword('');
       setSuccess('Profile updated successfully');
@@ -338,16 +372,51 @@ export default function Profile() {
               <p className="text-xs text-slate-400 mt-1">
                 JPG, PNG or GIF. Max 2MB.
               </p>
-              {profileImage && (
+              <div className="flex items-center gap-3 mt-2">
                 <button
                   type="button"
-                  onClick={() => setProfileImage(null)}
-                  className="text-xs text-red-500 hover:text-red-700 mt-1"
+                  onClick={useGravatar}
+                  disabled={gravatarBusy}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 hover:text-emerald-700 disabled:opacity-50"
                 >
-                  Remove photo
+                  <Globe className="w-3.5 h-3.5" />
+                  {gravatarBusy ? 'Loading…' : 'Use Gravatar'}
                 </button>
-              )}
+                {profileImage && (
+                  <button
+                    type="button"
+                    onClick={() => setProfileImage(null)}
+                    className="text-xs text-red-500 hover:text-red-700"
+                  >
+                    Remove photo
+                  </button>
+                )}
+              </div>
             </div>
+          </div>
+
+          {user.group_name && (
+            <div className="flex items-center gap-2 mt-5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg">
+              <Users className="w-4 h-4 text-slate-400 shrink-0" />
+              <span className="text-sm text-slate-600">
+                Group: <span className="font-medium text-slate-800">{user.group_name}</span>
+              </span>
+            </div>
+          )}
+
+          <div className="mt-5">
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              About me
+            </label>
+            <textarea
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              rows={4}
+              maxLength={1000}
+              placeholder="Tell your team a bit about yourself, your role, or how to reach you…"
+              className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none resize-none text-sm"
+            />
+            <p className="text-xs text-slate-400 mt-1 text-right">{bio.length}/1000</p>
           </div>
         </div>
 
@@ -643,6 +712,14 @@ export default function Profile() {
                   onChange={(e) => setNewPasskeyName(e.target.value)}
                   placeholder="Passkey name (optional, e.g. MacBook)"
                   maxLength={100}
+                  // Opt out of autofill so password managers don't try to
+                  // inject a one-time/verification code into this plain
+                  // label field.
+                  name="passkey-label"
+                  autoComplete="off"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  data-form-type="other"
                   className="flex-1 px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                 />
                 <button

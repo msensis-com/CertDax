@@ -87,6 +87,9 @@ def _migrate_db():
         if "password_reset_token" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text("ALTER TABLE users ADD COLUMN password_reset_token VARCHAR(500)"))
+        if "bio" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN bio TEXT"))
 
     for table_name in ["certificates", "self_signed_certificates"]:
         if table_name in existing_tables:

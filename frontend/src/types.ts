@@ -147,6 +147,7 @@ export interface User {
   group_id: number | null;
   group_name: string | null;
   profile_image: string | null;
+  bio?: string | null;
   totp_enabled?: boolean;
   notify_email?: boolean;
   notify_browser?: boolean;

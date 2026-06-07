@@ -19,6 +19,7 @@ class User(Base):
         Integer, ForeignKey("groups.id"), nullable=True
     )
     profile_image: Mapped[str | None] = mapped_column(Text, nullable=True)
+    bio: Mapped[str | None] = mapped_column(Text, nullable=True)
     password_reset_token: Mapped[str | None] = mapped_column(String(500), nullable=True)
     oidc_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     totp_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
