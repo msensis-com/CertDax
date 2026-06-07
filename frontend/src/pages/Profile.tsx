@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
-import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail, ChevronDown } from 'lucide-react';
+import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail, ChevronDown, Fingerprint, Trash2, Plus } from 'lucide-react';
+import { startRegistration } from '@simplewebauthn/browser';
 import api from '../services/api';
 import type { User } from '../types';
 
@@ -12,6 +13,13 @@ interface TotpSetupData {
   secret: string;
   otpauth_uri: string;
   qr_code_png_base64: string;
+}
+
+interface Passkey {
+  id: number;
+  name: string | null;
+  created_at: string;
+  last_used_at: string | null;
 }
 
 export default function Profile() {
@@ -38,10 +46,23 @@ export default function Profile() {
   const [totpSuccess, setTotpSuccess] = useState('');
   const [showDisable, setShowDisable] = useState(false);
 
+  // Passkey state
+  const [passkeys, setPasskeys] = useState<Passkey[]>([]);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState('');
+  const [passkeySuccess, setPasskeySuccess] = useState('');
+  const [newPasskeyName, setNewPasskeyName] = useState('');
+
   const loadTotpStatus = () => {
     api.get<TotpStatus>('/auth/totp/status')
       .then(({ data }) => setTotpStatus(data))
       .catch(() => setTotpStatus(null));
+  };
+
+  const loadPasskeys = () => {
+    api.get<Passkey[]>('/auth/webauthn/credentials')
+      .then(({ data }) => setPasskeys(data))
+      .catch(() => setPasskeys([]));
   };
 
   useEffect(() => {
@@ -57,6 +78,7 @@ export default function Profile() {
       setNotifyBrowser((data.notify_browser !== false) && localAllowed);
     });
     loadTotpStatus();
+    loadPasskeys();
   }, []);
 
   const startTotpEnrol = async () => {
@@ -97,6 +119,48 @@ export default function Profile() {
     setTotpSetup(null);
     setTotpCode('');
     setTotpError('');
+  };
+
+  const registerPasskey = async () => {
+    setPasskeyError('');
+    setPasskeySuccess('');
+    setPasskeyBusy(true);
+    try {
+      const { data: opt } = await api.post('/auth/webauthn/register/options', {});
+      const attestation = await startRegistration({ optionsJSON: opt.options });
+      await api.post('/auth/webauthn/register/verify', {
+        credential: attestation,
+        state: opt.state,
+        name: newPasskeyName.trim() || null,
+      });
+      setNewPasskeyName('');
+      setPasskeySuccess('Passkey registered successfully.');
+      loadPasskeys();
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'NotAllowedError') {
+        setPasskeyError('Passkey registration was cancelled.');
+      } else if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setPasskeyError(axiosErr.response?.data?.detail || 'Could not register passkey');
+      } else {
+        setPasskeyError('Could not register passkey');
+      }
+    } finally {
+      setPasskeyBusy(false);
+    }
+  };
+
+  const deletePasskey = async (id: number) => {
+    setPasskeyError('');
+    setPasskeySuccess('');
+    try {
+      await api.delete(`/auth/webauthn/credentials/${id}`);
+      setPasskeySuccess('Passkey removed.');
+      loadPasskeys();
+    } catch (err: unknown) {
+      const axiosErr = err as { response?: { data?: { detail?: string } } };
+      setPasskeyError(axiosErr.response?.data?.detail || 'Could not remove passkey');
+    }
   };
 
   const submitDisable = async (e: React.FormEvent) => {
@@ -503,6 +567,96 @@ export default function Profile() {
               </button>
             </div>
           )}
+
+          {/* Passkeys */}
+          <div className="mt-6 pt-6 border-t border-slate-200">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Fingerprint className="w-5 h-5 text-emerald-600" />
+                <h3 className="text-base font-semibold text-slate-900">Passkeys</h3>
+              </div>
+              {passkeys.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
+                  {passkeys.length} active
+                </span>
+              )}
+            </div>
+
+            <p className="text-sm text-slate-600 mb-3">
+              Register a passkey (Touch ID, Windows Hello, security key, or your phone) to sign in
+              without typing a code. A passkey replaces the authenticator code as your second step;
+              two-factor authentication stays required.
+            </p>
+
+            {!totpStatus?.enabled && (
+              <p className="text-xs text-slate-500 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+                Set up an authenticator app first. Passkeys are an alternative to the code at login,
+                but two-factor authentication must be enabled.
+              </p>
+            )}
+
+            {passkeyError && (
+              <div className="bg-red-50 text-red-700 px-4 py-3 rounded-lg text-sm mb-3">
+                {passkeyError}
+              </div>
+            )}
+            {passkeySuccess && (
+              <div className="bg-emerald-50 text-emerald-700 px-4 py-3 rounded-lg text-sm mb-3">
+                {passkeySuccess}
+              </div>
+            )}
+
+            {passkeys.length > 0 && (
+              <ul className="space-y-2 mb-4">
+                {passkeys.map((pk) => (
+                  <li
+                    key={pk.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-slate-800 truncate">
+                        {pk.name || 'Unnamed passkey'}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Added {new Date(pk.created_at).toLocaleDateString()}
+                        {pk.last_used_at && ` · Last used ${new Date(pk.last_used_at).toLocaleDateString()}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deletePasskey(pk.id)}
+                      className="shrink-0 p-2 rounded-lg text-red-600 hover:bg-red-50 transition-colors"
+                      title="Remove passkey"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {totpStatus?.enabled && (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newPasskeyName}
+                  onChange={(e) => setNewPasskeyName(e.target.value)}
+                  placeholder="Passkey name (optional, e.g. MacBook)"
+                  maxLength={100}
+                  className="flex-1 px-4 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={registerPasskey}
+                  disabled={passkeyBusy}
+                  className="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-400 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  {passkeyBusy ? 'Waiting…' : 'Add passkey'}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Password change */}

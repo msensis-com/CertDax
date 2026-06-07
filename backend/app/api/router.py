@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.auth import router as auth_router
+from app.api.webauthn import router as webauthn_router
 from app.api.certificates import router as certificates_router
 from app.api.providers import router as providers_router
 from app.api.deployments import router as deployments_router
@@ -28,6 +29,7 @@ from app.api.openbao_events import router as openbao_events_router
 api_router = APIRouter()
 api_router.include_router(setup_router, prefix="/setup", tags=["setup"])
 api_router.include_router(auth_router, prefix="/auth", tags=["auth"])
+api_router.include_router(webauthn_router, prefix="/auth/webauthn", tags=["webauthn"])
 api_router.include_router(certificates_router, prefix="/certificates", tags=["certificates"])
 api_router.include_router(providers_router, prefix="/providers", tags=["providers"])
 api_router.include_router(deployments_router, prefix="/deployments", tags=["deployments"])

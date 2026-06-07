@@ -13,6 +13,7 @@ from app.database import get_db
 from app.models.app_settings import AppSettings
 from app.models.user import User
 from app.models.group import Group
+from app.models.webauthn_credential import WebauthnCredential
 from app.schemas.auth import (
     LoginRequest,
     ProfileUpdateRequest,
@@ -68,9 +69,16 @@ def _is_totp_required(db: Session) -> bool:
 def _build_login_response(user: User, db: Session) -> TokenResponse:
     """Decide what kind of token to issue based on TOTP state & policy."""
     if user.totp_enabled and user.totp_secret_encrypted:
+        has_passkey = (
+            db.query(WebauthnCredential)
+            .filter(WebauthnCredential.user_id == user.id)
+            .first()
+            is not None
+        )
         return TokenResponse(
             access_token=_create_totp_pending_token(user.id),
             totp_required=True,
+            passkey_available=has_passkey,
         )
     if _is_totp_required(db):
         return TokenResponse(

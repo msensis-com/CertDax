@@ -21,6 +21,9 @@ class TokenResponse(BaseModel):
     # When True, the user has no TOTP enrolled yet but the system requires
     # it; the client must run the TOTP setup wizard and call /auth/totp/enable.
     totp_setup_required: bool = False
+    # When True, the user has at least one passkey registered and may
+    # complete the second step with a passkey instead of a TOTP code.
+    passkey_available: bool = False
 
 
 class UserResponse(BaseModel):
