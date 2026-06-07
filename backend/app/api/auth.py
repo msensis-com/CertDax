@@ -296,6 +296,7 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
         group_id=user.group_id,
         group_name=group_name,
         profile_image=user.profile_image,
+        bio=user.bio,
         totp_enabled=bool(user.totp_enabled),
         notify_email=bool(user.notify_email),
         notify_browser=bool(user.notify_browser),
@@ -326,6 +327,12 @@ def update_profile(
         user.profile_image = req.profile_image
     elif "profile_image" in req.model_fields_set:
         user.profile_image = None
+    if req.bio is not None:
+        if len(req.bio) > 1000:
+            raise HTTPException(status_code=400, detail="Bio is te lang (max 1000 tekens)")
+        user.bio = req.bio
+    elif "bio" in req.model_fields_set:
+        user.bio = None
     if req.notify_email is not None:
         user.notify_email = req.notify_email
     if req.notify_browser is not None:
@@ -366,6 +373,7 @@ def update_profile(
         group_id=user.group_id,
         group_name=group_name,
         profile_image=user.profile_image,
+        bio=user.bio,
         totp_enabled=bool(user.totp_enabled),
         notify_email=bool(user.notify_email),
         notify_browser=bool(user.notify_browser),

@@ -35,6 +35,7 @@ class UserResponse(BaseModel):
     group_id: int | None = None
     group_name: str | None = None
     profile_image: str | None = None
+    bio: str | None = None
     totp_enabled: bool = False
     notify_email: bool = True
     notify_browser: bool = True
@@ -47,6 +48,7 @@ class ProfileUpdateRequest(BaseModel):
     email: str | None = None
     password: str | None = None
     profile_image: str | None = None
+    bio: str | None = None
     notify_email: bool | None = None
     notify_browser: bool | None = None
 
