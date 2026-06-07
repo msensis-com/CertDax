@@ -7,6 +7,7 @@ import type { User } from '../types';
 interface TotpStatus {
   enabled: boolean;
   required_by_policy: boolean;
+  oidc_managed?: boolean;
 }
 
 interface TotpSetupData {
@@ -492,7 +493,12 @@ export default function Profile() {
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 lg:row-start-1 lg:col-start-2">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-slate-900">Two-factor authentication</h2>
-            {totpStatus?.enabled ? (
+            {user.oidc_managed ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-medium">
+                <Globe className="w-3.5 h-3.5" />
+                Managed by SSO
+              </span>
+            ) : totpStatus?.enabled ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-medium">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Active
@@ -505,6 +511,15 @@ export default function Profile() {
             )}
           </div>
 
+          {user.oidc_managed ? (
+            <p className="text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+              Your account signs in through an external identity provider. Two-factor
+              authentication and passkeys are managed there — set up your second factor
+              with your identity provider. CertDax does not add a separate one for SSO
+              accounts.
+            </p>
+          ) : (
+          <>
           {totpError && (
             <div className="bg-red-50 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
               {totpError}
@@ -751,6 +766,8 @@ export default function Profile() {
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
 
         {/* Password change */}

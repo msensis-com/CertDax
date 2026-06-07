@@ -300,6 +300,7 @@ def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)
         totp_enabled=bool(user.totp_enabled),
         notify_email=bool(user.notify_email),
         notify_browser=bool(user.notify_browser),
+        oidc_managed=user.oidc_sub is not None,
     )
 
 
@@ -523,9 +524,13 @@ def totp_status(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # External IdP accounts authenticate (and do MFA) at the identity provider,
+    # so CertDax never requires or offers its own second factor for them.
+    oidc_managed = user.oidc_sub is not None
     return {
         "enabled": bool(user.totp_enabled),
-        "required_by_policy": _is_totp_required(db),
+        "required_by_policy": _is_totp_required(db) and not oidc_managed,
+        "oidc_managed": oidc_managed,
     }
 
 
@@ -540,6 +545,11 @@ def totp_enroll(
     before ``totp_enabled`` flips to True. Calling this while TOTP is already
     enabled is rejected; admins must reset the user first.
     """
+    if user.oidc_sub is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Two-factor authentication is managed by your identity provider.",
+        )
     if user.totp_enabled:
         raise HTTPException(
             status_code=400,
@@ -566,6 +576,11 @@ def totp_enroll_confirm(
     db: Session = Depends(get_db),
 ):
     """Confirm a freshly-generated secret from /totp/enroll."""
+    if user.oidc_sub is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Two-factor authentication is managed by your identity provider.",
+        )
     if user.totp_enabled:
         raise HTTPException(status_code=400, detail="TOTP is already enabled")
     if not user.totp_secret_encrypted:

@@ -6,6 +6,7 @@ from app.database import get_db
 from app.models.user import User
 from app.models.group import Group
 from app.models.group_share import GroupShare
+from app.models.webauthn_credential import WebauthnCredential
 from app.api.deps import require_admin
 from app.services import audit_service, secret_store
 from app.schemas.auth import (
@@ -51,6 +52,7 @@ def list_users(
                 profile_image=u.profile_image,
                 bio=u.bio,
                 totp_enabled=bool(u.totp_enabled),
+                oidc_managed=u.oidc_sub is not None,
             )
         )
     return result
@@ -235,6 +237,41 @@ def reset_user_totp(
     user.totp_secret_encrypted = None
     secret_store.delete_totp_secret(user.id)
     db.commit()
+
+
+@router.post("/{user_id}/passkeys/reset", status_code=204)
+def reset_user_passkeys(
+    user_id: int,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Remove all of a user's registered passkeys.
+
+    Useful when a user is locked out because they lost every device that held a
+    passkey. They can register new passkeys after their next login.
+    """
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    deleted = (
+        db.query(WebauthnCredential)
+        .filter(WebauthnCredential.user_id == user.id)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+
+    audit_service.log_action(
+        action="user.passkeys_reset",
+        user=admin,
+        resource_type="user",
+        resource_id=user.id,
+        resource_name=user.username,
+        details={"removed": int(deleted)},
+        request=request,
+        db=db,
+    )
 
 
 @router.get("/groups", response_model=list[GroupResponse])

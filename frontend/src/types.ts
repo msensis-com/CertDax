@@ -151,6 +151,7 @@ export interface User {
   totp_enabled?: boolean;
   notify_email?: boolean;
   notify_browser?: boolean;
+  oidc_managed?: boolean;
 }
 
 export interface Group {
