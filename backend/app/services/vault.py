@@ -23,10 +23,10 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import hvac
-from hvac.exceptions import InvalidPath, VaultError
+from hvac.exceptions import Forbidden, InvalidPath, VaultError
 
 from app.config import settings
 
@@ -41,17 +41,32 @@ class VaultUnavailable(RuntimeError):
 # below this threshold. The renewal loop fires before this is hit.
 _RENEW_THRESHOLD_SECONDS = 300
 
+# Minimum spacing between forced re-logins triggered by a 403. Without
+# this, a sustained failure (OpenBao sealed, AppRole revoked) would make
+# every request mint a fresh token/lease, amplifying load on an already
+# struggling OpenBao. Within the cooldown we retry with the current
+# token instead of logging in again.
+_REAUTH_COOLDOWN_SECONDS = 5
+
 
 class VaultClient:
     """Thin wrapper around hvac that handles login + token renewal."""
 
     def __init__(self) -> None:
         self._client: hvac.Client | None = None
-        self._lock = threading.Lock()
+        # Reentrant: maybe_renew() holds the lock and, on a renewal
+        # failure, falls back to connect() which re-acquires it. A plain
+        # Lock would deadlock the renewal thread forever — the token then
+        # never refreshes, expires, and every Vault read starts returning
+        # 403 (observed as failing TOTP verify and piled-up renewal jobs).
+        self._lock = threading.RLock()
         # Unix timestamp at which the current token expires. Zero means
         # unknown (e.g. for static root tokens in dev mode) — in that
         # case we don't try to renew.
         self._token_expires_at: float = 0.0
+        # Unix timestamp of the last 403-triggered re-login attempt,
+        # used to throttle re-auth under sustained failure.
+        self._last_reauth_at: float = 0.0
         self._auth_method = settings.VAULT_AUTH_METHOD.lower()
 
     # ------------------------------------------------------------------
@@ -226,13 +241,50 @@ class VaultClient:
             raise VaultUnavailable("Vault client has not been connected")
         return self._client
 
+    def _with_reauth(self, fn: Callable[[], Any]) -> Any:
+        """Run a Vault call; on a 403, re-login once and retry.
+
+        The periodic renewal loop keeps the token fresh in the happy
+        path, but a token can still be momentarily invalid — e.g. right
+        after an OpenBao restart/reseal, or if a couple of renewal ticks
+        are missed. Without this, such a blip surfaces as a 500 to the
+        caller (observed as failing TOTP verify). Re-authenticating and
+        retrying once makes individual operations self-healing.
+
+        Re-logins are throttled (see ``_REAUTH_COOLDOWN_SECONDS``) so a
+        sustained 403 storm cannot turn every request into a fresh Vault
+        login. If another thread already re-authed within the cooldown,
+        we simply retry with the now-current token.
+        """
+        try:
+            return fn()
+        except Forbidden:
+            with self._lock:
+                now = time.time()
+                if now - self._last_reauth_at >= _REAUTH_COOLDOWN_SECONDS:
+                    logger.warning(
+                        "Vault returned 403; re-authenticating and retrying once"
+                    )
+                    # Record the attempt before connecting so concurrent
+                    # 403s (and repeated failures) respect the cooldown.
+                    self._last_reauth_at = now
+                    self.connect()
+                else:
+                    logger.debug(
+                        "Vault 403 within re-auth cooldown; retrying with "
+                        "current token"
+                    )
+            return fn()
+
     def kv_read(self, path: str) -> dict[str, Any] | None:
         """Read a KV v2 secret. Returns None if the path does not exist."""
-        try:
+        def _do() -> dict[str, Any]:
             resp = self.hvac.secrets.kv.v2.read_secret_version(
                 path=path, mount_point=settings.VAULT_KV_MOUNT, raise_on_deleted_version=True
             )
             return resp["data"]["data"]
+        try:
+            return self._with_reauth(_do)
         except InvalidPath:
             return None
         except VaultError:
@@ -240,8 +292,10 @@ class VaultClient:
             raise
 
     def kv_write(self, path: str, data: dict[str, Any]) -> None:
-        self.hvac.secrets.kv.v2.create_or_update_secret(
-            path=path, secret=data, mount_point=settings.VAULT_KV_MOUNT
+        self._with_reauth(
+            lambda: self.hvac.secrets.kv.v2.create_or_update_secret(
+                path=path, secret=data, mount_point=settings.VAULT_KV_MOUNT
+            )
         )
 
     def kv_delete(self, path: str) -> None:
@@ -250,8 +304,10 @@ class VaultClient:
         Missing paths are tolerated; other errors are logged and re-raised.
         """
         try:
-            self.hvac.secrets.kv.v2.delete_metadata_and_all_versions(
-                path=path, mount_point=settings.VAULT_KV_MOUNT
+            self._with_reauth(
+                lambda: self.hvac.secrets.kv.v2.delete_metadata_and_all_versions(
+                    path=path, mount_point=settings.VAULT_KV_MOUNT
+                )
             )
         except InvalidPath:
             return
@@ -276,8 +332,10 @@ class VaultClient:
         import base64
 
         b64 = base64.b64encode(plaintext.encode("utf-8")).decode("ascii")
-        resp = self.hvac.secrets.transit.encrypt_data(
-            name=key_name, plaintext=b64, mount_point=settings.VAULT_TRANSIT_MOUNT
+        resp = self._with_reauth(
+            lambda: self.hvac.secrets.transit.encrypt_data(
+                name=key_name, plaintext=b64, mount_point=settings.VAULT_TRANSIT_MOUNT
+            )
         )
         return resp["data"]["ciphertext"]
 
@@ -285,8 +343,10 @@ class VaultClient:
         """Decrypt a Vault Transit ciphertext blob back to a UTF-8 string."""
         import base64
 
-        resp = self.hvac.secrets.transit.decrypt_data(
-            name=key_name, ciphertext=ciphertext, mount_point=settings.VAULT_TRANSIT_MOUNT
+        resp = self._with_reauth(
+            lambda: self.hvac.secrets.transit.decrypt_data(
+                name=key_name, ciphertext=ciphertext, mount_point=settings.VAULT_TRANSIT_MOUNT
+            )
         )
         b64 = resp["data"]["plaintext"]
         return base64.b64decode(b64).decode("utf-8")
@@ -305,16 +365,20 @@ class VaultClient:
         # Use the raw write API rather than hvac's ``sign_data`` helper
         # because the latter unconditionally injects ``hash_algorithm``,
         # which Ed25519 keys reject.
-        resp = self.hvac.write_data(
-            f"{settings.VAULT_TRANSIT_MOUNT}/sign/{key_name}",
-            data={"input": b64},
+        resp = self._with_reauth(
+            lambda: self.hvac.write_data(
+                f"{settings.VAULT_TRANSIT_MOUNT}/sign/{key_name}",
+                data={"input": b64},
+            )
         )
         return resp["data"]["signature"]
 
     def transit_read_public_keys(self, key_name: str) -> dict[int, str]:
         """Return ``{version: public_key_pem}`` for an asymmetric key."""
-        resp = self.hvac.secrets.transit.read_key(
-            name=key_name, mount_point=settings.VAULT_TRANSIT_MOUNT
+        resp = self._with_reauth(
+            lambda: self.hvac.secrets.transit.read_key(
+                name=key_name, mount_point=settings.VAULT_TRANSIT_MOUNT
+            )
         )
         out: dict[int, str] = {}
         for ver, info in (resp.get("data", {}).get("keys") or {}).items():

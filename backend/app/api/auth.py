@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 
 import bcrypt as _bcrypt
@@ -29,6 +30,8 @@ from app.api.deps import (
 from app.services import audit_service, secret_store
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 
 TOTP_ISSUER = "CertDax"
@@ -400,7 +403,42 @@ def _verify_totp_code(secret: str, code: str) -> bool:
     # Clamp to a small safe range so misconfigured env values cannot
     # accidentally make verification too permissive.
     window = max(0, min(int(settings.TOTP_VALID_WINDOW), 3))
-    return pyotp.TOTP(secret).verify(code, valid_window=window)
+    totp = pyotp.TOTP(secret)
+    if totp.verify(code, valid_window=window):
+        return True
+    # The code was rejected. The most common cause of "works initially,
+    # fails after a while" is clock skew between this server and the
+    # authenticator device (TOTP is purely a function of the shared
+    # secret and the current time). Probe a wider band of 30s steps so
+    # the logs distinguish a drifting clock from a genuinely wrong code
+    # or a secret mismatch. This does NOT widen the accepted window.
+    _log_totp_skew(totp, code)
+    return False
+
+
+def _log_totp_skew(totp: "pyotp.TOTP", code: str) -> None:
+    """Log how far off (in 30s steps) a rejected code is, for diagnostics."""
+    now = datetime.now(timezone.utc)
+    probe_steps = 20  # +/- 10 minutes
+    for offset in range(-probe_steps, probe_steps + 1):
+        at = now + timedelta(seconds=offset * 30)
+        if totp.at(at) == code:
+            logger.warning(
+                "TOTP code rejected but matches at %+d step(s) (~%+ds): "
+                "server/device CLOCK SKEW. Configured window=+/-%s step(s) "
+                "(+/-%ss). Fix host time sync (NTP/chrony) or raise "
+                "TOTP_VALID_WINDOW.",
+                offset,
+                offset * 30,
+                max(0, min(int(settings.TOTP_VALID_WINDOW), 3)),
+                max(0, min(int(settings.TOTP_VALID_WINDOW), 3)) * 30,
+            )
+            return
+    logger.warning(
+        "TOTP code rejected and does not match within +/-%d step(s): likely "
+        "a wrong code or a secret mismatch, not clock skew.",
+        probe_steps,
+    )
 
 
 @router.post("/totp/setup", response_model=TOTPSetupResponse)
