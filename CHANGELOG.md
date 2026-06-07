@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.47.1 — 2026-06-07
+
+### 🐛 Fixes
+- fix(users): improve profile panel trigger and remove bio hover tooltip (f0ddadef3)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.47.0...v2.47.1)
+
+---
+
+
 ## v2.47.0 — 2026-06-07
 
 ### ✨ Features
