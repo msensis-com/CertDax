@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.45.0 — 2026-06-07
+
+### ✨ Features
+- feat(auth): passwordless passkey login, fix totp_pending token, hide passkey UI over HTTP (373a50107)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.44.0...v2.45.0)
+
+---
+
+
 ## v2.44.0 — 2026-06-07
 
 ### ✨ Features
