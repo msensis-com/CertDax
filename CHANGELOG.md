@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.47.2 — 2026-06-07
+
+### 🐛 Fixes
+- fix(frontend): mobile UX polish for users and agent groups (1299cb201)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.47.1...v2.47.2)
+
+---
+
+
 ## v2.47.1 — 2026-06-07
 
 ### 🐛 Fixes
