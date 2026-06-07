@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.46.0 — 2026-06-07
+
+### ✨ Features
+- feat(users): show user bio to admins (0c60bb766)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.45.0...v2.46.0)
+
+---
+
+
 ## v2.45.0 — 2026-06-07
 
 ### ✨ Features
