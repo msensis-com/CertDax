@@ -49,6 +49,7 @@ def list_users(
                 group_id=u.group_id,
                 group_name=group_name,
                 profile_image=u.profile_image,
+                bio=u.bio,
                 totp_enabled=bool(u.totp_enabled),
             )
         )
@@ -109,6 +110,7 @@ def create_user(
         group_id=user.group_id,
         group_name=group_name,
         profile_image=user.profile_image,
+        bio=user.bio,
     )
 
 
@@ -179,6 +181,7 @@ def update_user(
         group_id=user.group_id,
         group_name=group_name,
         profile_image=user.profile_image,
+        bio=user.bio,
     )
 
 

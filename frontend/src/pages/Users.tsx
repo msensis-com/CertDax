@@ -597,7 +597,17 @@ export default function Users() {
                           </span>
                         </div>
                       )}
-                      <span className="font-medium text-slate-900">{user.username}</span>
+                      <div className="min-w-0">
+                        <div className="font-medium text-slate-900">{user.username}</div>
+                        {user.bio && (
+                          <p
+                            className="text-xs text-slate-500 mt-0.5 max-w-xs truncate"
+                            title={user.bio}
+                          >
+                            {user.bio}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   </td>
                   <td className="px-6 py-4 text-sm text-slate-600">{user.email}</td>

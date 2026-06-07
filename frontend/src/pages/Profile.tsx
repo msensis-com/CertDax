@@ -416,12 +416,16 @@ export default function Profile() {
             <label className="block text-sm font-medium text-slate-700 mb-1">
               About me
             </label>
+            <p className="text-xs text-slate-500 mb-2">
+              Only visible to administrators. Use it to note your role, team, or how to reach you for
+              account and certificate matters.
+            </p>
             <textarea
               value={bio}
               onChange={(e) => setBio(e.target.value)}
               rows={4}
               maxLength={1000}
-              placeholder="Tell your team a bit about yourself, your role, or how to reach you…"
+              placeholder="Visible to administrators — add your role, team, or how to reach you for account or certificate matters…"
               className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none resize-none text-sm"
             />
             <p className="text-xs text-slate-400 mt-1 text-right">{bio.length}/1000</p>
