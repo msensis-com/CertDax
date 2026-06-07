@@ -26,6 +26,7 @@ from app.models.openbao_event import OpenBaoEvent, OpenBaoAuditCursor
 from app.models.domain_ownership import DomainOwnershipToken
 from app.models.acmedns_account import AcmeDnsAccount
 from app.models.agent_log import AgentLog
+from app.models.webauthn_credential import WebauthnCredential
 
 __all__ = [
     "Group",
@@ -61,4 +62,5 @@ __all__ = [
     "DomainOwnershipToken",
     "AcmeDnsAccount",
     "AgentLog",
+    "WebauthnCredential",
 ]

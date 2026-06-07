@@ -23,6 +23,18 @@ class Settings(BaseSettings):
     # with occasional device/server clock drift at code-boundary moments.
     TOTP_VALID_WINDOW: int = 2
 
+    # WebAuthn / passkeys (optional second factor that can replace the
+    # TOTP code at login). By default the Relying Party ID and origin are
+    # derived from the browser's Origin header, which works for both the
+    # dev and production shapes. Set these explicitly only if the backend
+    # cannot see the real frontend Origin (e.g. behind a proxy that
+    # strips it). RP_ID must be the registrable domain (no scheme/port),
+    # e.g. "certdax.example.com"; RP_ORIGIN the full origin, e.g.
+    # "https://certdax.example.com".
+    WEBAUTHN_RP_ID: str = ""
+    WEBAUTHN_RP_ORIGIN: str = ""
+    WEBAUTHN_RP_NAME: str = "CertDax"
+
     # ACME
     ACME_CONTACT_EMAIL: str = ""
 

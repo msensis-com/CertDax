@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, LogIn, ShieldCheck, KeyRound } from 'lucide-react';
+import { Lock, LogIn, ShieldCheck, KeyRound, Fingerprint } from 'lucide-react';
+import { startAuthentication } from '@simplewebauthn/browser';
 import api from '../services/api';
 import { scheduleSessionExpiry } from '../services/session';
 
@@ -37,6 +38,8 @@ export default function Login() {
   const [totpError, setTotpError] = useState('');
   const [totpLoading, setTotpLoading] = useState(false);
   const [setupData, setSetupData] = useState<TotpSetupData | null>(null);
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
 
   useEffect(() => {
     // Handle OIDC callback token
@@ -85,6 +88,7 @@ export default function Login() {
 
       if (data.totp_required) {
         setInterimToken(data.access_token);
+        setPasskeyAvailable(!!data.passkey_available);
         setTotpStage('verify');
         return;
       }
@@ -148,12 +152,42 @@ export default function Login() {
     }
   };
 
+  const loginWithPasskey = async () => {
+    setTotpError('');
+    setPasskeyLoading(true);
+    try {
+      const auth = { headers: { Authorization: `Bearer ${interimToken}` } };
+      const { data: opt } = await api.post('/auth/webauthn/login/options', {}, auth);
+      const assertion = await startAuthentication({ optionsJSON: opt.options });
+      const { data } = await api.post(
+        '/auth/webauthn/login/verify',
+        { credential: assertion, state: opt.state },
+        auth,
+      );
+      localStorage.setItem('token', data.access_token);
+      scheduleSessionExpiry();
+      navigate('/');
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'NotAllowedError') {
+        setTotpError('Passkey sign-in was cancelled.');
+      } else if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setTotpError(axiosErr.response?.data?.detail || 'Passkey sign-in failed');
+      } else {
+        setTotpError('Passkey sign-in failed');
+      }
+    } finally {
+      setPasskeyLoading(false);
+    }
+  };
+
   const cancelTotp = () => {
     setTotpStage('none');
     setInterimToken('');
     setTotpCode('');
     setTotpError('');
     setSetupData(null);
+    setPasskeyAvailable(false);
   };
 
   const handleForgotPassword = async (e: React.FormEvent) => {
@@ -244,6 +278,25 @@ export default function Login() {
                   {totpLoading ? 'Verifying…' : 'Verify and continue'}
                 </button>
               </form>
+
+              {passkeyAvailable && (
+                <>
+                  <div className="flex items-center gap-3 my-5">
+                    <div className="h-px flex-1 bg-slate-200" />
+                    <span className="text-xs text-slate-400 uppercase tracking-wide">or</span>
+                    <div className="h-px flex-1 bg-slate-200" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loginWithPasskey}
+                    disabled={passkeyLoading}
+                    className="w-full flex items-center justify-center gap-2 border border-slate-300 text-slate-700 py-2.5 rounded-lg hover:bg-slate-50 transition-colors font-medium disabled:opacity-50"
+                  >
+                    <Fingerprint className="w-5 h-5 text-emerald-600" />
+                    {passkeyLoading ? 'Waiting for passkey…' : 'Use a passkey'}
+                  </button>
+                </>
+              )}
 
               <div className="mt-6 text-center">
                 <button
