@@ -36,7 +36,6 @@ export default function AgentLogs() {
   const [agents, setAgents] = useState<DeploymentTarget[]>([]);
   const [loadingAgents, setLoadingAgents] = useState(true);
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
-  const [showAllAgents, setShowAllAgents] = useState(false);
   const [showAgentSuggestions, setShowAgentSuggestions] = useState(false);
 
   const [hours, setHours] = useState<number>(168);
@@ -44,8 +43,11 @@ export default function AgentLogs() {
   const [logs, setLogs] = useState<LogItem[]>([]);
 
   const [query, setQuery] = useState('');
-  const [onlyHighlights, setOnlyHighlights] = useState(false);
+  const [showFullLogs, setShowFullLogs] = useState(false);
   const [agentQuery, setAgentQuery] = useState('');
+  const [timeFilter, setTimeFilter] = useState('');
+  const [agentFilter, setAgentFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | '403' | 'error' | 'warning' | 'info'>('all');
   const agentSearchRef = useRef<HTMLDivElement>(null);
 
   const sortedAgents = useMemo(
@@ -74,10 +76,7 @@ export default function AgentLogs() {
         const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
         setAgents(sorted);
         setSelectedAgentId((current) => {
-          if (current != null && sorted.some((agent) => agent.id === current)) {
-            return current;
-          }
-          return sorted[0]?.id ?? null;
+          return current != null && sorted.some((agent) => agent.id === current) ? current : null;
         });
       } finally {
         if (!cancelled) setLoadingAgents(false);
@@ -102,13 +101,11 @@ export default function AgentLogs() {
   }, []);
 
   useEffect(() => {
-    if (!showAllAgents && !selectedAgentId) return;
     let cancelled = false;
     const fetchLogs = async () => {
       setLoadingLogs(true);
       try {
-        const endpoint = showAllAgents ? '/agents/logs/history' : `/agents/${selectedAgentId}/logs/history`;
-        const { data } = await api.get(endpoint, {
+        const { data } = await api.get('/agents/logs/history', {
           params: { hours, limit: 20000 },
         });
         if (cancelled) return;
@@ -123,26 +120,61 @@ export default function AgentLogs() {
     return () => {
       cancelled = true;
     };
-  }, [selectedAgentId, hours, showAllAgents]);
+  }, [hours]);
+
+  const scopedLogs = useMemo(() => {
+    const needle = agentQuery.trim().toLowerCase();
+    if (!needle) return logs;
+
+    const allowedIds = new Set(filteredAgents.map((agent) => agent.id));
+    return logs.filter((item) => {
+      if (item.target_id != null) return allowedIds.has(item.target_id);
+      return (item.target_name ?? '').toLowerCase().includes(needle);
+    });
+  }, [agentQuery, filteredAgents, logs]);
+
+  const hasNameFilter = useMemo(() => {
+    const needle = agentQuery.trim().toLowerCase();
+    if (!needle) return false;
+    return sortedAgents.some((agent) => agent.name.toLowerCase().includes(needle));
+  }, [agentQuery, sortedAgents]);
+
+  const allowFullLogs = hasNameFilter;
+  const effectiveShowFullLogs = allowFullLogs && showFullLogs;
+
+  const visibilityBaseLogs = useMemo(() => {
+    if (effectiveShowFullLogs) return scopedLogs;
+    return scopedLogs.filter((item) => {
+      const meta = classifyLine(item.line);
+      return meta.severity === 'error' || meta.severity === 'warning';
+    });
+  }, [effectiveShowFullLogs, scopedLogs]);
+
+  const selectedAgent = sortedAgents.find((a) => a.id === selectedAgentId) || null;
 
   const filteredLogs = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return logs.filter((item) => {
+    const timeNeedle = timeFilter.trim().toLowerCase();
+    const agentNeedle = agentFilter.trim().toLowerCase();
+    return visibilityBaseLogs.filter((item) => {
       const meta = classifyLine(item.line);
-      if (onlyHighlights && meta.severity === 'info' && !meta.is403) return false;
+      if (typeFilter === '403' && !meta.is403) return false;
+      if (typeFilter === 'error' && meta.severity !== 'error') return false;
+      if (typeFilter === 'warning' && meta.severity !== 'warning') return false;
+      if (typeFilter === 'info' && meta.severity !== 'info') return false;
+
+      if (timeNeedle && !item.timestamp.toLowerCase().includes(timeNeedle)) return false;
+
+      const itemAgent = (item.target_name ?? selectedAgent?.name ?? 'Unknown').toLowerCase();
+      if (agentNeedle && !itemAgent.includes(agentNeedle)) return false;
+
       if (!needle) return true;
       return item.line.toLowerCase().includes(needle);
     });
-  }, [logs, onlyHighlights, query]);
-
-  const selectedAgent = sortedAgents.find((a) => a.id === selectedAgentId) || null;
-  const selectedAgentLabel = selectedAgent
-    ? `${selectedAgent.name} (${selectedAgent.hostname} · ${selectedAgent.os_type})`
-    : 'No agent selected';
+  }, [visibilityBaseLogs, query, timeFilter, agentFilter, typeFilter, selectedAgent]);
 
   const applySelectedAgent = (agent: DeploymentTarget) => {
     setSelectedAgentId(agent.id);
-    setShowAllAgents(false);
     setAgentQuery(agent.name);
     setShowAgentSuggestions(false);
   };
@@ -162,19 +194,19 @@ export default function AgentLogs() {
     let errors = 0;
     let warnings = 0;
     let forbidden403 = 0;
-    for (const item of logs) {
+    for (const item of visibilityBaseLogs) {
       const meta = classifyLine(item.line);
       if (meta.severity === 'error') errors += 1;
       if (meta.severity === 'warning') warnings += 1;
       if (meta.is403) forbidden403 += 1;
     }
     return {
-      total: logs.length,
+      total: visibilityBaseLogs.length,
       errors,
       warnings,
       forbidden403,
     };
-  }, [logs]);
+  }, [visibilityBaseLogs]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
@@ -186,17 +218,6 @@ export default function AgentLogs() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowAllAgents((v) => !v)}
-            className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm ${
-              showAllAgents
-                ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-200'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-            }`}
-          >
-            {showAllAgents ? 'Show selected agent' : 'Show all agents'}
-          </button>
           {selectedAgent && (
             <Link
               to={`/agents/${selectedAgent.id}`}
@@ -241,13 +262,16 @@ export default function AgentLogs() {
                 value={agentQuery}
                 onChange={(e) => {
                   setAgentQuery(e.target.value);
+                  if (!e.target.value.trim()) {
+                    setShowFullLogs(false);
+                  }
                   setShowAgentSuggestions(true);
                 }}
                 onFocus={() => setShowAgentSuggestions(true)}
                 placeholder="Search name, hostname, or OS..."
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 pl-9 pr-3 py-2 text-sm"
               />
-              {showAgentSuggestions && !showAllAgents && (
+              {showAgentSuggestions && (
                 <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-auto rounded-lg border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
                   {loadingAgents ? (
                     <div className="p-3 text-sm text-slate-500 dark:text-slate-400">Loading agents...</div>
@@ -280,7 +304,9 @@ export default function AgentLogs() {
               )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {showAllAgents ? 'Currently showing all agents in the log table' : selectedAgentLabel}
+              {agentQuery.trim()
+                ? `Live filtered to ${filteredAgents.length} matching agent(s)`
+                : 'Showing combined logs for all agents (warnings/errors only by default)'}
             </p>
           </div>
 
@@ -311,14 +337,52 @@ export default function AgentLogs() {
           </div>
         </div>
 
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Filter time</label>
+            <input
+              value={timeFilter}
+              onChange={(e) => setTimeFilter(e.target.value)}
+              placeholder="E.g. 2026-06-11 or 17:12"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Filter agent</label>
+            <input
+              value={agentFilter}
+              onChange={(e) => setAgentFilter(e.target.value)}
+              placeholder="E.g. DietPi, VPS, Windows"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 px-3 py-2 text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Filter type</label>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value as 'all' | '403' | 'error' | 'warning' | 'info')}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm"
+            >
+              <option value="all">All types</option>
+              <option value="403">403</option>
+              <option value="error">Error</option>
+              <option value="warning">Warning</option>
+              <option value="info">Info</option>
+            </select>
+          </div>
+        </div>
+
         <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
           <input
             type="checkbox"
-            checked={onlyHighlights}
-            onChange={(e) => setOnlyHighlights(e.target.checked)}
-            className="rounded border-slate-300 dark:border-slate-600"
+            checked={effectiveShowFullLogs}
+            disabled={!allowFullLogs}
+            onChange={(e) => setShowFullLogs(e.target.checked)}
+            className="rounded border-slate-300 dark:border-slate-600 disabled:opacity-50"
           />
-          Only highlights (error, warning, 403)
+          Show full logs (requires agent name filter)
         </label>
       </div>
 
