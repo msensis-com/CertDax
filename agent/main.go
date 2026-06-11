@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -354,6 +355,9 @@ type Agent struct {
 	// and reconnection), when in reality nothing reached the backend
 	// for hours.
 	lastNetworkUp time.Time
+	// tokenRefreshInFlight suppresses overlapping reconnect-triggered
+	// token maintenance runs.
+	tokenRefreshInFlight int32
 }
 
 // NewAgent creates a new Agent instance backed by an mTLS HTTP client.
@@ -403,8 +407,22 @@ func (a *Agent) setNetworkUp() {
 		downtime := time.Since(a.networkDownSince).Round(time.Second)
 		log.Printf("[INFO] Network connectivity restored (was offline for %s)", downtime)
 		a.networkDown = false
+		a.triggerTokenMaintenanceAsync()
 	}
 	a.lastNetworkUp = time.Now()
+}
+
+// triggerTokenMaintenanceAsync refreshes/migrates the Vault token right after
+// connectivity is restored, instead of waiting for the next 15-minute renew
+// tick. This reduces recover-token churn after long outages.
+func (a *Agent) triggerTokenMaintenanceAsync() {
+	if !atomic.CompareAndSwapInt32(&a.tokenRefreshInFlight, 0, 1) {
+		return
+	}
+	go func() {
+		defer atomic.StoreInt32(&a.tokenRefreshInFlight, 0)
+		a.maybeRenewVaultToken()
+	}()
 }
 
 func (a *Agent) apiRequest(method, path string, body interface{}) (*http.Response, error) {

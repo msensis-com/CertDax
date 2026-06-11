@@ -98,6 +98,10 @@ class Settings(BaseSettings):
     # by the bootstrap; activated at runtime via the Settings UI.
     VAULT_PKI_ACME_ROOT_MOUNT: str = "pki_acme_root"
     VAULT_PKI_ACME_MOUNT: str = "pki_acme"
+    # Period for per-agent AppRole periodic tokens. Production default is
+    # 2h (tighter security window). For staging/lab environments with
+    # frequent long outages, set VAULT_AGENT_TOKEN_PERIOD=4h.
+    VAULT_AGENT_TOKEN_PERIOD: str = "2h"
     # Auth method used by the backend to log in to Vault.
     # "approle" for docker-compose / VM installs, "kubernetes" inside K8s,
     # "token" for development/testing with a static token.

@@ -37,10 +37,10 @@ logger = logging.getLogger(__name__)
 WRAP_TTL = "10m"
 WRAP_TTL_SECONDS = 600
 
-# Vault token issued by the AppRole login. 1h is enough to issue the
-# initial mTLS cert; the agent then renews it via ``token/renew-self``.
-TOKEN_TTL = "1h"
-TOKEN_MAX_TTL = "24h"
+# AppRole periodic token period. With a periodic token, each successful
+# renew-self resets TTL back to this value and does not hit a role
+# max_ttl ceiling.
+TOKEN_PERIOD = settings.VAULT_AGENT_TOKEN_PERIOD
 
 INTERNAL_DOMAIN = "agents.certdax.internal"
 
@@ -187,8 +187,10 @@ def enrol_agent(target: DeploymentTarget) -> AgentEnrolmentBundle:
     role_id = vault.approle_create(
         role_name,
         token_policies=[policy_name],
-        token_ttl=TOKEN_TTL,
-        token_max_ttl=TOKEN_MAX_TTL,
+        token_ttl=TOKEN_PERIOD,
+        token_max_ttl="0",
+        token_period=TOKEN_PERIOD,
+        token_explicit_max_ttl="0",
         secret_id_ttl=WRAP_TTL,
         secret_id_num_uses=1,
     )

@@ -138,7 +138,7 @@ def agent_recover_token(
     db: Session = Depends(get_db),
 ):
     """Mint a fresh AppRole + wrapped secret_id for an agent whose Vault
-    token has been revoked or hit ``max_ttl``.
+    token has been revoked or is no longer renewable.
 
     Authenticated by the agent's mTLS client cert. Because the cert is
     valid for at most 24h and is signed by our internal CA, an attacker
