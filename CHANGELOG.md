@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.2 — 2026-06-11
+
+### 🔧 Other changes
+- Add Agent Logs dashboard and extend backend log retention (e5cb12102)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.1...v2.48.2)
+
+---
+
+
 ## v2.48.1 — 2026-06-11
 
 ### 🔧 Other changes
