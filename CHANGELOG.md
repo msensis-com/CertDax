@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.10 — 2026-06-11
+
+### 🔧 Other changes
+- Make heartbeat the single source of connectivity state (6d3d12239)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.9...v2.48.10)
+
+---
+
+
 ## v2.48.9 — 2026-06-11
 
 ### 🔧 Other changes
