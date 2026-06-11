@@ -346,6 +346,10 @@ type Agent struct {
 	tlsClient        *mtlsClient
 	networkDown      bool
 	networkDownSince time.Time
+	// networkFailureStreak counts consecutive backend connectivity
+	// failures. We only emit a warning once this reaches the threshold
+	// to avoid noisy logs during short update/restart blips.
+	networkFailureStreak int
 	// lastNetworkUp records the timestamp of the most recent
 	// successful contact with the backend. It lets setNetworkDown
 	// report a realistic downtime when the host has been suspended
@@ -359,6 +363,8 @@ type Agent struct {
 	// token maintenance runs.
 	tokenRefreshInFlight int32
 }
+
+const networkWarnThreshold = 3
 
 // NewAgent creates a new Agent instance backed by an mTLS HTTP client.
 // ensureCertificate must have been called before this so the cert and
@@ -381,9 +387,17 @@ func NewAgent(cfg Config) (*Agent, error) {
 	}, nil
 }
 
-// setNetworkDown marks the network as unavailable. On the first failure it logs
-// a single warning; subsequent failures are silently suppressed.
+// setNetworkDown marks backend connectivity as unavailable.
+//
+// To avoid log noise during short backend restarts, warnings are only emitted
+// after N consecutive failures (networkWarnThreshold). Once the threshold is
+// crossed, subsequent failures are suppressed until connectivity is restored.
 func (a *Agent) setNetworkDown(err error) {
+	a.networkFailureStreak++
+	if a.networkFailureStreak < networkWarnThreshold {
+		return
+	}
+
 	if !a.networkDown {
 		a.networkDown = true
 		// Anchor the downtime to the last time we successfully
@@ -396,13 +410,14 @@ func (a *Agent) setNetworkDown(err error) {
 		} else {
 			a.networkDownSince = time.Now()
 		}
-		log.Printf("[WARN] Network connectivity lost: %v", err)
+		log.Printf("[WARN] Network connectivity lost after %d consecutive failures: %v", a.networkFailureStreak, err)
 	}
 }
 
 // setNetworkUp marks the network as available again and logs the recovery with
 // the total downtime duration.
 func (a *Agent) setNetworkUp() {
+	a.networkFailureStreak = 0
 	if a.networkDown {
 		downtime := time.Since(a.networkDownSince).Round(time.Second)
 		log.Printf("[INFO] Network connectivity restored (was offline for %s)", downtime)
