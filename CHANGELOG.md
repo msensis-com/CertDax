@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.6 — 2026-06-11
+
+### 🔧 Other changes
+- Polish Agent Logs agent picker and responsive layout (563f5c601)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.5...v2.48.6)
+
+---
+
+
 ## v2.48.5 — 2026-06-11
 
 ### 🔧 Other changes
