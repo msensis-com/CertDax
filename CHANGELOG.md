@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.8 — 2026-06-11
+
+### 🔧 Other changes
+- Add time, agent, and type filters to Agent Logs (6960e7fa9)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.7...v2.48.8)
+
+---
+
+
 ## v2.48.7 — 2026-06-11
 
 ### 🔧 Other changes
