@@ -184,7 +184,9 @@ func (v *vaultClient) RenewToken(token string) (ttl time.Duration, err error) {
 // period>0 indicates a periodic token (renew-self can continue
 // indefinitely as long as renewals keep succeeding).
 func (v *vaultClient) LookupTokenSelf(token string) (ttl time.Duration, period time.Duration, err error) {
-	resp, err := v.do("POST", "auth/token/lookup-self", token, nil)
+	// lookup-self is a read operation; use GET so ACL capability
+	// "read" is sufficient (POST would require "update").
+	resp, err := v.do("GET", "auth/token/lookup-self", token, nil)
 	if err != nil {
 		return 0, 0, err
 	}
