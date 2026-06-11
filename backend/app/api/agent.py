@@ -78,8 +78,10 @@ def agent_heartbeat(
         for line in _new_log_lines(previous, incoming):
             db.add(AgentLog(target_id=target.id, line=line))
 
-        # Keep only 48h of history for browser lookback.
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+        # Keep a bounded history window in PostgreSQL for UI lookback.
+        cutoff = datetime.now(timezone.utc) - timedelta(
+            hours=settings.AGENT_LOG_RETENTION_HOURS
+        )
         db.query(AgentLog).filter(
             AgentLog.target_id == target.id,
             AgentLog.timestamp < cutoff,

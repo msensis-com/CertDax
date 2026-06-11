@@ -19,6 +19,7 @@ import {
   Container,
   FileText,
   History,
+  ScrollText,
   Sun,
   Moon,
 } from 'lucide-react';
@@ -52,6 +53,7 @@ const navItems = [
   { to: '/certificates', icon: ShieldCheck, label: 'Certificates' },
   { to: '/providers', icon: Server, label: 'Providers' },
   { to: '/agents', icon: Monitor, label: 'Agents' },
+  { to: '/agent-logs', icon: ScrollText, label: 'Agent Logs' },
   { to: '/agent-groups', icon: FolderTree, label: 'Agent Groups' },
   { to: '/k8s-operators', icon: Container, label: 'K8s Operators' },
   { to: '/deployments', icon: Upload, label: 'Deployments' },
