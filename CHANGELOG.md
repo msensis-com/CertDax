@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.1 — 2026-06-11
+
+### 🔧 Other changes
+- Harden agent Vault token renewal and migrate to periodic tokens (a47670324)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.0...v2.48.1)
+
+---
+
+
 ## v2.48.0 — 2026-06-07
 
 ### ✨ Features
