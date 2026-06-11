@@ -42,6 +42,14 @@ class Settings(BaseSettings):
     RENEWAL_CHECK_HOURS: int = 12
     RENEWAL_THRESHOLD_DAYS: int = 30
 
+    # Agent log history retention in PostgreSQL. The heartbeat path
+    # prunes rows older than this window.
+    AGENT_LOG_RETENTION_HOURS: int = 168
+    # Default lookback window for /api/agents/{id}/logs/history.
+    AGENT_LOG_HISTORY_DEFAULT_HOURS: int = 168
+    # Hard upper bound accepted by the history endpoint.
+    AGENT_LOG_HISTORY_MAX_HOURS: int = 336
+
     # OpenBao audit-log tail-poller (file audit device).
     # Path inside the backend container (mount the openbao-audit
     # volume read-only). Polled every N seconds; events older than

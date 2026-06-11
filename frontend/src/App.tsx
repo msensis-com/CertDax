@@ -17,6 +17,7 @@ const Dns = lazy(() => import('./pages/Dns'));
 const Deployments = lazy(() => import('./pages/Deployments'));
 const Agents = lazy(() => import('./pages/Agents'));
 const AgentDetail = lazy(() => import('./pages/AgentDetail'));
+const AgentLogs = lazy(() => import('./pages/AgentLogs'));
 const AgentGroups = lazy(() => import('./pages/AgentGroups'));
 const AgentGroupDetail = lazy(() => import('./pages/AgentGroupDetail'));
 const K8sOperators = lazy(() => import('./pages/K8sOperators'));
@@ -109,6 +110,7 @@ export default function App() {
             <Route path="/dns" element={<Dns />} />
             <Route path="/agents" element={<Agents />} />
             <Route path="/agents/:id" element={<AgentDetail />} />
+            <Route path="/agent-logs" element={<AgentLogs />} />
             <Route path="/agent-groups" element={<AgentGroups />} />
             <Route path="/agent-groups/:id" element={<AgentGroupDetail />} />
             <Route path="/k8s-operators" element={<K8sOperators />} />

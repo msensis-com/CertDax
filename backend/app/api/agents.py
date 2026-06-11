@@ -463,7 +463,11 @@ def get_agent(
 @router.get("/{agent_id}/logs/history")
 def get_agent_log_history(
     agent_id: int,
-    hours: int = Query(default=48, ge=1, le=168),
+    hours: int = Query(
+        default=settings.AGENT_LOG_HISTORY_DEFAULT_HOURS,
+        ge=1,
+        le=settings.AGENT_LOG_HISTORY_MAX_HOURS,
+    ),
     limit: int = Query(default=5000, ge=100, le=20000),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
