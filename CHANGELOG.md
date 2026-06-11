@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.3 — 2026-06-11
+
+### 🔧 Other changes
+- Fix Vault lookup-self method to match read ACL (770c09d5e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.2...v2.48.3)
+
+---
+
+
 ## v2.48.2 — 2026-06-11
 
 ### 🔧 Other changes
