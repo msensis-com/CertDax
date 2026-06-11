@@ -8,6 +8,8 @@ import type { DeploymentTarget } from '../types';
 type LogItem = {
   timestamp: string;
   line: string;
+  target_id?: number;
+  target_name?: string;
 };
 
 type Severity = 'error' | 'warning' | 'info';
@@ -66,12 +68,13 @@ export default function AgentLogs() {
   }, [selectedAgentId]);
 
   useEffect(() => {
-    if (!selectedAgentId) return;
+    if (!selectedAgentId && !onlyHighlights) return;
     let cancelled = false;
     const fetchLogs = async () => {
       setLoadingLogs(true);
       try {
-        const { data } = await api.get(`/agents/${selectedAgentId}/logs/history`, {
+        const endpoint = onlyHighlights ? '/agents/logs/history' : `/agents/${selectedAgentId}/logs/history`;
+        const { data } = await api.get(endpoint, {
           params: { hours, limit: 20000 },
         });
         if (cancelled) return;
@@ -86,7 +89,7 @@ export default function AgentLogs() {
     return () => {
       cancelled = true;
     };
-  }, [selectedAgentId, hours]);
+  }, [selectedAgentId, hours, onlyHighlights]);
 
   const filteredLogs = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -122,15 +125,15 @@ export default function AgentLogs() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Agent Logs</h1>
-          <p className="text-sm text-slate-600 mt-1">
-            Historische logs per agent met uitgelichte errors, warnings en 403-events.
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Agent Logs</h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Historical logs with highlighted errors, warnings, and 403 events.
           </p>
         </div>
         {selectedAgent && (
           <Link
             to={`/agents/${selectedAgent.id}`}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
           >
             <TerminalSquare className="w-4 h-4" />
             Open agent details
@@ -139,30 +142,30 @@ export default function AgentLogs() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Total lines</p>
-          <p className="text-2xl font-semibold text-slate-900 mt-1">{stats.total}</p>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
+          <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Total lines</p>
+          <p className="text-2xl font-semibold text-slate-900 dark:text-slate-100 mt-1">{stats.total}</p>
         </div>
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
-          <p className="text-xs uppercase tracking-wide text-rose-600">Errors</p>
-          <p className="text-2xl font-semibold text-rose-700 mt-1">{stats.errors}</p>
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/30 p-4">
+          <p className="text-xs uppercase tracking-wide text-rose-600 dark:text-rose-300">Errors</p>
+          <p className="text-2xl font-semibold text-rose-700 dark:text-rose-200 mt-1">{stats.errors}</p>
         </div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <p className="text-xs uppercase tracking-wide text-amber-700">Warnings</p>
-          <p className="text-2xl font-semibold text-amber-700 mt-1">{stats.warnings}</p>
+        <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 p-4">
+          <p className="text-xs uppercase tracking-wide text-amber-700 dark:text-amber-300">Warnings</p>
+          <p className="text-2xl font-semibold text-amber-700 dark:text-amber-200 mt-1">{stats.warnings}</p>
         </div>
-        <div className="rounded-xl border border-fuchsia-200 bg-fuchsia-50 p-4">
-          <p className="text-xs uppercase tracking-wide text-fuchsia-700">403 / denied</p>
-          <p className="text-2xl font-semibold text-fuchsia-700 mt-1">{stats.forbidden403}</p>
+        <div className="rounded-xl border border-fuchsia-200 dark:border-fuchsia-900 bg-fuchsia-50 dark:bg-fuchsia-950/30 p-4">
+          <p className="text-xs uppercase tracking-wide text-fuchsia-700 dark:text-fuchsia-300">403 / denied</p>
+          <p className="text-2xl font-semibold text-fuchsia-700 dark:text-fuchsia-200 mt-1">{stats.forbidden403}</p>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-4">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Agent</label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Agent</label>
             <select
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm"
               value={selectedAgentId ?? ''}
               onChange={(e) => setSelectedAgentId(Number(e.target.value))}
               disabled={loadingAgents || agents.length === 0}
@@ -176,86 +179,90 @@ export default function AgentLogs() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Lookback</label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Lookback</label>
             <select
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm"
               value={hours}
               onChange={(e) => setHours(Number(e.target.value))}
             >
-              <option value={24}>24 uur</option>
-              <option value={48}>48 uur</option>
+              <option value={24}>24 hours</option>
+              <option value={48}>48 hours</option>
               <option value={168}>1 week</option>
             </select>
           </div>
 
           <div className="lg:col-span-2">
-            <label className="block text-xs font-medium text-slate-600 mb-1">Zoeken in logs</label>
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Search logs</label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Bijv. 403, renew-self, timeout..."
-                className="w-full rounded-lg border border-slate-300 pl-9 pr-3 py-2 text-sm"
+                placeholder="E.g. 403, renew-self, timeout..."
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 pl-9 pr-3 py-2 text-sm"
               />
             </div>
           </div>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-sm text-slate-700">
+        <label className="inline-flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
           <input
             type="checkbox"
             checked={onlyHighlights}
             onChange={(e) => setOnlyHighlights(e.target.checked)}
-            className="rounded border-slate-300"
+            className="rounded border-slate-300 dark:border-slate-600"
           />
-          Alleen uitblinkers tonen (error, warning, 403)
+          Only highlights (error, warning, 403)
         </label>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="font-semibold text-slate-900">Log history</h2>
-          <span className="text-xs text-slate-500">{filteredLogs.length} regels zichtbaar</span>
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+          <h2 className="font-semibold text-slate-900 dark:text-slate-100">Log history</h2>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{filteredLogs.length} rows visible</span>
         </div>
 
         {loadingLogs ? (
-          <div className="p-6 text-sm text-slate-500">Logs laden...</div>
+          <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Loading logs...</div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500">Geen logregels gevonden voor deze filters.</div>
+          <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No log lines found for the current filters.</div>
         ) : (
           <div className="max-h-[65vh] overflow-auto">
             <table className="min-w-full text-sm">
-              <thead className="bg-slate-50 sticky top-0 z-10">
+              <thead className="bg-slate-50 dark:bg-slate-900 sticky top-0 z-10">
                 <tr>
-                  <th className="text-left px-4 py-2 font-medium text-slate-600">Tijd</th>
-                  <th className="text-left px-4 py-2 font-medium text-slate-600">Type</th>
-                  <th className="text-left px-4 py-2 font-medium text-slate-600">Logregel</th>
+                  <th className="text-left px-4 py-2 font-medium text-slate-600 dark:text-slate-300">Time</th>
+                  <th className="text-left px-4 py-2 font-medium text-slate-600 dark:text-slate-300">Agent</th>
+                  <th className="text-left px-4 py-2 font-medium text-slate-600 dark:text-slate-300">Type</th>
+                  <th className="text-left px-4 py-2 font-medium text-slate-600 dark:text-slate-300">Log line</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredLogs.map((item, idx) => {
                   const meta = classifyLine(item.line);
                   const typeBadge = meta.is403
-                    ? { text: '403', className: 'bg-fuchsia-100 text-fuchsia-700' }
+                    ? { text: '403', className: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900/40 dark:text-fuchsia-300' }
                     : meta.severity === 'error'
-                      ? { text: 'Error', className: 'bg-rose-100 text-rose-700' }
+                      ? { text: 'Error', className: 'bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300' }
                       : meta.severity === 'warning'
-                        ? { text: 'Warning', className: 'bg-amber-100 text-amber-700' }
-                        : { text: 'Info', className: 'bg-slate-100 text-slate-700' };
+                        ? { text: 'Warning', className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' }
+                        : { text: 'Info', className: 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200' };
 
                   const rowAccent = meta.is403
-                    ? 'bg-fuchsia-50/50'
+                    ? 'bg-fuchsia-50/50 dark:bg-fuchsia-950/20'
                     : meta.severity === 'error'
-                      ? 'bg-rose-50/50'
+                      ? 'bg-rose-50/50 dark:bg-rose-950/20'
                       : meta.severity === 'warning'
-                        ? 'bg-amber-50/50'
+                        ? 'bg-amber-50/50 dark:bg-amber-950/20'
                         : '';
 
                   return (
-                    <tr key={`${item.timestamp}-${idx}`} className={`border-t border-slate-100 ${rowAccent}`}>
-                      <td className="px-4 py-2 text-xs text-slate-500 whitespace-nowrap align-top">
+                    <tr key={`${item.timestamp}-${idx}`} className={`border-t border-slate-100 dark:border-slate-700 ${rowAccent}`}>
+                      <td className="px-4 py-2 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap align-top">
                         {format(new Date(item.timestamp), 'yyyy-MM-dd HH:mm:ss')}
+                      </td>
+                      <td className="px-4 py-2 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap align-top">
+                        {item.target_name ?? selectedAgent?.name ?? 'Unknown'}
                       </td>
                       <td className="px-4 py-2 align-top">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium ${typeBadge.className}`}>
@@ -263,7 +270,7 @@ export default function AgentLogs() {
                           {typeBadge.text}
                         </span>
                       </td>
-                      <td className="px-4 py-2 font-mono text-xs text-slate-800 whitespace-pre-wrap break-words">
+                      <td className="px-4 py-2 font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">
                         {item.line}
                       </td>
                     </tr>

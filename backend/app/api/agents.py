@@ -503,6 +503,45 @@ def get_agent_log_history(
     }
 
 
+@router.get("/logs/history")
+def get_all_agents_log_history(
+    hours: int = Query(
+        default=settings.AGENT_LOG_HISTORY_DEFAULT_HOURS,
+        ge=1,
+        le=settings.AGENT_LOG_HISTORY_MAX_HOURS,
+    ),
+    limit: int = Query(default=20000, ge=100, le=20000),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    agent_group_ids = visible_group_ids(db, user, "agents")
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    rows = (
+        db.query(AgentLog, DeploymentTarget)
+        .join(DeploymentTarget, DeploymentTarget.id == AgentLog.target_id)
+        .filter(
+            DeploymentTarget.group_id.in_(agent_group_ids),
+            AgentLog.timestamp >= cutoff,
+        )
+        .order_by(AgentLog.timestamp.asc(), AgentLog.id.asc())
+        .limit(limit)
+        .all()
+    )
+    return {
+        "hours": hours,
+        "count": len(rows),
+        "items": [
+            {
+                "timestamp": log.timestamp,
+                "line": log.line,
+                "target_id": target.id,
+                "target_name": target.name,
+            }
+            for log, target in rows
+        ],
+    }
+
+
 @router.put("/{agent_id}", response_model=DeploymentTargetResponse)
 def update_agent(
     agent_id: int,
