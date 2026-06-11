@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.9 — 2026-06-11
+
+### 🔧 Other changes
+- Debounce agent connectivity warnings after 3 failures (5d6949396)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.8...v2.48.9)
+
+---
+
+
 ## v2.48.8 — 2026-06-11
 
 ### 🔧 Other changes
