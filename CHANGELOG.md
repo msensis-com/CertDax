@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.5 — 2026-06-11
+
+### 🔧 Other changes
+- Improve Agent Logs sorting and add show-all toggle (36b4c0791)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.4...v2.48.5)
+
+---
+
+
 ## v2.48.4 — 2026-06-11
 
 ### 🔧 Other changes
