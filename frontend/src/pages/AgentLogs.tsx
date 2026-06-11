@@ -36,6 +36,7 @@ export default function AgentLogs() {
   const [agents, setAgents] = useState<DeploymentTarget[]>([]);
   const [loadingAgents, setLoadingAgents] = useState(true);
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
+  const [showAllAgents, setShowAllAgents] = useState(false);
 
   const [hours, setHours] = useState<number>(168);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -44,6 +45,11 @@ export default function AgentLogs() {
   const [query, setQuery] = useState('');
   const [onlyHighlights, setOnlyHighlights] = useState(false);
 
+  const sortedAgents = useMemo(
+    () => [...agents].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
+    [agents]
+  );
+
   useEffect(() => {
     let cancelled = false;
     const fetchAgents = async () => {
@@ -51,10 +57,14 @@ export default function AgentLogs() {
         const { data } = await api.get('/agents');
         if (cancelled) return;
         const list = (Array.isArray(data) ? data : []) as DeploymentTarget[];
-        setAgents(list);
-        if (list.length > 0 && selectedAgentId == null) {
-          setSelectedAgentId(list[0].id);
-        }
+        const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+        setAgents(sorted);
+        setSelectedAgentId((current) => {
+          if (current != null && sorted.some((agent) => agent.id === current)) {
+            return current;
+          }
+          return sorted[0]?.id ?? null;
+        });
       } finally {
         if (!cancelled) setLoadingAgents(false);
       }
@@ -65,15 +75,15 @@ export default function AgentLogs() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [selectedAgentId]);
+  }, []);
 
   useEffect(() => {
-    if (!selectedAgentId && !onlyHighlights) return;
+    if (!showAllAgents && !selectedAgentId) return;
     let cancelled = false;
     const fetchLogs = async () => {
       setLoadingLogs(true);
       try {
-        const endpoint = onlyHighlights ? '/agents/logs/history' : `/agents/${selectedAgentId}/logs/history`;
+        const endpoint = showAllAgents ? '/agents/logs/history' : `/agents/${selectedAgentId}/logs/history`;
         const { data } = await api.get(endpoint, {
           params: { hours, limit: 20000 },
         });
@@ -89,7 +99,7 @@ export default function AgentLogs() {
     return () => {
       cancelled = true;
     };
-  }, [selectedAgentId, hours, onlyHighlights]);
+  }, [selectedAgentId, hours, showAllAgents]);
 
   const filteredLogs = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -100,6 +110,19 @@ export default function AgentLogs() {
       return item.line.toLowerCase().includes(needle);
     });
   }, [logs, onlyHighlights, query]);
+
+  const selectedAgent = sortedAgents.find((a) => a.id === selectedAgentId) || null;
+
+  const displayedLogs = useMemo(() => {
+    const getAgentName = (item: LogItem) => item.target_name ?? selectedAgent?.name ?? 'Unknown';
+    return [...filteredLogs].sort((a, b) => {
+      const agentCmp = getAgentName(a).localeCompare(getAgentName(b), undefined, { sensitivity: 'base' });
+      if (agentCmp !== 0) return agentCmp;
+      const tsCmp = a.timestamp.localeCompare(b.timestamp);
+      if (tsCmp !== 0) return tsCmp;
+      return a.line.localeCompare(b.line);
+    });
+  }, [filteredLogs, selectedAgent]);
 
   const stats = useMemo(() => {
     let errors = 0;
@@ -119,8 +142,6 @@ export default function AgentLogs() {
     };
   }, [logs]);
 
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId) || null;
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -130,15 +151,28 @@ export default function AgentLogs() {
             Historical logs with highlighted errors, warnings, and 403 events.
           </p>
         </div>
-        {selectedAgent && (
-          <Link
-            to={`/agents/${selectedAgent.id}`}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAllAgents((v) => !v)}
+            className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm ${
+              showAllAgents
+                ? 'border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-200'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+            }`}
           >
-            <TerminalSquare className="w-4 h-4" />
-            Open agent details
-          </Link>
-        )}
+            {showAllAgents ? 'Show selected agent' : 'Show all agents'}
+          </button>
+          {selectedAgent && (
+            <Link
+              to={`/agents/${selectedAgent.id}`}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+            >
+              <TerminalSquare className="w-4 h-4" />
+              Open agent details
+            </Link>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -168,9 +202,9 @@ export default function AgentLogs() {
               className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm"
               value={selectedAgentId ?? ''}
               onChange={(e) => setSelectedAgentId(Number(e.target.value))}
-              disabled={loadingAgents || agents.length === 0}
+              disabled={loadingAgents || sortedAgents.length === 0 || showAllAgents}
             >
-              {agents.map((agent) => (
+              {sortedAgents.map((agent) => (
                 <option key={agent.id} value={agent.id}>
                   {agent.name} ({agent.status})
                 </option>
@@ -219,12 +253,12 @@ export default function AgentLogs() {
       <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
           <h2 className="font-semibold text-slate-900 dark:text-slate-100">Log history</h2>
-          <span className="text-xs text-slate-500 dark:text-slate-400">{filteredLogs.length} rows visible</span>
+          <span className="text-xs text-slate-500 dark:text-slate-400">{displayedLogs.length} rows visible</span>
         </div>
 
         {loadingLogs ? (
           <div className="p-6 text-sm text-slate-500 dark:text-slate-400">Loading logs...</div>
-        ) : filteredLogs.length === 0 ? (
+        ) : displayedLogs.length === 0 ? (
           <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No log lines found for the current filters.</div>
         ) : (
           <div className="max-h-[65vh] overflow-auto">
@@ -238,7 +272,7 @@ export default function AgentLogs() {
                 </tr>
               </thead>
               <tbody>
-                {filteredLogs.map((item, idx) => {
+                {displayedLogs.map((item, idx) => {
                   const meta = classifyLine(item.line);
                   const typeBadge = meta.is403
                     ? { text: '403', className: 'bg-fuchsia-100 text-fuchsia-700 dark:bg-fuchsia-900/40 dark:text-fuchsia-300' }
