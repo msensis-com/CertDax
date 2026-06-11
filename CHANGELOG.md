@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.48.7 — 2026-06-11
+
+### 🔧 Other changes
+- Simplify Agent Logs agent search with inline suggestions (82517b30b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.6...v2.48.7)
+
+---
+
+
 ## v2.48.6 — 2026-06-11
 
 ### 🔧 Other changes
