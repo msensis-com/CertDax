@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import { AlertTriangle, Search, ShieldAlert, TerminalSquare } from 'lucide-react';
@@ -37,6 +37,7 @@ export default function AgentLogs() {
   const [loadingAgents, setLoadingAgents] = useState(true);
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
   const [showAllAgents, setShowAllAgents] = useState(false);
+  const [showAgentPicker, setShowAgentPicker] = useState(false);
 
   const [hours, setHours] = useState<number>(168);
   const [loadingLogs, setLoadingLogs] = useState(false);
@@ -44,11 +45,26 @@ export default function AgentLogs() {
 
   const [query, setQuery] = useState('');
   const [onlyHighlights, setOnlyHighlights] = useState(false);
+  const [agentQuery, setAgentQuery] = useState('');
+  const [agentOsFilter, setAgentOsFilter] = useState('');
+  const agentPickerRef = useRef<HTMLDivElement>(null);
 
   const sortedAgents = useMemo(
     () => [...agents].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })),
     [agents]
   );
+
+  const filteredAgents = useMemo(() => {
+    const needle = agentQuery.trim().toLowerCase();
+    return sortedAgents.filter((agent) => {
+      if (agentOsFilter && agent.os_type !== agentOsFilter) return false;
+      if (!needle) return true;
+      const haystack = [agent.name, agent.hostname, agent.os_type, agent.agent_os ?? '', agent.status]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(needle);
+    });
+  }, [agentOsFilter, agentQuery, sortedAgents]);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +91,16 @@ export default function AgentLogs() {
       cancelled = true;
       clearInterval(interval);
     };
+  }, []);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (agentPickerRef.current && !agentPickerRef.current.contains(event.target as Node)) {
+        setShowAgentPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   useEffect(() => {
@@ -112,6 +138,9 @@ export default function AgentLogs() {
   }, [logs, onlyHighlights, query]);
 
   const selectedAgent = sortedAgents.find((a) => a.id === selectedAgentId) || null;
+  const selectedAgentLabel = selectedAgent
+    ? `${selectedAgent.name} (${selectedAgent.hostname} · ${selectedAgent.os_type})`
+    : 'No agent selected';
 
   const displayedLogs = useMemo(() => {
     const getAgentName = (item: LogItem) => item.target_name ?? selectedAgent?.name ?? 'Unknown';
@@ -142,8 +171,16 @@ export default function AgentLogs() {
     };
   }, [logs]);
 
+  const pickerOpenStyle = {
+    animation: 'agentLogsPickerIn 180ms ease-out',
+  } as const;
+  const backdropOpenStyle = {
+    animation: 'agentLogsBackdropIn 180ms ease-out',
+  } as const;
+
   return (
-    <div className="space-y-6">
+    <div className="flex h-full min-h-0 flex-col gap-6">
+      <style>{`@keyframes agentLogsPickerIn { from { opacity: 0; transform: translateY(-8px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } } @keyframes agentLogsBackdropIn { from { opacity: 0; } to { opacity: 1; } }`}</style>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Agent Logs</h1>
@@ -196,20 +233,140 @@ export default function AgentLogs() {
 
       <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-4">
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Agent</label>
-            <select
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-3 py-2 text-sm"
-              value={selectedAgentId ?? ''}
-              onChange={(e) => setSelectedAgentId(Number(e.target.value))}
-              disabled={loadingAgents || sortedAgents.length === 0 || showAllAgents}
-            >
-              {sortedAgents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.name} ({agent.status})
-                </option>
-              ))}
-            </select>
+          <div className="relative lg:col-span-2 space-y-2" ref={agentPickerRef}>
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">Agent search</label>
+              <span className="text-xs text-slate-500 dark:text-slate-400">{filteredAgents.length} of {sortedAgents.length}</span>
+            </div>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
+              <input
+                value={agentQuery}
+                onChange={(e) => {
+                  setAgentQuery(e.target.value);
+                  setShowAgentPicker(true);
+                }}
+                onFocus={() => setShowAgentPicker(true)}
+                placeholder="Search name, hostname, or OS..."
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 pl-9 pr-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {['', 'linux', 'windows'].map((os) => {
+                const label = os === '' ? 'All OS' : os === 'linux' ? 'Linux' : 'Windows';
+                const active = agentOsFilter === os;
+                return (
+                  <button
+                    key={os || 'all'}
+                    type="button"
+                    onClick={() => {
+                      setAgentOsFilter(os);
+                      setShowAgentPicker(true);
+                    }}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
+                      active
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:hover:bg-slate-600'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+              {(agentQuery || agentOsFilter) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgentQuery('');
+                    setAgentOsFilter('');
+                    setShowAgentPicker(true);
+                  }}
+                  className="px-3 py-1.5 rounded-full text-xs font-medium bg-fuchsia-50 text-fuchsia-700 hover:bg-fuchsia-100 dark:bg-fuchsia-950/30 dark:text-fuchsia-200 dark:hover:bg-fuchsia-950/50"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAgentPicker((v) => !v)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                {showAgentPicker ? 'Hide agents' : 'Browse agents'}
+              </button>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {showAllAgents ? 'Currently showing all agents in the log table' : selectedAgentLabel}
+              </span>
+            </div>
+
+            {showAgentPicker && (
+              <>
+                <div style={backdropOpenStyle} className="fixed inset-0 z-30 bg-slate-950/45 backdrop-blur-[1px] lg:hidden" />
+                <div
+                  style={pickerOpenStyle}
+                  className="fixed inset-x-3 top-24 bottom-3 z-40 flex flex-col rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900 lg:absolute lg:inset-x-0 lg:top-full lg:bottom-auto lg:mt-2 lg:block"
+                >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Agent picker</p>
+                    <p className="text-sm text-slate-700 dark:text-slate-200">
+                      {showAllAgents ? 'All agents are combined in the log view.' : 'Select an agent to show its logs.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAgentPicker(false)}
+                    className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-auto lg:max-h-56">
+                  {loadingAgents ? (
+                    <div className="p-4 text-sm text-slate-500 dark:text-slate-400">Loading agents...</div>
+                  ) : filteredAgents.length === 0 ? (
+                    <div className="p-4 text-sm text-slate-500 dark:text-slate-400">No agents match the current filters.</div>
+                  ) : (
+                    filteredAgents.map((agent) => {
+                      const active = agent.id === selectedAgentId;
+                      return (
+                        <button
+                          key={agent.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedAgentId(agent.id);
+                            setShowAllAgents(false);
+                            setShowAgentPicker(false);
+                          }}
+                          disabled={loadingAgents}
+                          className={`flex w-full items-center justify-between gap-3 border-b px-4 py-3 text-left last:border-b-0 transition-colors ${
+                            active
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100'
+                              : 'border-slate-100 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="truncate font-medium">{agent.name}</span>
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-700 dark:text-slate-200">
+                                {agent.status}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                              {agent.hostname} · {agent.os_type}
+                            </div>
+                          </div>
+                          <span className="text-xs text-slate-400 dark:text-slate-500">#{agent.id}</span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+                </div>
+              </>
+            )}
           </div>
 
           <div>
@@ -225,7 +382,7 @@ export default function AgentLogs() {
             </select>
           </div>
 
-          <div className="lg:col-span-2">
+          <div>
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Search logs</label>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" />
@@ -236,6 +393,24 @@ export default function AgentLogs() {
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 pl-9 pr-3 py-2 text-sm"
               />
             </div>
+          </div>
+        </div>
+
+        <div className={`rounded-lg border p-3 ${showAllAgents ? 'border-sky-200 bg-sky-50/60 dark:border-sky-800 dark:bg-sky-950/20' : 'border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-900/30'}`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Agent picker</p>
+              <p className="text-sm text-slate-700 dark:text-slate-200">
+                {showAllAgents ? 'All agents are combined in the log view.' : selectedAgentLabel}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAgentPicker((v) => !v)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {showAgentPicker ? 'Hide agents' : 'Browse agents'}
+            </button>
           </div>
         </div>
 
@@ -250,7 +425,7 @@ export default function AgentLogs() {
         </label>
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden">
+      <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden flex min-h-0 flex-1 flex-col">
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
           <h2 className="font-semibold text-slate-900 dark:text-slate-100">Log history</h2>
           <span className="text-xs text-slate-500 dark:text-slate-400">{displayedLogs.length} rows visible</span>
@@ -261,7 +436,7 @@ export default function AgentLogs() {
         ) : displayedLogs.length === 0 ? (
           <div className="p-6 text-sm text-slate-500 dark:text-slate-400">No log lines found for the current filters.</div>
         ) : (
-          <div className="max-h-[65vh] overflow-auto">
+          <div className="min-h-0 flex-1 overflow-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-900 sticky top-0 z-10">
                 <tr>
