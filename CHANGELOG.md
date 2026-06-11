@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.48.4 — 2026-06-11
+
+### 🔧 Other changes
+- Improve cve-scan with one-time rebuild and rescan (dc1f68c58)
+- Add all-agent highlights mode and English copy for Agent Logs (41e7a1a29)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.3...v2.48.4)
+
+---
+
+
 ## v2.48.3 — 2026-06-11
 
 ### 🔧 Other changes
