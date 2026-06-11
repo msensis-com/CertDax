@@ -655,6 +655,14 @@ cve-scan:
   before_script:
     - !reference [.install-trivy, before_script]
     - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+    - |
+      if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+      fi
+    - docker run --privileged --rm tonistiigi/binfmt --install all
+    - docker buildx rm cve-rebuild 2>/dev/null || true
+    - docker buildx create --use --name cve-rebuild --driver docker-container
+    - docker buildx inspect --bootstrap
   script:
     - |
       set -eu
@@ -667,43 +675,110 @@ cve-scan:
         "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
       )
 
-      mkdir -p reports
-      TOTAL_CRIT=0
-      TOTAL_HIGH=0
-      PER_IMAGE=""
+      scan_images() {
+        local reports_dir="$1"
+        mkdir -p "$reports_dir"
+        TOTAL_CRIT=0
+        TOTAL_HIGH=0
+        PER_IMAGE=""
 
-      for IMG in "${IMAGES[@]}"; do
-        SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|')
+        for IMG in "${IMAGES[@]}"; do
+          SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|')
+          echo ""
+          echo "=== Scanning $IMG ==="
+          trivy image \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --no-progress \
+            --format json \
+            --output "${reports_dir}/${SHORT}.json" \
+            "$IMG"
+
+          # Also produce a human-readable table for the job log + artifact.
+          trivy image \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --no-progress \
+            --format table \
+            --output "${reports_dir}/${SHORT}.txt" \
+            "$IMG" || true
+          cat "${reports_dir}/${SHORT}.txt"
+
+          C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${reports_dir}/${SHORT}.json")
+          H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' "${reports_dir}/${SHORT}.json")
+          echo "${SHORT}: critical=${C} high=${H}"
+          TOTAL_CRIT=$((TOTAL_CRIT + C))
+          TOTAL_HIGH=$((TOTAL_HIGH + H))
+          PER_IMAGE="${PER_IMAGE}${IMG}|${C}|${H}|${SHORT}"$'\n'
+        done
+
         echo ""
-        echo "=== Scanning $IMG ==="
-        trivy image \
-          --severity HIGH,CRITICAL \
-          --ignore-unfixed \
-          --no-progress \
-          --format json \
-          --output "reports/${SHORT}.json" \
-          "$IMG"
+        echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH}"
+      }
 
-        # Also produce a human-readable table for the job log + artifact.
-        trivy image \
-          --severity HIGH,CRITICAL \
-          --ignore-unfixed \
-          --no-progress \
-          --format table \
-          --output "reports/${SHORT}.txt" \
-          "$IMG" || true
-        cat "reports/${SHORT}.txt"
+      rebuild_images_once() {
+        local version
+        version="${CI_COMMIT_TAG#v}"
 
-        C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "reports/${SHORT}.json")
-        H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' "reports/${SHORT}.json")
-        echo "${SHORT}: critical=${C} high=${H}"
-        TOTAL_CRIT=$((TOTAL_CRIT + C))
-        TOTAL_HIGH=$((TOTAL_HIGH + H))
-        PER_IMAGE="${PER_IMAGE}${IMG}|${C}|${H}|${SHORT}"$'\n'
-      done
+        echo "Refreshing upstream Alpine-related tags before retry build..."
+        docker pull docker.io/library/alpine:latest || true
+        docker pull docker.io/library/nginx:alpine || true
+        docker pull docker.io/library/node:24-alpine || true
 
-      echo ""
-      echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH}"
+        docker buildx build \
+          --pull \
+          --no-cache \
+          --platform linux/amd64,linux/arm64 \
+          --provenance=false \
+          --push \
+          --build-arg AGENT_VERSION=${version} \
+          -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
+          -f backend/Dockerfile .
+
+        docker buildx build \
+          --pull \
+          --no-cache \
+          --platform linux/amd64,linux/arm64 \
+          --provenance=false \
+          --push \
+          -t "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
+          frontend/
+
+        docker buildx build \
+          --pull \
+          --no-cache \
+          --platform linux/amd64,linux/arm64 \
+          --provenance=false \
+          --push \
+          --build-arg OPERATOR_VERSION=${version} \
+          -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
+          kubernetes-operator/
+
+        docker buildx build \
+          --pull \
+          --no-cache \
+          --platform linux/amd64,linux/arm64 \
+          --provenance=false \
+          --push \
+          -t "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
+          certdax-acme-server/
+      }
+
+      # First scan pass against the freshly-built tag.
+      scan_images reports
+
+      # If findings remain, retry once after refreshing Alpine-based tags.
+      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+        echo ""
+        echo "Findings detected; performing one retry rebuild with refreshed Alpine tags..."
+        if rebuild_images_once; then
+          echo "Retry rebuild completed. Re-scanning images..."
+          rm -rf reports
+          scan_images reports
+        else
+          echo "Retry rebuild failed (or no newer base available). Continuing with initial scan results."
+        fi
+      fi
 
       # Pick a colour for the badge.
       if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
