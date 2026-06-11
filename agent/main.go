@@ -578,17 +578,17 @@ func (a *Agent) ackUninstalledWithRetry() error {
 func (a *Agent) poll() []Deployment {
 	resp, err := a.apiRequest("GET", "/api/agent/poll", nil)
 	if err != nil {
-		a.setNetworkDown(err)
+		// Connectivity health is tracked exclusively via heartbeat. Poll
+		// failures should not flip the offline/online state or emit
+		// "restored" noise while heartbeat is still failing.
 		return nil
 	}
 	defer resp.Body.Close()
 
 	if isTransientUpstreamStatus(resp.StatusCode) {
-		a.setNetworkDown(fmt.Errorf("poll returned status %d", resp.StatusCode))
+		// See note above: poll does not drive connectivity state.
 		return nil
 	}
-
-	a.setNetworkUp()
 
 	if resp.StatusCode != http.StatusOK {
 		log.Printf("[WARN] Poll returned status %d", resp.StatusCode)
