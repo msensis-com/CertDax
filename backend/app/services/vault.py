@@ -402,18 +402,26 @@ class VaultClient:
         token_policies: list[str],
         token_ttl: str = "1h",
         token_max_ttl: str = "24h",
+        token_period: str | None = None,
+        token_explicit_max_ttl: str | None = None,
         secret_id_ttl: str = "10m",
         secret_id_num_uses: int = 1,
     ) -> str:
         """Create or update an AppRole. Returns the role_id."""
-        self.hvac.auth.approle.create_or_update_approle(
-            role_name=role_name,
-            token_policies=token_policies,
-            token_ttl=token_ttl,
-            token_max_ttl=token_max_ttl,
-            secret_id_ttl=secret_id_ttl,
-            secret_id_num_uses=secret_id_num_uses,
-        )
+        params: dict[str, Any] = {
+            "role_name": role_name,
+            "token_policies": token_policies,
+            "token_ttl": token_ttl,
+            "token_max_ttl": token_max_ttl,
+            "secret_id_ttl": secret_id_ttl,
+            "secret_id_num_uses": secret_id_num_uses,
+        }
+        if token_period is not None:
+            params["token_period"] = token_period
+        if token_explicit_max_ttl is not None:
+            params["token_explicit_max_ttl"] = token_explicit_max_ttl
+
+        self.hvac.auth.approle.create_or_update_approle(**params)
         resp = self.hvac.auth.approle.read_role_id(role_name=role_name)
         return resp["data"]["role_id"]
 

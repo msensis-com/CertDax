@@ -120,6 +120,7 @@ func acquireVaultToken(cfg *Config, vc *vaultClient) (string, error) {
 	if cached, err := readStateFile(cfg.StateDir, stateVaultToken); err == nil && len(cached) > 0 {
 		token := strings.TrimSpace(string(cached))
 		if _, err := vc.RenewToken(token); err == nil {
+			token = ensurePeriodicToken(cfg, vc, token)
 			log.Printf("[INFO] Reused cached Vault token")
 			return token, nil
 		}
@@ -163,6 +164,27 @@ func acquireVaultToken(cfg *Config, vc *vaultClient) (string, error) {
 		log.Printf("[WARN] Could not persist vault token: %v", err)
 	}
 	return token, nil
+}
+
+// ensurePeriodicToken proactively migrates a legacy max_ttl-bound token
+// to a periodic token by triggering the mTLS recover-token flow.
+// This avoids the eventual renew-self 403 once max_ttl is exhausted.
+func ensurePeriodicToken(cfg *Config, vc *vaultClient, token string) string {
+	ttl, period, err := vc.LookupTokenSelf(token)
+	if err != nil {
+		log.Printf("[WARN] Vault token lookup-self failed: %v", err)
+		return token
+	}
+	if period > 0 {
+		return token
+	}
+	log.Printf("[INFO] Detected legacy non-periodic Vault token (ttl=%s); rotating via mTLS recovery", ttl)
+	newToken, err := recoverVaultTokenViaMTLS(cfg, vc)
+	if err != nil {
+		log.Printf("[WARN] Could not rotate legacy Vault token (%v); keeping current token", err)
+		return token
+	}
+	return newToken
 }
 
 // recoverVaultTokenViaMTLS asks the backend for a fresh AppRole +
@@ -326,7 +348,8 @@ func (a *Agent) maybeRenewVaultToken() {
 	}
 	caPEM, _ := readStateFile(a.config.StateDir, stateCAPEM)
 	vc := newVaultClient(a.config.VaultAddr, caPEM)
-	if _, err := vc.RenewToken(strings.TrimSpace(string(cached))); err != nil {
+	token := strings.TrimSpace(string(cached))
+	if _, err := vc.RenewToken(token); err != nil {
 		// Permanent failure modes that warrant a fresh AppRole instead of
 		// retrying the same dead token forever:
 		//   - 403 permission-denied: token revoked or past max_ttl.
@@ -348,7 +371,9 @@ func (a *Agent) maybeRenewVaultToken() {
 			return
 		}
 		log.Printf("[WARN] Vault token renew failed: %v", err)
+		return
 	}
+	ensurePeriodicToken(&a.config, vc, token)
 }
 
 func (a *Agent) maybeRenewCert() {

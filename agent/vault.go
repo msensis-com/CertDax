@@ -11,6 +11,8 @@ package main
 //   - auth/approle/login           — exchange role_id+secret_id for a
 //                                    Vault client token.
 //   - auth/token/renew-self        — extend the Vault token's TTL.
+//   - auth/token/lookup-self       — inspect token metadata (periodic
+//                                    vs legacy max_ttl-bound token).
 //   - <pki>/issue/<role>           — issue a fresh mTLS client cert.
 
 import (
@@ -21,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -175,6 +178,54 @@ func (v *vaultClient) RenewToken(token string) (ttl time.Duration, err error) {
 		return 0, fmt.Errorf("vault: renew response missing auth")
 	}
 	return time.Duration(resp.Auth.LeaseDuration) * time.Second, nil
+}
+
+// LookupTokenSelf returns the token's current TTL and period.
+// period>0 indicates a periodic token (renew-self can continue
+// indefinitely as long as renewals keep succeeding).
+func (v *vaultClient) LookupTokenSelf(token string) (ttl time.Duration, period time.Duration, err error) {
+	resp, err := v.do("POST", "auth/token/lookup-self", token, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	if resp.Data == nil {
+		return 0, 0, fmt.Errorf("vault: lookup-self response missing data")
+	}
+	ttlSec, err := numberFieldAsInt64(resp.Data, "ttl")
+	if err != nil {
+		return 0, 0, err
+	}
+	periodSec, err := numberFieldAsInt64(resp.Data, "period")
+	if err != nil {
+		return 0, 0, err
+	}
+	return time.Duration(ttlSec) * time.Second, time.Duration(periodSec) * time.Second, nil
+}
+
+func numberFieldAsInt64(m map[string]interface{}, key string) (int64, error) {
+	raw, ok := m[key]
+	if !ok || raw == nil {
+		return 0, nil
+	}
+	switch v := raw.(type) {
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, fmt.Errorf("vault: invalid numeric field %s", key)
+		}
+		return int64(v), nil
+	case int:
+		return int64(v), nil
+	case int64:
+		return v, nil
+	case json.Number:
+		n, err := v.Int64()
+		if err != nil {
+			return 0, fmt.Errorf("vault: parse numeric field %s: %w", key, err)
+		}
+		return n, nil
+	default:
+		return 0, fmt.Errorf("vault: unexpected type for %s: %T", key, raw)
+	}
 }
 
 // IssueCert asks the configured PKI role to issue a fresh client cert
