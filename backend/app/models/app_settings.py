@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -58,6 +58,12 @@ class AppSettings(Base):
     )
     dns_forwarder_2: Mapped[str | None] = mapped_column(
         String(64), nullable=True, default=None
+    )
+    # Certificate renewal threshold in days. Certificates expiring within
+    # this many days are marked as "expiring soon" and included in renewal
+    # checks. Defaults to 30 days if not configured.
+    renewal_threshold_days: Mapped[int] = mapped_column(
+        Integer, default=30, nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

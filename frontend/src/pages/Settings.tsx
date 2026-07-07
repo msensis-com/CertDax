@@ -102,6 +102,7 @@ export default function Settings() {
   const [appTimezone, setAppTimezone] = useState('UTC');
   const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [requireTotp, setRequireTotp] = useState(true);
+  const [renewalThresholdDays, setRenewalThresholdDays] = useState(30);
   const [timezones, setTimezones] = useState<string[]>([]);
   const [tzFilter, setTzFilter] = useState('');
 
@@ -223,6 +224,7 @@ export default function Settings() {
           setAppTimezone(data.timezone || 'UTC');
           setApiBaseUrl(data.api_base_url || '');
           setRequireTotp(data.require_totp ?? true);
+          setRenewalThresholdDays(data.renewal_threshold_days ?? 30);
         }
       })
       .finally(() => setAppSettingsLoading(false));
@@ -566,7 +568,7 @@ export default function Settings() {
     setSuccess('');
     setAppSettingsSaving(true);
     try {
-      await api.put('/settings/app', { default_cas_enabled: defaultCasEnabled, timezone: appTimezone, api_base_url: apiBaseUrl, require_totp: requireTotp });
+      await api.put('/settings/app', { default_cas_enabled: defaultCasEnabled, timezone: appTimezone, api_base_url: apiBaseUrl, require_totp: requireTotp, renewal_threshold_days: renewalThresholdDays });
       setSuccess('Application settings saved');
     } catch {
       setError('Error saving application settings');
@@ -1313,7 +1315,22 @@ export default function Settings() {
 
             <div className="p-4 bg-slate-50 rounded-lg">
               <div className="mb-2">
-                <span className="text-sm font-medium text-slate-700">Timezone</span>
+                <span className="text-sm font-medium text-slate-700">Certificate renewal threshold (days)</span>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Certificates expiring within this many days are marked as "expiring soon" and included in renewal checks. Range: 1-365 days.
+                </p>
+              </div>
+              <input
+                type="number"
+                min="1"
+                max="365"
+                value={renewalThresholdDays}
+                onChange={(e) => setRenewalThresholdDays(Math.max(1, Math.min(365, parseInt(e.target.value) || 30)))}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-300"
+              />
+            </div>
+
+            <div className="p-4 bg-slate-50 rounded-lg">
                 <p className="text-xs text-slate-400 mt-0.5">
                   Timezone used for timestamps in email notifications and certificates
                 </p>

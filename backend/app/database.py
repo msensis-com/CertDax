@@ -342,6 +342,11 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE app_settings ADD COLUMN internal_dns_enabled BOOLEAN NOT NULL DEFAULT TRUE"
                 ))
+        if "renewal_threshold_days" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN renewal_threshold_days INTEGER NOT NULL DEFAULT 30"
+                ))
 
     # --- TOTP / 2FA migration ---
     if "users" in existing_tables:

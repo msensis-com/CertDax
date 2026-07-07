@@ -425,8 +425,12 @@ def get_stats(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    from app.models.app_settings import AppSettings
+    app_settings = db.query(AppSettings).first()
+    renewal_days = (app_settings.renewal_threshold_days if app_settings else None) or settings.RENEWAL_THRESHOLD_DAYS
+    
     now = datetime.now(timezone.utc)
-    threshold = now + timedelta(days=settings.RENEWAL_THRESHOLD_DAYS)
+    threshold = now + timedelta(days=renewal_days)
 
     gids = visible_group_ids(db, user, "certificates")
     base = db.query(Certificate).filter(Certificate.group_id.in_(gids))
