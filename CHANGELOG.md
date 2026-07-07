@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.5 — 2026-07-07
+
+### 🐛 Fixes
+- fix: unpack udp_with_fallback tuple in RFC 2136 provider (9eb3c92e2)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.4...v3.0.5)
+
+---
+
+
 ## v3.0.4 — 2026-07-07
 
 ### 🐛 Fixes
