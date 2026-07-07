@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.2 — 2026-07-07
+
+### 🐛 Fixes
+- fix: restrict domain ownership verification to external acme-dns only (74bff5898)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.1...v3.0.2)
+
+---
+
+
 ## v3.0.1 — 2026-07-07
 
 ### 🐛 Fixes
