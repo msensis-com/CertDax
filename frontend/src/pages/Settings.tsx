@@ -102,7 +102,7 @@ export default function Settings() {
   const [appTimezone, setAppTimezone] = useState('UTC');
   const [apiBaseUrl, setApiBaseUrl] = useState('');
   const [requireTotp, setRequireTotp] = useState(true);
-  const [renewalThresholdDays, setRenewalThresholdDays] = useState(30);
+  const [renewalThresholdDays, setRenewalThresholdDays] = useState('30');
   const [timezones, setTimezones] = useState<string[]>([]);
   const [tzFilter, setTzFilter] = useState('');
 
@@ -224,7 +224,7 @@ export default function Settings() {
           setAppTimezone(data.timezone || 'UTC');
           setApiBaseUrl(data.api_base_url || '');
           setRequireTotp(data.require_totp ?? true);
-          setRenewalThresholdDays(data.renewal_threshold_days ?? 30);
+          setRenewalThresholdDays(String(data.renewal_threshold_days ?? 30));
         }
       })
       .finally(() => setAppSettingsLoading(false));
@@ -568,7 +568,7 @@ export default function Settings() {
     setSuccess('');
     setAppSettingsSaving(true);
     try {
-      await api.put('/settings/app', { default_cas_enabled: defaultCasEnabled, timezone: appTimezone, api_base_url: apiBaseUrl, require_totp: requireTotp, renewal_threshold_days: renewalThresholdDays });
+      await api.put('/settings/app', { default_cas_enabled: defaultCasEnabled, timezone: appTimezone, api_base_url: apiBaseUrl, require_totp: requireTotp, renewal_threshold_days: Math.max(1, Math.min(365, parseInt(renewalThresholdDays) || 30)) });
       setSuccess('Application settings saved');
     } catch {
       setError('Error saving application settings');
@@ -1325,7 +1325,8 @@ export default function Settings() {
                 min="1"
                 max="365"
                 value={renewalThresholdDays}
-                onChange={(e) => setRenewalThresholdDays(Math.max(1, Math.min(365, parseInt(e.target.value) || 30)))}
+                onChange={(e) => setRenewalThresholdDays(e.target.value)}
+                onBlur={() => setRenewalThresholdDays(String(Math.max(1, Math.min(365, parseInt(renewalThresholdDays) || 30))))}
                 className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-300"
               />
             </div>
