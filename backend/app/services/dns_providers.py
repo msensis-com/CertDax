@@ -844,7 +844,8 @@ class Rfc2136DnsProvider(DnsProviderBase):
         # configured nameserver first if it is a hostname.
         target = await self._resolve_nameserver()
 
-        response = await dns.asyncquery.udp_with_fallback(
+        # ``udp_with_fallback`` returns a ``(response, used_tcp)`` tuple.
+        response, _used_tcp = await dns.asyncquery.udp_with_fallback(
             update,
             target,
             port=self.port,
