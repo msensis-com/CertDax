@@ -721,6 +721,168 @@ class GoogleCloudDnsProvider(DnsProviderBase):
             logger.warning(f"Failed to delete Google Cloud DNS TXT record: {name}")
 
 
+class Rfc2136DnsProvider(DnsProviderBase):
+    """Generic RFC 2136 (DNS UPDATE) provider with TSIG authentication.
+
+    Works with any DNS server that supports RFC 2136 dynamic updates, such as
+    BIND, Knot DNS, PowerDNS, NSD, and Technitium DNS.
+
+    Credentials:
+      ``nameserver``   IP or hostname of the authoritative DNS server that
+                       accepts RFC 2136 UPDATE messages.
+      ``port``         UDP/TCP port (default 53).
+      ``key_name``     TSIG key name (e.g. ``certdax.`` or ``_acme-challenge``).
+      ``key_secret``   Base64-encoded TSIG secret.
+      ``key_algorithm``TSIG algorithm (default ``hmac-sha256``).
+                       Supported: hmac-md5, hmac-sha1, hmac-sha224,
+                       hmac-sha256, hmac-sha384, hmac-sha512.
+      ``zone``         Optional. DNS zone to update. When omitted, the zone
+                       is derived from the record name by dropping the
+                       leftmost label.
+      ``ttl``          Optional TXT record TTL in seconds (default 60).
+    """
+
+    _ALGORITHM_MAP: dict[str, str] = {
+        "hmac-md5": "HMAC-MD5.SIG-ALG.REG.INT",
+        "hmac-sha1": "hmac-sha1",
+        "hmac-sha224": "hmac-sha224",
+        "hmac-sha256": "hmac-sha256",
+        "hmac-sha384": "hmac-sha384",
+        "hmac-sha512": "hmac-sha512",
+    }
+
+    def __init__(
+        self,
+        nameserver: str,
+        key_name: str,
+        key_secret: str,
+        key_algorithm: str = "hmac-sha256",
+        port: int = 53,
+        zone: str = "",
+        ttl: int = 60,
+    ):
+        self.nameserver = nameserver
+        self.port = port
+        self.key_name = key_name
+        self.key_secret = key_secret
+        self.key_algorithm = key_algorithm.lower()
+        self.zone = zone.strip().rstrip(".")
+        self.ttl = ttl
+
+    def _make_tsig_keyring(self) -> dict:
+        import dns.tsigkeyring
+
+        return dns.tsigkeyring.make(
+            {self.key_name: self.key_secret}
+        )
+
+    def _resolve_algorithm(self):
+        import dns.tsig
+
+        alg_name = self._ALGORITHM_MAP.get(self.key_algorithm, "hmac-sha256")
+        return dns.tsig.HMAC_MD5 if alg_name == "HMAC-MD5.SIG-ALG.REG.INT" else getattr(
+            dns.tsig, alg_name.upper().replace("-", "_"), dns.tsig.HMAC_SHA256
+        )
+
+    def _get_zone(self, name: str) -> str:
+        """Return the zone to update.
+
+        Explicit zone takes precedence; otherwise we derive it from the record
+        name by dropping the leftmost label (e.g. _acme-challenge.example.com
+        → example.com).
+        """
+        if self.zone:
+            return self.zone
+        parts = name.rstrip(".").split(".")
+        if len(parts) >= 3:
+            return ".".join(parts[1:])
+        return ".".join(parts)
+
+    async def _send_update(self, update) -> None:
+        import asyncio
+        import dns.asyncresolver
+        import dns.asyncquery
+        import dns.tsig
+
+        loop = asyncio.get_event_loop()
+
+        keyring = self._make_tsig_keyring()
+        update.use_tsig(
+            keyring=keyring,
+            keyname=self.key_name,
+            algorithm=self._resolve_algorithm(),
+        )
+
+        response = await dns.asyncquery.udp_with_fallback(
+            update,
+            self.nameserver,
+            port=self.port,
+            timeout=10,
+        )
+
+        import dns.rcode
+
+        rcode = response.rcode()
+        if rcode != dns.rcode.NOERROR:
+            raise RuntimeError(
+                f"RFC 2136 UPDATE failed: {dns.rcode.to_text(rcode)}"
+            )
+
+    async def create_txt_record(self, domain: str, name: str, value: str) -> None:
+        import dns.update
+        import dns.rdatatype
+
+        zone = self._get_zone(name)
+        update = dns.update.UpdateMessage(zone + ".")
+        update.replace(name + ".", self.ttl, dns.rdatatype.TXT, f'"{value}"')
+        await self._send_update(update)
+        logger.info(f"RFC 2136 TXT record created: {name}")
+
+    async def delete_txt_record(self, domain: str, name: str, value: str) -> None:
+        import dns.update
+        import dns.rdatatype
+
+        zone = self._get_zone(name)
+        update = dns.update.UpdateMessage(zone + ".")
+        update.delete(name + ".", dns.rdatatype.TXT, f'"{value}"')
+        try:
+            await self._send_update(update)
+            logger.info(f"RFC 2136 TXT record deleted: {name}")
+        except Exception as exc:
+            logger.warning(f"RFC 2136 TXT delete best-effort failed: {exc}")
+
+
+class TechnitiumDnsProvider(Rfc2136DnsProvider):
+    """Technitium DNS Server — RFC 2136 dynamic update with TSIG key.
+
+    Technitium supports RFC 2136 when a TSIG key is configured on the zone.
+    This provider is a thin wrapper around :class:`Rfc2136DnsProvider` that
+    documents the Technitium-specific setup steps and uses sensible defaults.
+
+    Setup in Technitium DNS:
+      1. Open the zone in the Technitium dashboard.
+      2. Go to **Zone Options → TSIG Keys** and add a new TSIG key.
+      3. Note the key name (e.g. ``certdax``) and the base64 secret.
+      4. Under **Zone Options → Dynamic Updates**, allow updates from the
+         CertDax server IP using the TSIG key you just created.
+      5. Use the DNS server's IP (or hostname) as ``nameserver`` below.
+
+    Credentials:
+      ``nameserver``   IP or hostname of the Technitium DNS server.
+      ``port``         UDP/TCP port (default 53).
+      ``key_name``     TSIG key name configured in Technitium.
+      ``key_secret``   Base64-encoded TSIG secret from Technitium.
+      ``key_algorithm``TSIG algorithm (default ``hmac-sha256``).
+      ``zone``         Optional. Derived automatically when omitted.
+      ``ttl``          Optional TXT record TTL (default 60 s).
+    """
+
+    # No extra logic — the base class handles everything.
+    # This subclass exists for a distinct provider_type ("technitium") so
+    # operators can tell their providers apart in the dashboard.
+    pass
+
+
 def get_dns_provider(provider_type: str, credentials: dict) -> DnsProviderBase:
     if provider_type == "cloudflare":
         return CloudflareDnsProvider(api_token=credentials["api_token"])
@@ -759,6 +921,26 @@ def get_dns_provider(provider_type: str, credentials: dict) -> DnsProviderBase:
             username=credentials["username"],
             password=credentials["password"],
             subdomain=credentials.get("subdomain", ""),
+        )
+    elif provider_type == "technitium":
+        return TechnitiumDnsProvider(
+            nameserver=credentials["nameserver"],
+            key_name=credentials["key_name"],
+            key_secret=credentials["key_secret"],
+            key_algorithm=credentials.get("key_algorithm", "hmac-sha256"),
+            port=int(credentials.get("port", 53)),
+            zone=credentials.get("zone", ""),
+            ttl=int(credentials.get("ttl", 60)),
+        )
+    elif provider_type == "rfc2136":
+        return Rfc2136DnsProvider(
+            nameserver=credentials["nameserver"],
+            key_name=credentials["key_name"],
+            key_secret=credentials["key_secret"],
+            key_algorithm=credentials.get("key_algorithm", "hmac-sha256"),
+            port=int(credentials.get("port", 53)),
+            zone=credentials.get("zone", ""),
+            ttl=int(credentials.get("ttl", 60)),
         )
     else:
         raise ValueError(f"Unsupported DNS provider type: {provider_type}")

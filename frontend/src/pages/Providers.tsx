@@ -45,6 +45,13 @@ export default function Providers() {
   const [acmednsRegistering, setAcmednsRegistering] = useState(false);
   const [acmednsRegisterError, setAcmednsRegisterError] = useState('');
   const [acmednsFulldomain, setAcmednsFulldomain] = useState('');
+  // RFC 2136 / nsupdate (shared by both 'rfc2136' and 'technitium' types)
+  const [rfc2136Nameserver, setRfc2136Nameserver] = useState('');
+  const [rfc2136Port, setRfc2136Port] = useState('53');
+  const [rfc2136KeyName, setRfc2136KeyName] = useState('');
+  const [rfc2136KeySecret, setRfc2136KeySecret] = useState('');
+  const [rfc2136KeyAlgorithm, setRfc2136KeyAlgorithm] = useState('hmac-sha256');
+  const [rfc2136Zone, setRfc2136Zone] = useState('');
 
   // CA form state
   const [caName, setCaName] = useState('');
@@ -103,6 +110,12 @@ export default function Providers() {
     setAcmednsSubdomain('');
     setAcmednsFulldomain('');
     setAcmednsRegisterError('');
+    setRfc2136Nameserver('');
+    setRfc2136Port('53');
+    setRfc2136KeyName('');
+    setRfc2136KeySecret('');
+    setRfc2136KeyAlgorithm('hmac-sha256');
+    setRfc2136Zone('');
   };
 
   const handleAddDns = async (e: React.FormEvent) => {
@@ -142,6 +155,19 @@ export default function Providers() {
         username: acmednsUsername.trim(),
         password: acmednsPassword.trim(),
         subdomain: acmednsSubdomain.trim(),
+      };
+    } else if (dnsType === 'technitium' || dnsType === 'rfc2136') {
+      if (!rfc2136Nameserver.trim() || !rfc2136KeyName.trim() || !rfc2136KeySecret.trim()) {
+        alert('Nameserver, key name and key secret are required');
+        return;
+      }
+      credentials = {
+        nameserver: rfc2136Nameserver.trim(),
+        port: rfc2136Port.trim() || '53',
+        key_name: rfc2136KeyName.trim(),
+        key_secret: rfc2136KeySecret.trim(),
+        key_algorithm: rfc2136KeyAlgorithm,
+        zone: rfc2136Zone.trim(),
       };
     }
 
@@ -571,6 +597,8 @@ export default function Providers() {
                     <option value="gcloud">Google Cloud DNS</option>
                     <option value="transip">TransIP</option>
                     <option value="acmedns">ACME-DNS (built-in / joohoi)</option>
+                    <option value="technitium">Technitium DNS (RFC 2136 / TSIG)</option>
+                    <option value="rfc2136">RFC 2136 / nsupdate (generic)</option>
                     <option value="manual">Manual</option>
                   </select>
                 </div>
@@ -687,6 +715,75 @@ export default function Providers() {
                       placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"
                       rows={4}
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono text-sm" required />
+                  </div>
+                </>
+              )}
+              {(dnsType === 'technitium' || dnsType === 'rfc2136') && (
+                <>
+                  {dnsType === 'technitium' && (
+                    <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-900 space-y-1">
+                      <p className="font-semibold">Technitium DNS — setup checklist</p>
+                      <ol className="list-decimal list-inside space-y-0.5">
+                        <li>Open the zone in the Technitium dashboard.</li>
+                        <li>Go to <strong>Zone Options → TSIG Keys</strong> and create a new key.</li>
+                        <li>Under <strong>Zone Options → Dynamic Updates</strong>, allow updates from the CertDax server IP using that key.</li>
+                        <li>Enter the key name and base64 secret below.</li>
+                      </ol>
+                    </div>
+                  )}
+                  {dnsType === 'rfc2136' && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs text-slate-700">
+                      Generic RFC 2136 (DNS UPDATE) with TSIG authentication. Compatible with BIND,
+                      Knot DNS, PowerDNS, NSD, Technitium, and any other RFC 2136 compliant server.
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Nameserver</label>
+                      <input type="text" value={rfc2136Nameserver} onChange={(e) => setRfc2136Nameserver(e.target.value)}
+                        placeholder="192.0.2.1 or dns.example.com"
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono" required />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">Port <span className="text-slate-400 font-normal">(default 53)</span></label>
+                      <input type="number" min="1" max="65535" value={rfc2136Port} onChange={(e) => setRfc2136Port(e.target.value)}
+                        placeholder="53"
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">TSIG Key Name</label>
+                      <input type="text" value={rfc2136KeyName} onChange={(e) => setRfc2136KeyName(e.target.value)}
+                        placeholder="certdax"
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono" required />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-slate-700 mb-1">TSIG Algorithm</label>
+                      <select value={rfc2136KeyAlgorithm} onChange={(e) => setRfc2136KeyAlgorithm(e.target.value)}
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none bg-white text-sm">
+                        <option value="hmac-sha256">HMAC-SHA256 (recommended)</option>
+                        <option value="hmac-sha512">HMAC-SHA512</option>
+                        <option value="hmac-sha384">HMAC-SHA384</option>
+                        <option value="hmac-sha224">HMAC-SHA224</option>
+                        <option value="hmac-sha1">HMAC-SHA1</option>
+                        <option value="hmac-md5">HMAC-MD5</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">TSIG Secret (base64)</label>
+                    <input type="password" value={rfc2136KeySecret} onChange={(e) => setRfc2136KeySecret(e.target.value)}
+                      placeholder="Base64-encoded TSIG secret"
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono" required />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-slate-700 mb-1">
+                      Zone <span className="text-slate-400 font-normal">(optional — derived automatically when left empty)</span>
+                    </label>
+                    <input type="text" value={rfc2136Zone} onChange={(e) => setRfc2136Zone(e.target.value)}
+                      placeholder="example.com"
+                      className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono" />
                   </div>
                 </>
               )}
