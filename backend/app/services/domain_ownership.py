@@ -5,14 +5,17 @@ checked **before** the ACME flow runs. Modelled after the domain
 verification UX of Cloudflare / Vercel / fly.io: one record placed
 once, reused for every future certificate request on that FQDN.
 
-Scope (v2.25.0):
+Scope:
 
-* Active for ``manual`` providers and external ``acmedns`` providers
-  (joohoi/acme-dns instances). API-credentialed providers
-  (Cloudflare/Route53/etc.) are skipped — write-access on the zone
-  is itself proof of ownership.
-* The bundled ``certdax-acme-server`` is also skipped: CertDax owns
-  the resolver and authenticates via EAB, no further check needed.
+* Active **only** for external ``acmedns`` providers
+  (joohoi/acme-dns instances). All other providers are skipped:
+  - API-credentialed providers (Cloudflare/Route53/etc.) have
+    write-access to the zone, which is itself proof of ownership.
+  - The bundled ``certdax-acme-server`` is skipped: CertDax owns
+    the resolver and authenticates via EAB, no further check needed.
+  - Manual providers don't auto-verify (operator must proceed manually).
+  - Technitium/RFC 2136 providers use TSIG credentials (operator
+    configures zone permissions).
 
 Wildcards (``*.example.com``) are normalised to the apex
 (``example.com``); a single ownership token covers every label below
@@ -43,19 +46,6 @@ _PUBLIC_RESOLVERS = ("1.1.1.1", "8.8.8.8", "9.9.9.9")
 # auto-failed. Short on purpose: this is interactive UX, not a queue.
 TIMEOUT_MINUTES = 60
 
-# Provider types where CertDax already has zone-write API credentials
-# and an additional ownership TXT would be redundant.
-_API_DRIVEN_PROVIDERS = frozenset({
-    "cloudflare",
-    "transip",
-    "hetzner",
-    "digitalocean",
-    "vultr",
-    "ovh",
-    "route53",
-    "gcloud",
-})
-
 
 def _verify_label(fqdn: str) -> str:
     """Returns the FQDN at which the operator must publish the TXT."""
@@ -72,21 +62,35 @@ def _normalise(fqdn: str) -> str:
 def needs_ownership_check(provider_type: str | None, api_base: str | None) -> bool:
     """Decide whether the pre-check applies for this provider.
 
-    ``api_base`` is only consulted for ``acmedns`` to skip the
-    bundled ``certdax-acme-server`` instance (CertDax already
-    authenticates that path via EAB).
-    """
-    if provider_type in _API_DRIVEN_PROVIDERS:
-        return False
-    if provider_type == "acmedns":
-        from app.config import settings as app_settings
+    Domain ownership checks are **only** required for external acme-dns
+    providers (joohoi/acme-dns). All other DNS provider types are
+    skipped:
+    
+    - API-credentialed providers (Cloudflare, Route53, etc.): write-access
+      to the zone is itself proof of ownership.
+    - Built-in certdax-acme-server: CertDax owns the resolver and
+      authenticates via EAB.
+    - Manual, Technitium, RFC 2136: operators configure zone access
+      explicitly.
 
-        bundled_hint = (
-            getattr(app_settings, "CERTDAX_ACME_DNS_API_BASE", "") or ""
-        ).strip().rstrip("/").lower()
-        if api_base and bundled_hint and api_base.strip().rstrip("/").lower() == bundled_hint:
-            return False
-    # manual, acmedns (external), or no provider selected → check
+    ``api_base`` is only consulted for ``acmedns`` to detect whether
+    it points to the bundled ``certdax-acme-server`` (which is skipped).
+    """
+    if provider_type != "acmedns":
+        # Only acmedns requires the pre-check; all other providers
+        # (including manual, technitium, rfc2136) skip it.
+        return False
+    
+    # acmedns: skip only if pointing to the bundled certdax-acme-server
+    from app.config import settings as app_settings
+
+    bundled_hint = (
+        getattr(app_settings, "CERTDAX_ACME_DNS_API_BASE", "") or ""
+    ).strip().rstrip("/").lower()
+    if api_base and bundled_hint and api_base.strip().rstrip("/").lower() == bundled_hint:
+        return False
+    
+    # External acmedns provider → check required
     return True
 
 
