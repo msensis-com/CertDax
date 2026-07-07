@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_admin
+from app.api.deps import get_current_user, require_admin
 from app.database import get_db
 from app.models.app_settings import AppSettings
 from app.models.email_template import EmailTemplate
@@ -259,6 +259,18 @@ class AppSettingsResponse(BaseModel):
     api_base_url: str
     require_totp: bool
     renewal_threshold_days: int
+
+
+@router.get("/app/defaults")
+def get_app_defaults(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Public (any authenticated user) subset of app settings needed by
+    non-admin forms — currently just the certificate renewal threshold
+    default so the request-certificate form can show the real value."""
+    s = db.query(AppSettings).first()
+    return {"renewal_threshold_days": (s.renewal_threshold_days if s else None) or 30}
 
 
 @router.get("/app", response_model=AppSettingsResponse)
