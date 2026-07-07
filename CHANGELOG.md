@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.1.2 — 2026-07-07
+
+### 🔧 Other changes
+- Allow clearing renewal threshold field while editing (bde42a5e1)
+- Set version to v3.1.1 [skip ci] (0a2384f6b)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v3.1.1 [skip ci] (07b550866)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.1.1...v3.1.2)
+
+---
+
+
 ## v3.1.1 — 2026-07-07
 
 ### 🔧 Other changes
