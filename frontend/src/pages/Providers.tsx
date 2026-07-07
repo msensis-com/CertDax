@@ -608,6 +608,7 @@ export default function Providers() {
                   <label className="block text-sm font-medium text-slate-700 mb-1">API Token</label>
                   <input type="password" value={cfApiToken} onChange={(e) => setCfApiToken(e.target.value)}
                     placeholder="Paste your Cloudflare API token here"
+                    autoComplete="off"
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                 </div>
               )}
@@ -616,6 +617,7 @@ export default function Providers() {
                   <label className="block text-sm font-medium text-slate-700 mb-1">API Token</label>
                   <input type="password" value={hetznerApiToken} onChange={(e) => setHetznerApiToken(e.target.value)}
                     placeholder="Hetzner DNS API token"
+                    autoComplete="off"
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                 </div>
               )}
@@ -624,6 +626,7 @@ export default function Providers() {
                   <label className="block text-sm font-medium text-slate-700 mb-1">API Token</label>
                   <input type="password" value={doApiToken} onChange={(e) => setDoApiToken(e.target.value)}
                     placeholder="DigitalOcean Personal Access Token"
+                    autoComplete="off"
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                 </div>
               )}
@@ -632,6 +635,7 @@ export default function Providers() {
                   <label className="block text-sm font-medium text-slate-700 mb-1">API Key</label>
                   <input type="password" value={vultrApiKey} onChange={(e) => setVultrApiKey(e.target.value)}
                     placeholder="Vultr API key"
+                    autoComplete="off"
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                 </div>
               )}
@@ -651,18 +655,21 @@ export default function Providers() {
                       <label className="block text-sm font-medium text-slate-700 mb-1">Application Key</label>
                       <input type="text" value={ovhAppKey} onChange={(e) => setOvhAppKey(e.target.value)}
                         placeholder="Application Key"
+                        autoComplete="off"
                         className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">Application Secret</label>
                       <input type="password" value={ovhAppSecret} onChange={(e) => setOvhAppSecret(e.target.value)}
                         placeholder="Application Secret"
+                        autoComplete="off"
                         className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">Consumer Key</label>
                       <input type="password" value={ovhConsumerKey} onChange={(e) => setOvhConsumerKey(e.target.value)}
                         placeholder="Consumer Key"
+                        autoComplete="off"
                         className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                     </div>
                   </div>
@@ -674,12 +681,14 @@ export default function Providers() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">Access Key ID</label>
                     <input type="text" value={r53AccessKey} onChange={(e) => setR53AccessKey(e.target.value)}
                       placeholder="AKIAIOSFODNN7EXAMPLE"
+                      autoComplete="off"
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1">Secret Access Key</label>
                     <input type="password" value={r53SecretKey} onChange={(e) => setR53SecretKey(e.target.value)}
                       placeholder="Secret Access Key"
+                      autoComplete="off"
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                   </div>
                 </div>
@@ -696,6 +705,7 @@ export default function Providers() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">Service Account JSON</label>
                     <textarea value={gcpServiceAccount} onChange={(e) => setGcpServiceAccount(e.target.value)}
                       placeholder='Paste the full contents of your service account JSON file here'
+                      autoComplete="off"
                       rows={4}
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono text-sm" required />
                   </div>
@@ -713,6 +723,7 @@ export default function Providers() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">Private Key</label>
                     <textarea value={transipPrivateKey} onChange={(e) => setTransipPrivateKey(e.target.value)}
                       placeholder="-----BEGIN RSA PRIVATE KEY-----&#10;...&#10;-----END RSA PRIVATE KEY-----"
+                      autoComplete="off"
                       rows={4}
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none font-mono text-sm" required />
                   </div>
@@ -775,6 +786,7 @@ export default function Providers() {
                     <label className="block text-sm font-medium text-slate-700 mb-1">TSIG Secret (base64)</label>
                     <input type="password" value={rfc2136KeySecret} onChange={(e) => setRfc2136KeySecret(e.target.value)}
                       placeholder="Base64-encoded TSIG secret"
+                      autoComplete="off"
                       className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono" required />
                   </div>
                   <div>
@@ -849,6 +861,7 @@ export default function Providers() {
                         type="password"
                         value={acmednsPassword}
                         onChange={(e) => setAcmednsPassword(e.target.value)}
+                        autoComplete="off"
                         className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm font-mono"
                         required
                       />
