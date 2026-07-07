@@ -796,14 +796,18 @@ class Rfc2136DnsProvider(DnsProviderBase):
         import dns.asyncresolver
         import dns.asyncquery
         import dns.tsig
+        import dns.tsigkeyring
         import dns.name
 
         loop = asyncio.get_event_loop()
 
-        # Apply TSIG signature to the update message
+        # Build a TSIG keyring from the base64-encoded secret and sign
+        # the update message. ``from_text`` maps {name: base64_secret}
+        # to {dns.name.Name: dns.tsig.Key}.
+        keyring = dns.tsigkeyring.from_text({self.key_name: self.key_secret})
         update.use_tsig(
+            keyring=keyring,
             keyname=dns.name.from_text(self.key_name),
-            secret=self.key_secret.encode() if isinstance(self.key_secret, str) else self.key_secret,
             algorithm=self._resolve_algorithm(),
         )
 
