@@ -791,6 +791,35 @@ class Rfc2136DnsProvider(DnsProviderBase):
             return ".".join(parts[1:])
         return ".".join(parts)
 
+    async def _resolve_nameserver(self) -> str:
+        """Return a literal IP address for the configured nameserver.
+
+        ``dns.asyncquery.udp_with_fallback`` requires an IP address. If the
+        operator configured a hostname, resolve it to an A/AAAA record first.
+        """
+        import dns.inet
+
+        try:
+            # Already a valid IPv4/IPv6 literal — use as-is.
+            dns.inet.af_for_address(self.nameserver)
+            return self.nameserver
+        except ValueError:
+            pass
+
+        import dns.asyncresolver
+
+        for rdtype in ("A", "AAAA"):
+            try:
+                answer = await dns.asyncresolver.resolve(self.nameserver, rdtype)
+                return answer[0].address
+            except Exception:
+                continue
+
+        raise RuntimeError(
+            f"Could not resolve RFC 2136 nameserver '{self.nameserver}' "
+            f"to an IP address"
+        )
+
     async def _send_update(self, update) -> None:
         import asyncio
         import dns.asyncresolver
@@ -811,9 +840,13 @@ class Rfc2136DnsProvider(DnsProviderBase):
             algorithm=self._resolve_algorithm(),
         )
 
+        # ``udp_with_fallback`` needs a literal IP address; resolve the
+        # configured nameserver first if it is a hostname.
+        target = await self._resolve_nameserver()
+
         response = await dns.asyncquery.udp_with_fallback(
             update,
-            self.nameserver,
+            target,
             port=self.port,
             timeout=10,
         )
