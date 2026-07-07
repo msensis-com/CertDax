@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.0 — 2026-07-07
+
+### ✨ Features
+- feat: add Technitium DNS and generic RFC 2136 (nsupdate/TSIG) DNS providers (fac6b31bb)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v2.48.10...v3.0.0)
+
+---
+
+
 ## v2.48.10 — 2026-06-11
 
 ### 🔧 Other changes
