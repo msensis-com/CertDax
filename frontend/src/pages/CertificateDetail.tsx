@@ -50,10 +50,15 @@ export default function CertificateDetail() {
   const [editingAutoRenew, setEditingAutoRenew] = useState(false);
   const [autoRenewForm, setAutoRenewForm] = useState({ auto_renew: false, renewal_threshold_days: '' });
   const [savingAutoRenew, setSavingAutoRenew] = useState(false);
+  const [systemRenewalDefault, setSystemRenewalDefault] = useState(30);
   const [dnsProviders, setDnsProviders] = useState<DnsProvider[]>([]);
 
   useEffect(() => {
     api.get('/providers/dns').then((res) => setDnsProviders(res.data));
+    api
+      .get('/settings/app/defaults')
+      .then(({ data }) => setSystemRenewalDefault(data.renewal_threshold_days ?? 30))
+      .catch(() => {});
   }, []);
 
   const fetchCert = () => {
@@ -556,7 +561,7 @@ export default function CertificateDetail() {
               <span className="ml-2 text-slate-500 text-xs">({cert.renewal_threshold_days} days before expiry)</span>
             )}
             {cert.auto_renew && !editingAutoRenew && !cert.renewal_threshold_days && (
-              <span className="ml-2 text-slate-500 text-xs">(system default: 30 days)</span>
+              <span className="ml-2 text-slate-500 text-xs">(system default: {systemRenewalDefault} days)</span>
             )}
             {!editingAutoRenew && (
               <button
@@ -596,7 +601,7 @@ export default function CertificateDetail() {
                     max={365}
                     value={autoRenewForm.renewal_threshold_days}
                     onChange={(e) => setAutoRenewForm({ ...autoRenewForm, renewal_threshold_days: e.target.value })}
-                    placeholder="30 (system default)"
+                    placeholder={`${systemRenewalDefault} (system default)`}
                     className="w-48 px-2 py-1.5 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
                   />
                 </div>

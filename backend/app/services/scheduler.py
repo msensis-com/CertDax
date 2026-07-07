@@ -6,6 +6,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.config import settings
 from app.database import SessionLocal
+from app.models.app_settings import AppSettings
 from app.models.certificate import Certificate
 from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
@@ -38,7 +39,10 @@ def check_renewals():
 def _do_check_renewals():
     db = SessionLocal()
     try:
-        global_threshold = settings.RENEWAL_THRESHOLD_DAYS
+        _app_settings = db.query(AppSettings).first()
+        global_threshold = (
+            _app_settings.renewal_threshold_days if _app_settings else None
+        ) or settings.RENEWAL_THRESHOLD_DAYS
         now = datetime.now(timezone.utc)
 
         # Fetch all auto-renew certs that are valid and have an expiry date
@@ -168,7 +172,10 @@ def check_selfsigned_renewals():
 def _do_check_selfsigned_renewals():
     db = SessionLocal()
     try:
-        global_threshold = settings.RENEWAL_THRESHOLD_DAYS
+        _app_settings = db.query(AppSettings).first()
+        global_threshold = (
+            _app_settings.renewal_threshold_days if _app_settings else None
+        ) or settings.RENEWAL_THRESHOLD_DAYS
         now = datetime.now(timezone.utc)
 
         certs = (

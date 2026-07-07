@@ -25,6 +25,7 @@ export default function RequestCertificate() {
   const [dnsProviderId, setDnsProviderId] = useState<number | ''>('');
   const [autoRenew, setAutoRenew] = useState(true);
   const [renewalThresholdDays, setRenewalThresholdDays] = useState('');
+  const [systemRenewalDefault, setSystemRenewalDefault] = useState(30);
   // Default ECDSA P-256: smaller cert, faster handshake, supported by
   // Let's Encrypt and every other modern ACME CA. Falls back to RSA-2048
   // if the user explicitly asks for it.
@@ -58,8 +59,11 @@ export default function RequestCertificate() {
     if (agentGroupId) {
       api.get(`/agent-groups/${agentGroupId}`).then(({ data }) => setAgentGroup(data));
     }
+    api
+      .get('/settings/app/defaults')
+      .then(({ data }) => setSystemRenewalDefault(data.renewal_threshold_days ?? 30))
+      .catch(() => {});
   }, [agentId, agentGroupId]);
-
   const addDomain = () => setDomains([...domains, '']);
   const removeDomain = (index: number) =>
     setDomains(domains.filter((_, i) => i !== index));
@@ -613,12 +617,12 @@ export default function RequestCertificate() {
                     type="number"
                     value={renewalThresholdDays}
                     onChange={(e) => setRenewalThresholdDays(e.target.value)}
-                    placeholder="30"
+                    placeholder={String(systemRenewalDefault)}
                     min={1}
                     max={365}
                     className="w-48 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                   />
-                  <p className="text-xs text-slate-400 mt-1">Leave empty for system default (30 days)</p>
+                  <p className="text-xs text-slate-400 mt-1">Leave empty for system default ({systemRenewalDefault} days)</p>
                 </div>
               )}
             </div>
