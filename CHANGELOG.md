@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.6 — 2026-07-07
+
+### ✨ Features
+- feat: add operator-friendly hints to RFC 2136 UPDATE errors (cf3021b49)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.5...v3.0.6)
+
+---
+
+
 ## v3.0.5 — 2026-07-07
 
 ### 🐛 Fixes
