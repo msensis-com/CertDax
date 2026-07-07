@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.1.1 — 2026-07-07
+
+### 🔧 Other changes
+- Use configured renewal threshold default in forms and scheduler (400543063)
+- Set version to v3.1.0 [skip ci] (3be394c9d)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v3.1.0 [skip ci] (87f92c87f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.1.0...v3.1.1)
+
+---
+
+
 ## v3.1.0 — 2026-07-07
 
 ### 🔧 Other changes
