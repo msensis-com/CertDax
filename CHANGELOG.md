@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.1 — 2026-07-07
+
+### 🐛 Fixes
+- fix: disable password manager auto-fill on DNS provider secret fields (91aead580)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.0...v3.0.1)
+
+---
+
+
 ## v3.0.0 — 2026-07-07
 
 ### ✨ Features
