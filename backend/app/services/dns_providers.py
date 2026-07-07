@@ -769,13 +769,6 @@ class Rfc2136DnsProvider(DnsProviderBase):
         self.zone = zone.strip().rstrip(".")
         self.ttl = ttl
 
-    def _make_tsig_keyring(self) -> dict:
-        import dns.tsigkeyring
-
-        return dns.tsigkeyring.make(
-            {self.key_name: self.key_secret}
-        )
-
     def _resolve_algorithm(self):
         import dns.tsig
 
@@ -803,13 +796,18 @@ class Rfc2136DnsProvider(DnsProviderBase):
         import dns.asyncresolver
         import dns.asyncquery
         import dns.tsig
+        import dns.tsigkeyring
+        import dns.name
 
         loop = asyncio.get_event_loop()
 
-        keyring = self._make_tsig_keyring()
+        # Build a TSIG keyring from the base64-encoded secret and sign
+        # the update message. ``from_text`` maps {name: base64_secret}
+        # to {dns.name.Name: dns.tsig.Key}.
+        keyring = dns.tsigkeyring.from_text({self.key_name: self.key_secret})
         update.use_tsig(
             keyring=keyring,
-            keyname=self.key_name,
+            keyname=dns.name.from_text(self.key_name),
             algorithm=self._resolve_algorithm(),
         )
 
