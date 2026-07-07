@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.4 — 2026-07-07
+
+### 🐛 Fixes
+- fix: resolve RFC 2136 nameserver hostname to IP before UDP query (bd2116137)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.3...v3.0.4)
+
+---
+
+
 ## v3.0.3 — 2026-07-07
 
 ### 🐛 Fixes
