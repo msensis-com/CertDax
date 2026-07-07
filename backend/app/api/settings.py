@@ -250,6 +250,7 @@ class AppSettingsRequest(BaseModel):
     timezone: str = "UTC"
     api_base_url: str = ""
     require_totp: bool = True
+    renewal_threshold_days: int = 30
 
 
 class AppSettingsResponse(BaseModel):
@@ -257,6 +258,7 @@ class AppSettingsResponse(BaseModel):
     timezone: str
     api_base_url: str
     require_totp: bool
+    renewal_threshold_days: int
 
 
 @router.get("/app", response_model=AppSettingsResponse)
@@ -266,12 +268,13 @@ def get_app_settings(
 ):
     s = db.query(AppSettings).first()
     if not s:
-        return AppSettingsResponse(default_cas_enabled=True, timezone="UTC", api_base_url="", require_totp=True)
+        return AppSettingsResponse(default_cas_enabled=True, timezone="UTC", api_base_url="", require_totp=True, renewal_threshold_days=30)
     return AppSettingsResponse(
         default_cas_enabled=s.default_cas_enabled,
         timezone=s.timezone or "UTC",
         api_base_url=s.api_base_url or "",
         require_totp=bool(s.require_totp),
+        renewal_threshold_days=s.renewal_threshold_days or 30,
     )
 
 
@@ -290,6 +293,11 @@ def save_app_settings(
     s.default_cas_enabled = req.default_cas_enabled
     s.api_base_url = req.api_base_url.strip().rstrip("/") if req.api_base_url else None
     s.require_totp = req.require_totp
+
+    # Validate renewal_threshold_days (1-365 days)
+    if not (1 <= req.renewal_threshold_days <= 365):
+        raise HTTPException(status_code=400, detail="renewal_threshold_days must be between 1 and 365 days")
+    s.renewal_threshold_days = req.renewal_threshold_days
 
     # Validate timezone
     from zoneinfo import ZoneInfo
@@ -322,6 +330,7 @@ def save_app_settings(
             "default_cas_enabled": s.default_cas_enabled,
             "timezone": s.timezone,
             "require_totp": bool(s.require_totp),
+            "renewal_threshold_days": s.renewal_threshold_days,
         },
         request=request,
         db=db,
@@ -331,6 +340,7 @@ def save_app_settings(
         timezone=s.timezone or "UTC",
         api_base_url=s.api_base_url or "",
         require_totp=bool(s.require_totp),
+        renewal_threshold_days=s.renewal_threshold_days or 30,
     )
 
 
