@@ -856,9 +856,37 @@ class Rfc2136DnsProvider(DnsProviderBase):
 
         rcode = response.rcode()
         if rcode != dns.rcode.NOERROR:
+            hint = self._rcode_hint(rcode)
             raise RuntimeError(
                 f"RFC 2136 UPDATE failed: {dns.rcode.to_text(rcode)}"
+                + (f" — {hint}" if hint else "")
             )
+
+    @staticmethod
+    def _rcode_hint(rcode) -> str:
+        """Return an operator-friendly hint for common UPDATE failures."""
+        import dns.rcode
+
+        if rcode == dns.rcode.REFUSED:
+            return (
+                "the DNS server rejected the update. Check that dynamic "
+                "updates are enabled for this zone and that the TSIG key's "
+                "update security policy allows TXT records for "
+                "_acme-challenge.<domain>."
+            )
+        if rcode == dns.rcode.NOTAUTH:
+            return (
+                "the server is not authoritative for the zone, or the TSIG "
+                "key name/secret/algorithm is incorrect."
+            )
+        if rcode == dns.rcode.NOTZONE:
+            return (
+                "the record name is outside the target zone. Set an explicit "
+                "zone in the provider configuration."
+            )
+        if rcode == dns.rcode.FORMERR:
+            return "the server could not parse the update message (format error)."
+        return ""
 
     async def create_txt_record(self, domain: str, name: str, value: str) -> None:
         import dns.update
