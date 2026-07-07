@@ -1,5 +1,17 @@
 # Changelog
 
+## v3.0.3 — 2026-07-07
+
+### 🐛 Fixes
+- fix: use dns.tsigkeyring.from_text for RFC 2136 TSIG signing (709debcb7)
+- fix: correct TSIG keyring usage in RFC 2136 provider (c07db02e5)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.2...v3.0.3)
+
+---
+
+
 ## v3.0.2 — 2026-07-07
 
 ### 🐛 Fixes
