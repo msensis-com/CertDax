@@ -1331,6 +1331,8 @@ export default function Settings() {
             </div>
 
             <div className="p-4 bg-slate-50 rounded-lg">
+              <div className="mb-2">
+                <span className="text-sm font-medium text-slate-700">Timezone</span>
                 <p className="text-xs text-slate-400 mt-0.5">
                   Timezone used for timestamps in email notifications and certificates
                 </p>
