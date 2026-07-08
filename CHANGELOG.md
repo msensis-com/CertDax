@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.3.0 — 2026-07-08
+
+### ✨ Features
+- feat: notes on self-signed certs and certbot-style separate PEM deploy format (9db0180d2)
+
+### 🔧 Other changes
+- Set version to v3.2.0 [skip ci] (115782a74)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v3.2.0 [skip ci] (bfc1b2eef)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.2.0...v3.3.0)
+
+---
+
+
 ## v3.2.0 — 2026-07-08
 
 ### ✨ Features
