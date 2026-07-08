@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.2.0 — 2026-07-08
+
+### ✨ Features
+- feat(certificates): add notes with author attribution (b24cedc12)
+
+### 🔧 Other changes
+- Set version to v3.1.2 [skip ci] (5ecbb9267)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v3.1.2 [skip ci] (a4e1d0c84)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.1.2...v3.2.0)
+
+---
+
+
 ## v3.1.2 — 2026-07-07
 
 ### 🔧 Other changes
