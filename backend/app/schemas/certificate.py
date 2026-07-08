@@ -84,6 +84,27 @@ class CertificateResponse(BaseModel):
         return v
 
 
+class CertificateNoteCreate(BaseModel):
+    body: str
+
+
+class CertificateNoteResponse(BaseModel):
+    id: int
+    body: str
+    author: str | None = None
+    author_user_id: int | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def ensure_utc(cls, v: datetime | None) -> datetime | None:
+        if v is not None and isinstance(v, datetime) and v.tzinfo is None:
+            return v.replace(tzinfo=timezone.utc)
+        return v
+
+
 class CertificateDetailResponse(CertificateResponse):
     certificate_pem: str | None = None
     chain_pem: str | None = None

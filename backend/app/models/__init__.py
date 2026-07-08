@@ -2,6 +2,7 @@ from app.models.group import Group
 from app.models.group_share import GroupShare
 from app.models.user import User
 from app.models.certificate import Certificate, CertificateAuthority
+from app.models.certificate_note import CertificateNote
 from app.models.provider import DnsProvider
 from app.models.deployment import DeploymentTarget, CertificateDeployment, AgentCertificate
 from app.models.selfsigned import SelfSignedCertificate
@@ -34,6 +35,7 @@ __all__ = [
     "User",
     "Certificate",
     "CertificateAuthority",
+    "CertificateNote",
     "DnsProvider",
     "DeploymentTarget",
     "CertificateDeployment",

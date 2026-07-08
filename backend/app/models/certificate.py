@@ -9,6 +9,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 if TYPE_CHECKING:
+    from app.models.certificate_note import CertificateNote
     from app.models.deployment import CertificateDeployment
     from app.models.provider import DnsProvider
 
@@ -113,4 +114,10 @@ class Certificate(Base):
     dns_provider: Mapped[DnsProvider | None] = relationship("DnsProvider")
     deployments: Mapped[list[CertificateDeployment]] = relationship(
         "CertificateDeployment", back_populates="certificate"
+    )
+    notes: Mapped[list[CertificateNote]] = relationship(
+        "CertificateNote",
+        back_populates="certificate",
+        cascade="all, delete-orphan",
+        order_by="CertificateNote.created_at.desc()",
     )
