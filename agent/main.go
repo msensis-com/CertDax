@@ -768,6 +768,8 @@ func (a *Agent) deployCertificate(deploymentID int) {
 	switch format {
 	case "pem":
 		primaryFile = filepath.Join(deployPath, name+".pem")
+	case "pem-files":
+		primaryFile = filepath.Join(deployPath, name+".cert.pem")
 	case "pfx":
 		primaryFile = filepath.Join(deployPath, name+".pfx")
 	case "ca-cert":
@@ -843,6 +845,34 @@ func (a *Agent) deployCertificate(deploymentID int) {
 			log.Printf("[ERROR] Deployment %d: %s", deploymentID, errMsg)
 			a.reportStatus(deploymentID, "failed", errMsg)
 			return
+		}
+
+	case "pem-files":
+		// Separate PEM files, certbot-style: privkey / cert / chain /
+		// fullchain, each in its own .pem file (prefixed with the cert
+		// name so multiple certs can share one deploy path).
+		files := map[string]struct {
+			content string
+			perm    os.FileMode
+		}{
+			name + ".privkey.pem":   {certData.PrivateKeyPEM, 0600},
+			name + ".cert.pem":      {certData.CertificatePEM, 0644},
+			name + ".fullchain.pem": {certData.FullchainPEM, 0644},
+		}
+		if certData.ChainPEM != "" {
+			files[name+".chain.pem"] = struct {
+				content string
+				perm    os.FileMode
+			}{certData.ChainPEM, 0644}
+		}
+		for filename, f := range files {
+			path := filepath.Join(deployPath, filename)
+			if err := writeFile(path, f.content, f.perm); err != nil {
+				errMsg := fmt.Sprintf("write %s: %v", filename, err)
+				log.Printf("[ERROR] Deployment %d: %s", deploymentID, errMsg)
+				a.reportStatus(deploymentID, "failed", errMsg)
+				return
+			}
 		}
 
 	case "pfx":
@@ -1044,6 +1074,13 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 		}
 	case "pem":
 		filenames = []string{name + ".pem"}
+	case "pem-files":
+		filenames = []string{
+			name + ".privkey.pem",
+			name + ".cert.pem",
+			name + ".fullchain.pem",
+			name + ".chain.pem",
+		}
 	case "pfx":
 		filenames = []string{name + ".pfx"}
 	case "ca-cert":
