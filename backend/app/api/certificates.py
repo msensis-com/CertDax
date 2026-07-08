@@ -11,10 +11,13 @@ from app.api.deps import get_current_user, visible_group_ids
 from app.database import get_db
 from app.models.ca_group_account import CaGroupAccount
 from app.models.certificate import Certificate, CertificateAuthority
+from app.models.certificate_note import CertificateNote
 from app.models.deployment import CertificateDeployment, DeploymentTarget
 from app.models.user import User
 from app.schemas.certificate import (
     CertificateDetailResponse,
+    CertificateNoteCreate,
+    CertificateNoteResponse,
     CertificateRequest,
     CertificateResponse,
     CertificateStatsResponse,
@@ -513,6 +516,93 @@ def get_certificate(
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
     resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
     return resp
+
+
+def _note_to_response(db: Session, note: CertificateNote) -> CertificateNoteResponse:
+    resp = CertificateNoteResponse.model_validate(note)
+    resp.author = _get_username(db, note.author_user_id)
+    return resp
+
+
+@router.get("/{cert_id}/notes", response_model=list[CertificateNoteResponse])
+def list_certificate_notes(
+    cert_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    cert = db.query(Certificate).filter(
+        Certificate.id == cert_id,
+        Certificate.group_id.in_(visible_group_ids(db, user, "certificates")),
+    ).first()
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
+    notes = (
+        db.query(CertificateNote)
+        .filter(CertificateNote.certificate_id == cert_id)
+        .order_by(CertificateNote.created_at.desc())
+        .all()
+    )
+    return [_note_to_response(db, n) for n in notes]
+
+
+@router.post("/{cert_id}/notes", response_model=CertificateNoteResponse, status_code=201)
+def create_certificate_note(
+    cert_id: int,
+    payload: CertificateNoteCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    cert = db.query(Certificate).filter(
+        Certificate.id == cert_id,
+        Certificate.group_id.in_(visible_group_ids(db, user, "certificates")),
+    ).first()
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="Note cannot be empty")
+
+    note = CertificateNote(
+        certificate_id=cert_id,
+        body=body,
+        author_user_id=user.id,
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return _note_to_response(db, note)
+
+
+@router.delete("/{cert_id}/notes/{note_id}", status_code=204)
+def delete_certificate_note(
+    cert_id: int,
+    note_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    cert = db.query(Certificate).filter(
+        Certificate.id == cert_id,
+        Certificate.group_id.in_(visible_group_ids(db, user, "certificates")),
+    ).first()
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
+    note = db.query(CertificateNote).filter(
+        CertificateNote.id == note_id,
+        CertificateNote.certificate_id == cert_id,
+    ).first()
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    # Only the author or an admin may remove a note.
+    if note.author_user_id != user.id and not user.is_admin:
+        raise HTTPException(status_code=403, detail="You can only delete your own notes")
+
+    db.delete(note)
+    db.commit()
+    return None
 
 
 def _parse_x509_details(pem_str: str) -> dict:

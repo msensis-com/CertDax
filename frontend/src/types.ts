@@ -38,6 +38,14 @@ export interface CertificateDetail extends Certificate {
   chain_pem: string | null;
 }
 
+export interface CertificateNote {
+  id: number;
+  body: string;
+  author: string | null;
+  author_user_id: number | null;
+  created_at: string;
+}
+
 export interface OidEntry {
   oid: string;
   value: string;
