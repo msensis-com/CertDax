@@ -16,10 +16,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, visible_group_ids
 from app.database import get_db
+from app.models.certificate_note import SelfSignedCertificateNote
 from app.models.deployment import AgentCertificate, CertificateDeployment, DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
 from app.models.user import User
-from app.schemas.certificate import OidEntry
+from app.schemas.certificate import (
+    CertificateNoteCreate,
+    CertificateNoteResponse,
+    OidEntry,
+)
 from app.schemas.selfsigned import (
     SelfSignedDetailResponse,
     SelfSignedRequest,
@@ -403,6 +408,93 @@ def get_self_signed(
         resp.signed_by_ca_name = ca.common_name if ca else None
         resp.signed_by_ca_expires_at = ca.expires_at if ca else None
     return resp
+
+
+def _note_to_response(db: Session, note: SelfSignedCertificateNote) -> CertificateNoteResponse:
+    resp = CertificateNoteResponse.model_validate(note)
+    resp.author = _get_username(db, note.author_user_id)
+    return resp
+
+
+@router.get("/{cert_id}/notes", response_model=list[CertificateNoteResponse], summary="List notes on a self-signed certificate")
+def list_self_signed_notes(
+    cert_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    cert = db.query(SelfSignedCertificate).filter(
+        SelfSignedCertificate.id == cert_id,
+        SelfSignedCertificate.group_id.in_(visible_group_ids(db, user, "self_signed")),
+    ).first()
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
+    notes = (
+        db.query(SelfSignedCertificateNote)
+        .filter(SelfSignedCertificateNote.self_signed_certificate_id == cert_id)
+        .order_by(SelfSignedCertificateNote.created_at.desc())
+        .all()
+    )
+    return [_note_to_response(db, n) for n in notes]
+
+
+@router.post("/{cert_id}/notes", response_model=CertificateNoteResponse, status_code=201, summary="Add a note to a self-signed certificate")
+def create_self_signed_note(
+    cert_id: int,
+    payload: CertificateNoteCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    cert = db.query(SelfSignedCertificate).filter(
+        SelfSignedCertificate.id == cert_id,
+        SelfSignedCertificate.group_id.in_(visible_group_ids(db, user, "self_signed")),
+    ).first()
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
+    body = payload.body.strip()
+    if not body:
+        raise HTTPException(status_code=400, detail="Note cannot be empty")
+
+    note = SelfSignedCertificateNote(
+        self_signed_certificate_id=cert_id,
+        body=body,
+        author_user_id=user.id,
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return _note_to_response(db, note)
+
+
+@router.delete("/{cert_id}/notes/{note_id}", status_code=204, summary="Delete a note from a self-signed certificate")
+def delete_self_signed_note(
+    cert_id: int,
+    note_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    cert = db.query(SelfSignedCertificate).filter(
+        SelfSignedCertificate.id == cert_id,
+        SelfSignedCertificate.group_id.in_(visible_group_ids(db, user, "self_signed")),
+    ).first()
+    if not cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
+    note = db.query(SelfSignedCertificateNote).filter(
+        SelfSignedCertificateNote.id == note_id,
+        SelfSignedCertificateNote.self_signed_certificate_id == cert_id,
+    ).first()
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    # Only the author or an admin may remove a note.
+    if note.author_user_id != user.id and not user.is_admin:
+        raise HTTPException(status_code=403, detail="You can only delete your own notes")
+
+    db.delete(note)
+    db.commit()
+    return None
 
 
 @router.post("", response_model=SelfSignedResponse, summary="Create a self-signed or CA-signed certificate")

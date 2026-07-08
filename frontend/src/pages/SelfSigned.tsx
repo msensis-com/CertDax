@@ -683,6 +683,7 @@ export default function SelfSigned() {
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none"
                 >
                   <option value="crt">CRT (separate files)</option>
+                  <option value="pem-files">PEM (separate files)</option>
                   <option value="pem">PEM (combined)</option>
                   <option value="pfx">PFX (PKCS#12)</option>
                 </select>

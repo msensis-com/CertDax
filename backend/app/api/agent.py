@@ -176,6 +176,14 @@ def _safe_name(common_name: str) -> str:
 def _filenames_for_format(name: str, fmt: str) -> list[str]:
     if fmt == "pem":
         return [f"{name}.pem"]
+    if fmt == "pem-files":
+        # Separate PEM files, certbot-style.
+        return [
+            f"{name}.privkey.pem",
+            f"{name}.cert.pem",
+            f"{name}.fullchain.pem",
+            f"{name}.chain.pem",
+        ]
     if fmt == "pfx":
         return [f"{name}.pfx"]
     if fmt == "ca-cert":

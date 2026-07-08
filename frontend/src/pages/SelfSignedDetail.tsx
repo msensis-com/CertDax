@@ -25,9 +25,11 @@ import {
   RefreshCw,
   User,
   Tag,
+  StickyNote,
+  Send,
 } from 'lucide-react';
 import api from '../services/api';
-import type { SelfSignedDetail as SelfSignedDetailType, SelfSignedCertificate, OidEntry } from '../types';
+import type { SelfSignedDetail as SelfSignedDetailType, SelfSignedCertificate, OidEntry, CertificateNote } from '../types';
 
 export default function SelfSignedDetail() {
   const { id } = useParams();
@@ -51,11 +53,57 @@ export default function SelfSignedDetail() {
   const [deleteError, setDeleteError] = useState<{ agents: string[]; deployment_count: number } | null>(null);
   const [signedCerts, setSignedCerts] = useState<SelfSignedCertificate[]>([]);
 
+  const [notes, setNotes] = useState<CertificateNote[]>([]);
+  const [notesLoading, setNotesLoading] = useState(true);
+  const [noteBody, setNoteBody] = useState('');
+  const [submittingNote, setSubmittingNote] = useState(false);
+  const [noteError, setNoteError] = useState('');
+  const [currentUser, setCurrentUser] = useState<{ id: number; is_admin: boolean } | null>(null);
+
   const fetchCert = () => {
     api.get(`/self-signed/${id}`).then((res) => {
       setCert(res.data);
       setLoading(false);
     });
+  };
+
+  const fetchNotes = () => {
+    setNotesLoading(true);
+    api
+      .get(`/self-signed/${id}/notes`)
+      .then((res) => setNotes(res.data))
+      .catch(() => {})
+      .finally(() => setNotesLoading(false));
+  };
+
+  const handleAddNote = async () => {
+    const body = noteBody.trim();
+    if (!body) return;
+    setSubmittingNote(true);
+    setNoteError('');
+    try {
+      await api.post(`/self-signed/${id}/notes`, { body });
+      setNoteBody('');
+      fetchNotes();
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'response' in err) {
+        const axiosErr = err as { response?: { data?: { detail?: string } } };
+        setNoteError(axiosErr.response?.data?.detail || 'Error adding note');
+      } else {
+        setNoteError('Error adding note');
+      }
+    } finally {
+      setSubmittingNote(false);
+    }
+  };
+
+  const handleDeleteNote = async (noteId: number) => {
+    try {
+      await api.delete(`/self-signed/${id}/notes/${noteId}`);
+      fetchNotes();
+    } catch {
+      // error handling via interceptor
+    }
   };
 
   const fetchParsedDetails = () => {
@@ -67,6 +115,11 @@ export default function SelfSignedDetail() {
 
   useEffect(() => {
     fetchCert();
+  }, [id]);
+
+  useEffect(() => {
+    fetchNotes();
+    api.get('/auth/me').then(({ data }) => setCurrentUser({ id: data.id, is_admin: !!data.is_admin })).catch(() => {});
   }, [id]);
 
   useEffect(() => {
@@ -444,6 +497,69 @@ export default function SelfSignedDetail() {
               </span>
             ))}
         </div>
+      </div>
+
+      {/* Notes */}
+      <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
+        <h2 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
+          <StickyNote className="w-5 h-5" />
+          Notes
+        </h2>
+
+        <div className="mb-4">
+          <textarea
+            value={noteBody}
+            onChange={(e) => setNoteBody(e.target.value)}
+            rows={3}
+            placeholder="Add a note about this certificate, e.g. why it can be phased out…"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 resize-y"
+          />
+          {noteError && <p className="mt-1 text-sm text-red-600">{noteError}</p>}
+          <div className="mt-2 flex justify-end">
+            <button
+              onClick={handleAddNote}
+              disabled={submittingNote || !noteBody.trim()}
+              className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {submittingNote ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              Add note
+            </button>
+          </div>
+        </div>
+
+        {notesLoading ? (
+          <div className="flex items-center gap-2 text-slate-500 text-sm">
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Loading notes…
+          </div>
+        ) : notes.length === 0 ? (
+          <p className="text-sm text-slate-400 italic">No notes yet.</p>
+        ) : (
+          <ul className="space-y-3">
+            {notes.map((note) => (
+              <li key={note.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="text-sm text-slate-800 whitespace-pre-wrap break-words flex-1">{note.body}</p>
+                  {currentUser && (currentUser.is_admin || currentUser.id === note.author_user_id) && (
+                    <button
+                      onClick={() => handleDeleteNote(note.id)}
+                      title="Delete note"
+                      className="text-slate-400 hover:text-red-600 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
+                  <User className="w-3.5 h-3.5" />
+                  <span className="font-medium text-slate-700">{note.author ?? 'Unknown user'}</span>
+                  <span>·</span>
+                  <span>{format(new Date(note.created_at), 'd MMM yyyy HH:mm')}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Subject Details */}
