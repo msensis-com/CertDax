@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.3.1 — 2026-07-08
+
+### 🐛 Fixes
+- fix(deployments): show deployed file paths for pem-files format (feab919c9)
+
+### 🔧 Other changes
+- Set version to v3.3.0 [skip ci] (1a63d030a)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v3.3.0 [skip ci] (3b667a219)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.3.0...v3.3.1)
+
+---
+
+
 ## v3.3.0 — 2026-07-08
 
 ### ✨ Features
