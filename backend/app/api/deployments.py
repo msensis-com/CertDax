@@ -40,6 +40,13 @@ def _compute_file_paths(deploy_path: str, common_name: str, deploy_format: str) 
         ]
     elif fmt == "pem":
         return [f"{deploy_path}/{name}.pem"]
+    elif fmt == "pem-files":
+        return [
+            f"{deploy_path}/{name}.privkey.pem",
+            f"{deploy_path}/{name}.cert.pem",
+            f"{deploy_path}/{name}.fullchain.pem",
+            f"{deploy_path}/{name}.chain.pem",
+        ]
     elif fmt == "pfx":
         return [f"{deploy_path}/{name}.pfx"]
     return []
