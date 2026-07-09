@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.5 — 2026-07-09
+
+### 🔧 Other changes
+- Add persisted ARI jitter scheduling and preserve modified timestamps (cc631a415)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.4...v3.4.5)
+
+---
+
+
 ## v3.4.4 — 2026-07-09
 
 ### 🔧 Other changes
