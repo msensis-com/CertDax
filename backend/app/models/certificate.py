@@ -26,6 +26,10 @@ class CertificateAuthority(Base):
     contact_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     eab_kid: Mapped[str | None] = mapped_column(String(500), nullable=True)
     eab_hmac_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ari_supported: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    ari_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     group_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("groups.id"), nullable=True
@@ -71,6 +75,15 @@ class Certificate(Base):
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=True)
     renewal_threshold_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_renewal_attempt: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    ari_renewal_window_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    ari_renewal_window_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    ari_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     custom_oids: Mapped[str | None] = mapped_column(Text, nullable=True)
