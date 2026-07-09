@@ -3,6 +3,7 @@ import json
 import zipfile
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -23,10 +24,23 @@ from app.schemas.certificate import (
     CertificateStatsResponse,
 )
 from app.services.certificate_service import trigger_certificate_request, trigger_certificate_revoke
+from app.services.acme_service import fetch_ari_suggested_window_sync
 from app.services import secret_store
 from app.config import settings
 
 router = APIRouter()
+
+
+def _ca_supports_ari(directory_url: str) -> bool:
+    """Best-effort check whether ACME directory advertises ARI."""
+    try:
+        resp = httpx.get(directory_url, timeout=5.0)
+        if resp.status_code != 200:
+            return False
+        data = resp.json()
+        return bool(data.get("renewalInfo"))
+    except Exception:
+        return False
 
 
 def _get_username(db: Session, user_id: int | None) -> str | None:
@@ -490,6 +504,7 @@ def list_certificates(
         )
         resp = CertificateResponse.model_validate(cert)
         resp.ca_name = ca.name if ca else None
+        resp.ari_required = _ca_supports_ari(ca.directory_url) if ca else False
         resp.created_by_username = _get_username(db, cert.created_by_user_id)
         resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
         result.append(resp)
@@ -513,8 +528,25 @@ def get_certificate(
     )
     resp = CertificateDetailResponse.model_validate(cert)
     resp.ca_name = ca.name if ca else None
+    resp.ari_required = _ca_supports_ari(ca.directory_url) if ca else False
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
     resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
+
+    # ARI (ACME Renewal Information): expose suggested renewal window
+    # when the CA advertises it. Frontend can show this instead of the
+    # static threshold text; scheduler still falls back to threshold
+    # logic when ARI is unavailable.
+    if cert.auto_renew and cert.certificate_pem and ca:
+        try:
+            ari_window = fetch_ari_suggested_window_sync(
+                ca.directory_url,
+                cert.certificate_pem,
+            )
+            if ari_window is not None:
+                resp.ari_renewal_window_start, resp.ari_renewal_window_end = ari_window
+        except Exception:
+            pass
+
     return resp
 
 
@@ -793,6 +825,13 @@ def request_certificate(
     if not domains:
         raise HTTPException(status_code=400, detail="At least one domain required")
 
+    ca_has_ari = _ca_supports_ari(ca.directory_url)
+    if ca_has_ari and not req.auto_renew:
+        raise HTTPException(
+            status_code=400,
+            detail="Auto-renewal is required when ARI is available for this CA.",
+        )
+
     # Prevent duplicate: check if an active certificate with the same common name
     # already exists for this CA within the user's group
     existing = (
@@ -834,7 +873,7 @@ def request_certificate(
         ca_id=req.ca_id,
         dns_provider_id=req.dns_provider_id,
         challenge_type=req.challenge_type,
-        auto_renew=req.auto_renew,
+        auto_renew=True if ca_has_ari else req.auto_renew,
         renewal_threshold_days=req.renewal_threshold_days,
         custom_oids=custom_oids_json,
         country=req.country,
@@ -886,6 +925,7 @@ def request_certificate(
 
     resp = CertificateResponse.model_validate(cert)
     resp.ca_name = ca.name
+    resp.ari_required = ca_has_ari
     resp.created_by_username = user.display_name or user.username
     return resp
 
@@ -980,7 +1020,17 @@ def update_certificate(
     if not cert:
         raise HTTPException(status_code=404, detail="Certificate not found")
 
-    if auto_renew is not None:
+    ca = db.query(CertificateAuthority).filter(CertificateAuthority.id == cert.ca_id).first()
+    ca_has_ari = _ca_supports_ari(ca.directory_url) if ca else False
+
+    if ca_has_ari:
+        if auto_renew is False:
+            raise HTTPException(
+                status_code=400,
+                detail="Auto-renewal is required when ARI is available for this CA.",
+            )
+        cert.auto_renew = True
+    elif auto_renew is not None:
         cert.auto_renew = auto_renew
     if clear_threshold:
         cert.renewal_threshold_days = None
@@ -991,9 +1041,9 @@ def update_certificate(
     db.commit()
     db.refresh(cert)
 
-    ca = db.query(CertificateAuthority).filter(CertificateAuthority.id == cert.ca_id).first()
     resp = CertificateResponse.model_validate(cert)
     resp.ca_name = ca.name if ca else None
+    resp.ari_required = ca_has_ari
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
     resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
     return resp

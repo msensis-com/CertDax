@@ -84,6 +84,8 @@ export default function RequestCertificate() {
 
   // Detect if selected CA is Let's Encrypt (does not support subject fields or custom OIDs)
   const selectedCa = cas.find((ca) => ca.id === caId);
+  const selectedCaHasAri = !!selectedCa?.has_ari;
+  const effectiveAutoRenew = selectedCaHasAri || autoRenew;
   const isLetsEncrypt = selectedCa
     ? (() => {
         try {
@@ -95,6 +97,12 @@ export default function RequestCertificate() {
       })()
     : false;
 
+  useEffect(() => {
+    if (selectedCaHasAri && !autoRenew) {
+      setAutoRenew(true);
+    }
+  }, [selectedCaHasAri, autoRenew]);
+
   const buildPayload = () => {
     const validDomains = domains.filter((d) => d.trim());
     const validOids = customOids.filter((o) => o.oid.trim() && o.value.trim());
@@ -103,8 +111,8 @@ export default function RequestCertificate() {
       ca_id: caId,
       challenge_type: challengeType,
       dns_provider_id: challengeType === 'dns-01' ? dnsProviderId || null : null,
-      auto_renew: autoRenew,
-      renewal_threshold_days: autoRenew && renewalThresholdDays ? parseInt(renewalThresholdDays) : null,
+      auto_renew: effectiveAutoRenew,
+      renewal_threshold_days: effectiveAutoRenew && renewalThresholdDays ? parseInt(renewalThresholdDays) : null,
       key_algorithm: keyAlgorithm,
       custom_oids: validOids.length > 0 ? validOids : null,
       country: country.trim() || null,
@@ -600,7 +608,8 @@ export default function RequestCertificate() {
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={autoRenew}
+                  checked={effectiveAutoRenew}
+                  disabled={selectedCaHasAri}
                   onChange={(e) => setAutoRenew(e.target.checked)}
                   className="rounded text-emerald-500 focus:ring-emerald-500"
                 />
@@ -608,7 +617,12 @@ export default function RequestCertificate() {
                   Auto-renew
                 </span>
               </label>
-              {autoRenew && (
+              {selectedCaHasAri && (
+                <p className="ml-6 text-xs text-slate-500">
+                  Required because this CA advertises ARI.
+                </p>
+              )}
+              {effectiveAutoRenew && (
                 <div className="ml-6">
                   <label className="block text-sm font-medium text-slate-700 mb-1">
                     Renewal threshold (days before expiry)

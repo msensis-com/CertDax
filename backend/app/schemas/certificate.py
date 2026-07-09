@@ -58,12 +58,24 @@ class CertificateResponse(BaseModel):
     # orange banner above the regular "in progress" panel.
     pending_ownership_tokens: list[dict] | None = None
     awaiting_dns_started_at: datetime | None = None
+    ari_renewal_window_start: datetime | None = None
+    ari_renewal_window_end: datetime | None = None
+    ari_required: bool = False
     created_at: datetime
     updated_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
-    @field_validator("issued_at", "expires_at", "created_at", "updated_at", "awaiting_dns_started_at", mode="before")
+    @field_validator(
+        "issued_at",
+        "expires_at",
+        "created_at",
+        "updated_at",
+        "awaiting_dns_started_at",
+        "ari_renewal_window_start",
+        "ari_renewal_window_end",
+        mode="before",
+    )
     @classmethod
     def ensure_utc(cls, v: datetime | None) -> datetime | None:
         if v is not None and isinstance(v, datetime) and v.tzinfo is None:
