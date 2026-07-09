@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.9 — 2026-07-09
+
+### 🔧 Other changes
+- Fix ARI certID serial encoding for MSB-set serials (b93aba7bd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.8...v3.4.9)
+
+---
+
+
 ## v3.4.8 — 2026-07-09
 
 ### 🔧 Other changes
