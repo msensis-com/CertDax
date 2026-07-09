@@ -120,10 +120,11 @@ export default function CertificateDetail() {
   const handleSaveAutoRenew = async () => {
     setSavingAutoRenew(true);
     try {
-      const params = new URLSearchParams({ auto_renew: String(autoRenewForm.auto_renew) });
-      if (autoRenewForm.auto_renew && autoRenewForm.renewal_threshold_days) {
+      const effectiveAutoRenew = cert?.ari_required ? true : autoRenewForm.auto_renew;
+      const params = new URLSearchParams({ auto_renew: String(effectiveAutoRenew) });
+      if (effectiveAutoRenew && autoRenewForm.renewal_threshold_days) {
         params.set('renewal_threshold_days', autoRenewForm.renewal_threshold_days);
-      } else if (autoRenewForm.auto_renew && !autoRenewForm.renewal_threshold_days) {
+      } else if (effectiveAutoRenew && !autoRenewForm.renewal_threshold_days) {
         params.set('clear_threshold', 'true');
       }
       await api.patch(`/certificates/${id}?${params}`);
@@ -673,17 +674,25 @@ export default function CertificateDetail() {
             {!editingAutoRenew && (
               <span className="ml-2 font-medium text-slate-900">{cert.auto_renew ? 'On' : 'Off'}</span>
             )}
-            {cert.auto_renew && !editingAutoRenew && cert.renewal_threshold_days && (
+            {cert.ari_required && !editingAutoRenew && (
+              <span className="ml-2 text-slate-500 text-xs">(required because this CA advertises ARI)</span>
+            )}
+            {cert.auto_renew && !editingAutoRenew && cert.ari_renewal_window_start && cert.ari_renewal_window_end && (
+              <span className="ml-2 text-slate-500 text-xs">
+                (ARI window: {format(new Date(cert.ari_renewal_window_start), 'd MMM yyyy HH:mm')} - {format(new Date(cert.ari_renewal_window_end), 'd MMM yyyy HH:mm')})
+              </span>
+            )}
+            {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && cert.renewal_threshold_days && (
               <span className="ml-2 text-slate-500 text-xs">({cert.renewal_threshold_days} days before expiry)</span>
             )}
-            {cert.auto_renew && !editingAutoRenew && !cert.renewal_threshold_days && (
+            {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && !cert.renewal_threshold_days && (
               <span className="ml-2 text-slate-500 text-xs">(system default: {systemRenewalDefault} days)</span>
             )}
             {!editingAutoRenew && (
               <button
                 onClick={() => {
                   setAutoRenewForm({
-                    auto_renew: cert.auto_renew,
+                    auto_renew: cert.ari_required ? true : cert.auto_renew,
                     renewal_threshold_days: cert.renewal_threshold_days ? String(cert.renewal_threshold_days) : '',
                   });
                   setEditingAutoRenew(true);
@@ -701,6 +710,7 @@ export default function CertificateDetail() {
                   <input
                     type="checkbox"
                     checked={autoRenewForm.auto_renew}
+                    disabled={!!cert.ari_required}
                     onChange={(e) => setAutoRenewForm({ ...autoRenewForm, auto_renew: e.target.checked })}
                     className="sr-only peer"
                   />
@@ -708,6 +718,9 @@ export default function CertificateDetail() {
                 </label>
                 <span className="text-sm font-medium text-slate-700">{autoRenewForm.auto_renew ? 'On' : 'Off'}</span>
               </div>
+              {cert.ari_required && (
+                <p className="text-xs text-slate-500">Auto-renewal is mandatory because this CA advertises ARI.</p>
+              )}
               {autoRenewForm.auto_renew && (
                 <div>
                   <label className="block text-xs text-slate-500 mb-1">Days before expiry (leave empty for system default)</label>

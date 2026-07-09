@@ -23,6 +23,9 @@ export interface Certificate {
   modified_by_username: string | null;
   pending_ownership_tokens?: PendingOwnershipToken[] | null;
   awaiting_dns_started_at?: string | null;
+  ari_renewal_window_start?: string | null;
+  ari_renewal_window_end?: string | null;
+  ari_required?: boolean;
   created_at: string;
   updated_at: string | null;
 }
