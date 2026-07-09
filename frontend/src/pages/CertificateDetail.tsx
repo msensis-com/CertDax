@@ -284,6 +284,7 @@ export default function CertificateDetail() {
     ? dnsProviders.find((p) => p.id === cert.dns_provider_id)?.name || `ID ${cert.dns_provider_id} (deleted)`
     : null;
   const showDnsProviderRow = cert?.challenge_type === 'dns-01';
+  const ariInUse = !!(cert.ari_renewal_window_start && cert.ari_renewal_window_end);
 
   return (
     <div>
@@ -688,7 +689,7 @@ export default function CertificateDetail() {
             {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && !cert.renewal_threshold_days && (
               <span className="ml-2 text-slate-500 text-xs">(system default: {systemRenewalDefault} days)</span>
             )}
-            {!editingAutoRenew && (
+            {!editingAutoRenew && !ariInUse && (
               <button
                 onClick={() => {
                   setAutoRenewForm({
