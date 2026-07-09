@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.4 — 2026-07-09
+
+### 🔧 Other changes
+- Persist ARI state in DB and add fast ARI sync job (71d5eb30a)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.3...v3.4.4)
+
+---
+
+
 ## v3.4.3 — 2026-07-09
 
 ### 🔧 Other changes
