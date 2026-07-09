@@ -285,6 +285,20 @@ export default function CertificateDetail() {
     : null;
   const showDnsProviderRow = cert?.challenge_type === 'dns-01';
   const ariInUse = !!(cert.ari_renewal_window_start && cert.ari_renewal_window_end);
+  const parsedSubject = parsedDetails?.certificate?.subject as Record<string, string> | undefined;
+  const hasParsedSubject = !!(cert.certificate_pem && parsedSubject);
+  const subjectOrganization = hasParsedSubject ? (parsedSubject?.O || null) : cert.organization;
+  const subjectOrganizationalUnit = hasParsedSubject ? (parsedSubject?.OU || null) : cert.organizational_unit;
+  const subjectCountry = hasParsedSubject ? (parsedSubject?.C || null) : cert.country;
+  const subjectState = hasParsedSubject ? (parsedSubject?.ST || null) : cert.state;
+  const subjectLocality = hasParsedSubject ? (parsedSubject?.L || null) : cert.locality;
+  const showSubject = !!(
+    subjectOrganization ||
+    subjectOrganizationalUnit ||
+    subjectCountry ||
+    subjectState ||
+    subjectLocality
+  );
 
   return (
     <div>
@@ -767,41 +781,41 @@ export default function CertificateDetail() {
       </div>
 
       {/* Subject Details */}
-      {(cert.organization || cert.organizational_unit || cert.country || cert.state || cert.locality) && (
+      {showSubject && (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4 flex items-center gap-2">
             <Building2 className="w-5 h-5" />
             Subject
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-            {cert.organization && (
+            {subjectOrganization && (
               <div>
                 <span className="text-slate-500">Organization (O):</span>
-                <span className="ml-2 font-medium text-slate-900">{cert.organization}</span>
+                <span className="ml-2 font-medium text-slate-900">{subjectOrganization}</span>
               </div>
             )}
-            {cert.organizational_unit && (
+            {subjectOrganizationalUnit && (
               <div>
                 <span className="text-slate-500">Department (OU):</span>
-                <span className="ml-2 font-medium text-slate-900">{cert.organizational_unit}</span>
+                <span className="ml-2 font-medium text-slate-900">{subjectOrganizationalUnit}</span>
               </div>
             )}
-            {cert.country && (
+            {subjectCountry && (
               <div>
                 <span className="text-slate-500">Country (C):</span>
-                <span className="ml-2 font-medium text-slate-900">{cert.country}</span>
+                <span className="ml-2 font-medium text-slate-900">{subjectCountry}</span>
               </div>
             )}
-            {cert.state && (
+            {subjectState && (
               <div>
                 <span className="text-slate-500">Province (ST):</span>
-                <span className="ml-2 font-medium text-slate-900">{cert.state}</span>
+                <span className="ml-2 font-medium text-slate-900">{subjectState}</span>
               </div>
             )}
-            {cert.locality && (
+            {subjectLocality && (
               <div>
                 <span className="text-slate-500">City (L):</span>
-                <span className="ml-2 font-medium text-slate-900">{cert.locality}</span>
+                <span className="ml-2 font-medium text-slate-900">{subjectLocality}</span>
               </div>
             )}
           </div>
