@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.7 — 2026-07-09
+
+### 🔧 Other changes
+- Expose ARI sync diagnostics in API and UI (c03251c81)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.6...v3.4.7)
+
+---
+
+
 ## v3.4.6 — 2026-07-09
 
 ### 🔧 Other changes
