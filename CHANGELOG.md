@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.8 — 2026-07-09
+
+### 🔧 Other changes
+- Fix ARI lookup resiliency when CA support probe is stale (29875d03b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.7...v3.4.8)
+
+---
+
+
 ## v3.4.7 — 2026-07-09
 
 ### 🔧 Other changes
