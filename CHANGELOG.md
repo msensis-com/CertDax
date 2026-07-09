@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.10 — 2026-07-09
+
+### 🔧 Other changes
+- Hide DV subject fields not present in issued certificate (c983fc85c)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.9...v3.4.10)
+
+---
+
+
 ## v3.4.9 — 2026-07-09
 
 ### 🔧 Other changes
