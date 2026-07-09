@@ -51,6 +51,10 @@ def build_ari_cert_id(cert_pem: str) -> str | None:
         serial = cert.serial_number
         serial_len = max(1, (serial.bit_length() + 7) // 8)
         serial_bytes = serial.to_bytes(serial_len, "big")
+        # ARI certID serial uses ASN.1 INTEGER-style positive bytes.
+        # When MSB is set, prefix 0x00 to preserve positive sign.
+        if serial_bytes[0] & 0x80:
+            serial_bytes = b"\x00" + serial_bytes
         return f"{base64url_encode(aki)}.{base64url_encode(serial_bytes)}"
     except Exception:
         return None
