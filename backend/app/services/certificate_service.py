@@ -21,6 +21,7 @@ from app.services import secret_store
 from app.utils.crypto import (
     generate_ec_key,
     load_private_key,
+    parse_certificate_subject_fields,
     parse_certificate_dates,
     serialize_private_key,
 )
@@ -255,6 +256,19 @@ async def process_certificate_request(cert_id: int):
             cert.chain_pem = chain_pem
             cert.issued_at = issued_at
             cert.expires_at = expires_at
+            parsed_subject = parse_certificate_subject_fields(cert_pem)
+            if parsed_subject is not None:
+                cert.country = parsed_subject.get("country")
+                cert.state = parsed_subject.get("state")
+                cert.locality = parsed_subject.get("locality")
+                cert.organization = parsed_subject.get("organization")
+                cert.organizational_unit = parsed_subject.get("organizational_unit")
+            else:
+                cert.country = None
+                cert.state = None
+                cert.locality = None
+                cert.organization = None
+                cert.organizational_unit = None
             cert.status = "valid"
             cert.error_message = None
             if _was_renewal:

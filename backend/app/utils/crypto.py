@@ -203,3 +203,26 @@ def parse_certificate_domains(pem_data: str) -> list[str]:
         if cn:
             domains = [cn[0].value]
     return domains
+
+
+def parse_certificate_subject_fields(pem_data: str) -> dict[str, str | None] | None:
+    """Return certificate subject fields used by UI/API, or None on parse errors."""
+    try:
+        cert = x509.load_pem_x509_certificate(pem_data.encode())
+
+        def _first_value(oid: x509.ObjectIdentifier) -> str | None:
+            attrs = cert.subject.get_attributes_for_oid(oid)
+            if not attrs:
+                return None
+            value = (attrs[0].value or "").strip()
+            return value or None
+
+        return {
+            "country": _first_value(NameOID.COUNTRY_NAME),
+            "state": _first_value(NameOID.STATE_OR_PROVINCE_NAME),
+            "locality": _first_value(NameOID.LOCALITY_NAME),
+            "organization": _first_value(NameOID.ORGANIZATION_NAME),
+            "organizational_unit": _first_value(NameOID.ORGANIZATIONAL_UNIT_NAME),
+        }
+    except Exception:
+        return None
