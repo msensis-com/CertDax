@@ -187,6 +187,11 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE certificates ADD COLUMN ari_renewal_window_end TIMESTAMP"
                 ))
+        if "ari_scheduled_renewal_at" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN ari_scheduled_renewal_at TIMESTAMP"
+                ))
         if "ari_checked_at" not in existing_cols:
             with engine.begin() as conn:
                 conn.execute(text(
