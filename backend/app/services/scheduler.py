@@ -80,7 +80,7 @@ def _sync_ari_state(
         ari_error = None
         ca = ca_by_id.get(cert.ca_id)
 
-        if cert.certificate_pem and ca and ca.ari_supported:
+        if cert.certificate_pem and ca:
             try:
                 ari_window = fetch_ari_suggested_window_sync(
                     ca.directory_url,
@@ -112,7 +112,7 @@ def _sync_ari_state(
                     cert.id,
                     exc_info=True,
                 )
-        elif cert.certificate_pem and ca and not ca.ari_supported:
+        if cert.certificate_pem and ca and not ca.ari_supported and ari_window is None and ari_error is None:
             ari_error = "CA does not currently advertise ARI support."
 
         start_at = ari_window[0] if ari_window else None

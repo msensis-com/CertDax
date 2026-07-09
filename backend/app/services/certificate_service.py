@@ -267,7 +267,7 @@ async def process_certificate_request(cert_id: int):
             cert.ari_renewal_window_end = None
             cert.ari_scheduled_renewal_at = None
             cert.ari_last_error = None
-            if cert.auto_renew and cert.certificate_pem and getattr(ca, "ari_supported", False):
+            if cert.auto_renew and cert.certificate_pem:
                 try:
                     ari_window = fetch_ari_suggested_window_sync(
                         ca.directory_url,
@@ -292,8 +292,6 @@ async def process_certificate_request(cert_id: int):
                         cert.id,
                         exc_info=True,
                     )
-            elif cert.auto_renew and cert.certificate_pem and not getattr(ca, "ari_supported", False):
-                cert.ari_last_error = "CA does not currently advertise ARI support."
             db.commit()
 
             # Auto-deploy to all assigned agents
