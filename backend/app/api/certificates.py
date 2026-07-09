@@ -26,6 +26,7 @@ from app.schemas.certificate import (
 from app.services.certificate_service import trigger_certificate_request, trigger_certificate_revoke
 from app.services import secret_store
 from app.config import settings
+from app.utils.crypto import parse_certificate_subject_fields
 
 router = APIRouter()
 
@@ -58,6 +59,23 @@ def _get_username(db: Session, user_id: int | None) -> str | None:
         return None
     u = db.query(User).filter(User.id == user_id).first()
     return (u.display_name or u.username) if u else None
+
+
+def _apply_subject_from_certificate(
+    resp: CertificateResponse | CertificateDetailResponse,
+    cert: Certificate,
+):
+    """Prefer subject fields from issued certificate over stored request metadata."""
+    if not cert.certificate_pem:
+        return
+    parsed = parse_certificate_subject_fields(cert.certificate_pem)
+    if parsed is None:
+        return
+    resp.country = parsed.get("country")
+    resp.state = parsed.get("state")
+    resp.locality = parsed.get("locality")
+    resp.organization = parsed.get("organization")
+    resp.organizational_unit = parsed.get("organizational_unit")
 
 
 @router.post("/dry-run")
@@ -513,6 +531,7 @@ def list_certificates(
             .first()
         )
         resp = CertificateResponse.model_validate(cert)
+        _apply_subject_from_certificate(resp, cert)
         resp.ca_name = ca.name if ca else None
         resp.ari_required = bool(ca.ari_supported) if ca else False
         resp.created_by_username = _get_username(db, cert.created_by_user_id)
@@ -537,6 +556,7 @@ def get_certificate(
         .first()
     )
     resp = CertificateDetailResponse.model_validate(cert)
+    _apply_subject_from_certificate(resp, cert)
     resp.ca_name = ca.name if ca else None
     resp.ari_required = bool(ca.ari_supported) if ca else False
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
@@ -919,6 +939,7 @@ def request_certificate(
     )
 
     resp = CertificateResponse.model_validate(cert)
+    _apply_subject_from_certificate(resp, cert)
     resp.ca_name = ca.name
     resp.ari_required = ca_has_ari
     resp.created_by_username = user.display_name or user.username
@@ -962,6 +983,7 @@ def renew_certificate(
         .first()
     )
     resp = CertificateResponse.model_validate(cert)
+    _apply_subject_from_certificate(resp, cert)
     resp.ca_name = ca.name if ca else None
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
     resp.modified_by_username = user.display_name or user.username
@@ -992,6 +1014,7 @@ def revoke_certificate(
         .first()
     )
     resp = CertificateResponse.model_validate(cert)
+    _apply_subject_from_certificate(resp, cert)
     resp.ca_name = ca.name if ca else None
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
     resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
@@ -1037,6 +1060,7 @@ def update_certificate(
     db.refresh(cert)
 
     resp = CertificateResponse.model_validate(cert)
+    _apply_subject_from_certificate(resp, cert)
     resp.ca_name = ca.name if ca else None
     resp.ari_required = ca_has_ari
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
