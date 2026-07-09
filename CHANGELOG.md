@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.1 — 2026-07-09
+
+### 🔧 Other changes
+- Enforce mandatory auto-renew for ARI-capable CAs (69f76fc9d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.0...v3.4.1)
+
+---
+
+
 ## v3.4.0 — 2026-07-09
 
 ### ✨ Features
