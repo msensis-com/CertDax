@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Scheduler
     RENEWAL_CHECK_HOURS: int = 12
     RENEWAL_THRESHOLD_DAYS: int = 30
+    # Fast ARI state sync cadence (minutes). Keeps DB ARI windows fresh
+    # for emergency CA-side guidance changes without waiting for the
+    # slower renewal-check interval.
+    ARI_SYNC_MINUTES: int = 2
 
     # Agent log history retention in PostgreSQL. The heartbeat path
     # prunes rows older than this window.

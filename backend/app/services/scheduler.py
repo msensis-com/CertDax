@@ -11,10 +11,6 @@ from app.models.certificate import Certificate, CertificateAuthority
 from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
 from app.services.acme_service import fetch_ari_suggested_window_sync
-from app.services.ari_state import (
-    refresh_ca_support,
-    set_cached_cert_ari_window,
-)
 from app.services.vault import vault, VaultUnavailable
 from app.utils.distributed_lock import try_acquire_lock, release_lock
 
@@ -31,6 +27,18 @@ _notified_version: str | None = None
 _notified_operator_versions: dict[int, int] = {}
 
 
+def _ca_supports_ari(directory_url: str) -> bool:
+    """Best-effort probe whether a CA advertises ACME ARI."""
+    try:
+        resp = httpx.get(directory_url, timeout=5.0)
+        if resp.status_code != 200:
+            return False
+        data = resp.json()
+        return bool(data.get("renewalInfo"))
+    except Exception:
+        return False
+
+
 def check_renewals():
     if not try_acquire_lock("scheduler:check_renewals", ttl_seconds=600):
         logger.debug("check_renewals: skipped, another instance holds the lock")
@@ -39,6 +47,77 @@ def check_renewals():
         _do_check_renewals()
     finally:
         release_lock("scheduler:check_renewals")
+
+
+def check_ari_state_sync():
+    if not try_acquire_lock("scheduler:check_ari_state_sync", ttl_seconds=300):
+        logger.debug("check_ari_state_sync: skipped, another instance holds the lock")
+        return
+    try:
+        _do_check_ari_state_sync()
+    finally:
+        release_lock("scheduler:check_ari_state_sync")
+
+
+def _sync_ari_state(
+    db,
+    certs: list[Certificate],
+    now: datetime,
+) -> dict[int, tuple[datetime, datetime] | None]:
+    """Refresh CA ARI support and cert ARI windows into persistent DB columns."""
+    cas = db.query(CertificateAuthority).all()
+    ca_by_id = {ca.id: ca for ca in cas}
+    for ca in cas:
+        ca.ari_supported = _ca_supports_ari(ca.directory_url)
+        ca.ari_checked_at = now
+
+    windows: dict[int, tuple[datetime, datetime] | None] = {}
+    for cert in certs:
+        ari_window = None
+        ca = ca_by_id.get(cert.ca_id)
+        cert.ari_checked_at = now
+        cert.ari_renewal_window_start = None
+        cert.ari_renewal_window_end = None
+
+        if cert.certificate_pem and ca and ca.ari_supported:
+            try:
+                ari_window = fetch_ari_suggested_window_sync(
+                    ca.directory_url,
+                    cert.certificate_pem,
+                )
+                if ari_window is not None:
+                    cert.ari_renewal_window_start, cert.ari_renewal_window_end = ari_window
+            except Exception:
+                logger.debug(
+                    "ARI lookup failed for cert %s; keeping fallback logic",
+                    cert.id,
+                    exc_info=True,
+                )
+
+        windows[cert.id] = ari_window
+
+    db.commit()
+    return windows
+
+
+def _do_check_ari_state_sync():
+    db = SessionLocal()
+    try:
+        now = datetime.now(timezone.utc)
+        certs = (
+            db.query(Certificate)
+            .filter(
+                Certificate.auto_renew.is_(True),
+                Certificate.status == "valid",
+                Certificate.expires_at.isnot(None),
+            )
+            .all()
+        )
+        _sync_ari_state(db, certs, now)
+    except Exception:
+        logger.exception("ARI state sync failed")
+    finally:
+        db.close()
 
 
 def _do_check_renewals():
@@ -61,31 +140,12 @@ def _do_check_renewals():
             .all()
         )
 
-        cas = db.query(CertificateAuthority).all()
-        ca_by_id = {ca.id: ca for ca in cas}
-        for ca in cas:
-            refresh_ca_support(ca.directory_url)
+        ari_windows = _sync_ari_state(db, certs, now)
 
         for cert in certs:
             # Prefer CA-provided ARI suggested window when available.
             # Fallback to local threshold logic for non-ARI CAs.
-            ari_window = None
-            if cert.certificate_pem:
-                ca = ca_by_id.get(cert.ca_id)
-                if ca:
-                    try:
-                        ari_window = fetch_ari_suggested_window_sync(
-                            ca.directory_url,
-                            cert.certificate_pem,
-                        )
-                        set_cached_cert_ari_window(cert.id, ari_window)
-                    except Exception:
-                        set_cached_cert_ari_window(cert.id, None)
-                        logger.debug(
-                            "ARI lookup failed for cert %s; using threshold fallback",
-                            cert.id,
-                            exc_info=True,
-                        )
+            ari_window = ari_windows.get(cert.id)
 
             if ari_window is not None:
                 ari_start, ari_end = ari_window
@@ -654,6 +714,13 @@ def start_scheduler():
         hours=settings.RENEWAL_CHECK_HOURS,
         next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
         id="check_renewals",
+    )
+    _scheduler.add_job(
+        check_ari_state_sync,
+        "interval",
+        minutes=settings.ARI_SYNC_MINUTES,
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=30),
+        id="check_ari_state_sync",
     )
     _scheduler.add_job(
         check_selfsigned_renewals,

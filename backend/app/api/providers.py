@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import httpx
@@ -36,6 +37,15 @@ def _ca_supports_ari(directory_url: str) -> bool:
         return bool(data.get("renewalInfo"))
     except Exception:
         return False
+
+
+def _refresh_ca_ari_state(db: Session, ca: CertificateAuthority) -> bool:
+    has_ari = _ca_supports_ari(ca.directory_url)
+    ca.ari_supported = has_ari
+    ca.ari_checked_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(ca)
+    return has_ari
 
 
 # Certificate Authorities
@@ -77,7 +87,7 @@ def list_cas(
         else:
             resp.has_account = ca.account_url is not None
         resp.has_eab = ca.eab_kid is not None
-        resp.has_ari = _ca_supports_ari(ca.directory_url)
+        resp.has_ari = bool(ca.ari_supported)
         resp.is_global = ca.group_id is None
         result.append(resp)
     return result
@@ -108,10 +118,11 @@ def create_ca(
     )
     db.add(ca)
     db.commit()
+    _refresh_ca_ari_state(db, ca)
     db.refresh(ca)
     resp = CertificateAuthorityResponse.model_validate(ca)
     resp.has_eab = ca.eab_kid is not None
-    resp.has_ari = _ca_supports_ari(ca.directory_url)
+    resp.has_ari = bool(ca.ari_supported)
     resp.is_global = ca.group_id is None
     return resp
 
@@ -166,8 +177,9 @@ def update_ca(
         resp = CertificateAuthorityResponse.model_validate(ca)
         resp.has_account = ca.account_url is not None
 
+    _refresh_ca_ari_state(db, ca)
     resp.has_eab = ca.eab_kid is not None
-    resp.has_ari = _ca_supports_ari(ca.directory_url)
+    resp.has_ari = bool(ca.ari_supported)
     resp.is_global = ca.group_id is None
     return resp
 

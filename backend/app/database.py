@@ -73,6 +73,19 @@ def _migrate_db():
                     ))
                     conn.execute(text(f"UPDATE {table_name} SET group_id = 1 WHERE group_id IS NULL"))
 
+    if "certificate_authorities" in existing_tables:
+        existing_cols = {c["name"] for c in inspector.get_columns("certificate_authorities")}
+        if "ari_supported" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificate_authorities ADD COLUMN ari_supported BOOLEAN"
+                ))
+        if "ari_checked_at" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificate_authorities ADD COLUMN ari_checked_at TIMESTAMP"
+                ))
+
     # --- Existing migrations ---
 
     # --- Profile image & audit trail migration ---
@@ -163,6 +176,21 @@ def _migrate_db():
             with engine.begin() as conn:
                 conn.execute(text(
                     "ALTER TABLE certificates ADD COLUMN awaiting_dns_started_at TIMESTAMP"
+                ))
+        if "ari_renewal_window_start" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN ari_renewal_window_start TIMESTAMP"
+                ))
+        if "ari_renewal_window_end" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN ari_renewal_window_end TIMESTAMP"
+                ))
+        if "ari_checked_at" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN ari_checked_at TIMESTAMP"
                 ))
         # Widen ``status`` from VARCHAR(20) to VARCHAR(32) so the
         # v2.25 ``awaiting_dns_ownership`` value (22 chars) fits.
