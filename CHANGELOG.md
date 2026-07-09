@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.3 — 2026-07-09
+
+### 🔧 Other changes
+- Move ARI lookups to background cache for faster page loads (32c39862e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.2...v3.4.3)
+
+---
+
+
 ## v3.4.2 — 2026-07-09
 
 ### 🔧 Other changes
