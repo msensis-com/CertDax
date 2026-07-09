@@ -77,6 +77,7 @@ def _sync_ari_state(
     for cert in certs:
         ari_window = None
         scheduled_at = None
+        ari_error = None
         ca = ca_by_id.get(cert.ca_id)
 
         if cert.certificate_pem and ca and ca.ari_supported:
@@ -102,12 +103,17 @@ def _sync_ari_state(
                         else:
                             offset_seconds = random.SystemRandom().randint(0, window_seconds)
                             scheduled_at = start_at + timedelta(seconds=offset_seconds)
+                else:
+                    ari_error = "CA did not return an ARI suggestedWindow for this certificate yet."
             except Exception:
+                ari_error = "ARI lookup failed; scheduler will retry."
                 logger.debug(
                     "ARI lookup failed for cert %s; keeping fallback logic",
                     cert.id,
                     exc_info=True,
                 )
+        elif cert.certificate_pem and ca and not ca.ari_supported:
+            ari_error = "CA does not currently advertise ARI support."
 
         start_at = ari_window[0] if ari_window else None
         end_at = ari_window[1] if ari_window else None
@@ -121,6 +127,7 @@ def _sync_ari_state(
                     ari_renewal_window_start = :start_at,
                     ari_renewal_window_end = :end_at,
                     ari_scheduled_renewal_at = :scheduled_at,
+                    ari_last_error = :ari_last_error,
                     updated_at = :prev_updated_at
                 WHERE id = :cert_id
                 """
@@ -130,6 +137,7 @@ def _sync_ari_state(
                 "start_at": start_at,
                 "end_at": end_at,
                 "scheduled_at": scheduled_at,
+                "ari_last_error": ari_error,
                 "prev_updated_at": cert.updated_at,
                 "cert_id": cert.id,
             },

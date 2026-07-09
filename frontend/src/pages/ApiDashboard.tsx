@@ -84,7 +84,7 @@ export default function ApiDashboard() {
       title: 'List certificates',
       method: 'GET',
       path: '/certificates',
-      description: 'List all ACME certificates in your group. Includes ARI metadata fields: ari_required, ari_renewal_window_start, and ari_renewal_window_end.',
+      description: 'List all ACME certificates in your group. Includes ARI metadata fields: ari_required, ari_renewal_window_start, ari_renewal_window_end, ari_checked_at, and ari_last_error.',
       curl: `curl -s -H "Authorization: Bearer YOUR_API_KEY" \\
   ${baseUrl}/certificates | jq`,
     },
@@ -92,7 +92,7 @@ export default function ApiDashboard() {
       title: 'Get certificate details',
       method: 'GET',
       path: '/certificates/{id}',
-      description: 'Retrieve full certificate details including PEM data and ARI fields (ari_required, ari_renewal_window_start, ari_renewal_window_end). Replace {id} with the certificate ID.',
+      description: 'Retrieve full certificate details including PEM data and ARI fields (ari_required, ari_renewal_window_start, ari_renewal_window_end, ari_checked_at, ari_last_error). Replace {id} with the certificate ID.',
       curl: `curl -s -H "Authorization: Bearer YOUR_API_KEY" \\
   ${baseUrl}/certificates/1 | jq`,
     },
@@ -100,9 +100,9 @@ export default function ApiDashboard() {
       title: 'Check ARI renewal window',
       method: 'GET',
       path: '/certificates/{id}',
-      description: 'Return only ARI-related fields for a certificate to monitor CA-guided renewal timing.',
+        description: 'Return ARI fields for a certificate to monitor CA-guided renewal timing and diagnose missing windows.',
       curl: `curl -s -H "Authorization: Bearer YOUR_API_KEY" \\
-  ${baseUrl}/certificates/1 | jq '{id, common_name, ari_required, ari_renewal_window_start, ari_renewal_window_end}'`,
+      ${baseUrl}/certificates/1 | jq '{id, common_name, ari_required, ari_renewal_window_start, ari_renewal_window_end, ari_checked_at, ari_last_error}'`,
     },
     {
       title: 'Request a new certificate',

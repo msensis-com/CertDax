@@ -89,6 +89,7 @@ class Certificate(Base):
     ari_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    ari_last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     custom_oids: Mapped[str | None] = mapped_column(Text, nullable=True)
     country: Mapped[str | None] = mapped_column(String(10), nullable=True)
     state: Mapped[str | None] = mapped_column(String(100), nullable=True)

@@ -689,6 +689,14 @@ export default function CertificateDetail() {
             {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && !cert.renewal_threshold_days && (
               <span className="ml-2 text-slate-500 text-xs">(system default: {systemRenewalDefault} days)</span>
             )}
+            {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && cert.ari_checked_at && (
+              <span className="ml-2 text-slate-500 text-xs">
+                (ARI last checked: {format(new Date(cert.ari_checked_at), 'd MMM yyyy HH:mm')})
+              </span>
+            )}
+            {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && cert.ari_last_error && (
+              <div className="mt-1 text-xs text-amber-700">ARI status: {cert.ari_last_error}</div>
+            )}
             {!editingAutoRenew && !ariInUse && (
               <button
                 onClick={() => {

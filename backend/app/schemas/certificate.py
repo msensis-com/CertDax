@@ -60,6 +60,8 @@ class CertificateResponse(BaseModel):
     awaiting_dns_started_at: datetime | None = None
     ari_renewal_window_start: datetime | None = None
     ari_renewal_window_end: datetime | None = None
+    ari_checked_at: datetime | None = None
+    ari_last_error: str | None = None
     ari_required: bool = False
     created_at: datetime
     updated_at: datetime | None = None
@@ -74,6 +76,7 @@ class CertificateResponse(BaseModel):
         "awaiting_dns_started_at",
         "ari_renewal_window_start",
         "ari_renewal_window_end",
+        "ari_checked_at",
         mode="before",
     )
     @classmethod
