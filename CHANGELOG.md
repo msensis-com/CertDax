@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.2 — 2026-07-09
+
+### 🔧 Other changes
+- Hide auto-renew edit when ARI window is active (9a3b0ca00)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.1...v3.4.2)
+
+---
+
+
 ## v3.4.1 — 2026-07-09
 
 ### 🔧 Other changes
