@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.6 — 2026-07-09
+
+### 🔧 Other changes
+- Document ARI renewal window fields in API dashboard (238fea3e7)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.5...v3.4.6)
+
+---
+
+
 ## v3.4.5 — 2026-07-09
 
 ### 🔧 Other changes
