@@ -24,7 +24,7 @@ from app.schemas.certificate import (
     CertificateStatsResponse,
 )
 from app.services.certificate_service import trigger_certificate_request, trigger_certificate_revoke
-from app.services.acme_service import fetch_ari_suggested_window_sync
+from app.services.ari_state import get_cached_ca_support, get_cached_cert_ari_window
 from app.services import secret_store
 from app.config import settings
 
@@ -504,7 +504,7 @@ def list_certificates(
         )
         resp = CertificateResponse.model_validate(cert)
         resp.ca_name = ca.name if ca else None
-        resp.ari_required = _ca_supports_ari(ca.directory_url) if ca else False
+        resp.ari_required = bool(get_cached_ca_support(ca.directory_url)) if ca else False
         resp.created_by_username = _get_username(db, cert.created_by_user_id)
         resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
         result.append(resp)
@@ -528,7 +528,7 @@ def get_certificate(
     )
     resp = CertificateDetailResponse.model_validate(cert)
     resp.ca_name = ca.name if ca else None
-    resp.ari_required = _ca_supports_ari(ca.directory_url) if ca else False
+    resp.ari_required = bool(get_cached_ca_support(ca.directory_url)) if ca else False
     resp.created_by_username = _get_username(db, cert.created_by_user_id)
     resp.modified_by_username = _get_username(db, cert.modified_by_user_id)
 
@@ -536,16 +536,10 @@ def get_certificate(
     # when the CA advertises it. Frontend can show this instead of the
     # static threshold text; scheduler still falls back to threshold
     # logic when ARI is unavailable.
-    if cert.auto_renew and cert.certificate_pem and ca:
-        try:
-            ari_window = fetch_ari_suggested_window_sync(
-                ca.directory_url,
-                cert.certificate_pem,
-            )
-            if ari_window is not None:
-                resp.ari_renewal_window_start, resp.ari_renewal_window_end = ari_window
-        except Exception:
-            pass
+    if cert.auto_renew:
+        ari_window = get_cached_cert_ari_window(cert.id)
+        if ari_window is not None:
+            resp.ari_renewal_window_start, resp.ari_renewal_window_end = ari_window
 
     return resp
 
