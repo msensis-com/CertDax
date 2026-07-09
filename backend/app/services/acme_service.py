@@ -2,8 +2,11 @@ import asyncio
 import json
 import logging
 import time
+from datetime import datetime, timezone
 
 import httpx
+from cryptography import x509
+from cryptography.x509.oid import ExtensionOID
 
 from app.utils.crypto import (
     base64url_encode,
@@ -25,6 +28,91 @@ LETS_ENCRYPT_STAGING = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
 class AcmeError(Exception):
     pass
+
+
+def _parse_rfc3339(value: str) -> datetime:
+    # ACME ARI timestamps are RFC3339 (usually with trailing Z).
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def build_ari_cert_id(cert_pem: str) -> str | None:
+    """Build RFC-style ARI certID: base64url(AKI).base64url(serial)."""
+    try:
+        cert = x509.load_pem_x509_certificate(cert_pem.encode())
+        aki_ext = cert.extensions.get_extension_for_oid(ExtensionOID.AUTHORITY_KEY_IDENTIFIER)
+        aki = aki_ext.value.key_identifier
+        if not aki:
+            return None
+        serial = cert.serial_number
+        serial_len = max(1, (serial.bit_length() + 7) // 8)
+        serial_bytes = serial.to_bytes(serial_len, "big")
+        return f"{base64url_encode(aki)}.{base64url_encode(serial_bytes)}"
+    except Exception:
+        return None
+
+
+def _build_renewal_info_url(directory: dict, cert_id: str) -> str | None:
+    endpoint = directory.get("renewalInfo")
+    if not endpoint:
+        return None
+    if "{certID}" in endpoint:
+        return endpoint.replace("{certID}", cert_id)
+    if endpoint.endswith("/"):
+        return f"{endpoint}{cert_id}"
+    return f"{endpoint}/{cert_id}"
+
+
+def _parse_ari_window_payload(data: dict) -> tuple[datetime, datetime] | None:
+    window = data.get("suggestedWindow")
+    if not isinstance(window, dict):
+        return None
+    start_raw = window.get("start")
+    end_raw = window.get("end")
+    if not start_raw or not end_raw:
+        return None
+    start = _parse_rfc3339(start_raw)
+    end = _parse_rfc3339(end_raw)
+    if end <= start:
+        return None
+    return start, end
+
+
+def fetch_ari_suggested_window_sync(
+    directory_url: str,
+    cert_pem: str,
+    timeout: float = 15.0,
+) -> tuple[datetime, datetime] | None:
+    """Best-effort ARI lookup for scheduler usage (sync context)."""
+    cert_id = build_ari_cert_id(cert_pem)
+    if not cert_id:
+        return None
+
+    with httpx.Client(timeout=timeout) as client:
+        resp = client.get(directory_url)
+        if resp.status_code != 200:
+            return None
+        try:
+            directory = resp.json()
+        except ValueError:
+            return None
+
+        url = _build_renewal_info_url(directory, cert_id)
+        if not url:
+            return None
+
+        ari_resp = client.get(url)
+        if ari_resp.status_code != 200:
+            return None
+        try:
+            ari_data = ari_resp.json()
+        except ValueError:
+            return None
+        return _parse_ari_window_payload(ari_data)
 
 
 class AcmeClient:
@@ -169,10 +257,17 @@ class AcmeClient:
             return self.account_url
         return None
 
-    async def create_order(self, domains: list[str]) -> tuple[str, dict]:
+    async def create_order(
+        self,
+        domains: list[str],
+        replaces: str | None = None,
+    ) -> tuple[str, dict]:
         identifiers = [{"type": "dns", "value": d} for d in domains]
+        payload: dict = {"identifiers": identifiers}
+        if replaces:
+            payload["replaces"] = replaces
         resp = await self._signed_request(
-            self.directory["newOrder"], {"identifiers": identifiers}
+            self.directory["newOrder"], payload
         )
 
         if resp.status_code not in (200, 201):
@@ -295,11 +390,12 @@ class AcmeClient:
         organization: str | None = None,
         organizational_unit: str | None = None,
         key_algorithm: str | None = "ecdsa",
+        replaces: str | None = None,
     ) -> tuple[str, str, str]:
         if not self.directory:
             await self.fetch_directory()
 
-        order_url, order = await self.create_order(domains)
+        order_url, order = await self.create_order(domains, replaces=replaces)
         logger.info(f"Created ACME order for {domains}")
 
         for authz_url in order["authorizations"]:
