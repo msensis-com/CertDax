@@ -11,6 +11,10 @@ from app.models.certificate import Certificate, CertificateAuthority
 from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
 from app.services.acme_service import fetch_ari_suggested_window_sync
+from app.services.ari_state import (
+    refresh_ca_support,
+    set_cached_cert_ari_window,
+)
 from app.services.vault import vault, VaultUnavailable
 from app.utils.distributed_lock import try_acquire_lock, release_lock
 
@@ -57,23 +61,26 @@ def _do_check_renewals():
             .all()
         )
 
+        cas = db.query(CertificateAuthority).all()
+        ca_by_id = {ca.id: ca for ca in cas}
+        for ca in cas:
+            refresh_ca_support(ca.directory_url)
+
         for cert in certs:
             # Prefer CA-provided ARI suggested window when available.
             # Fallback to local threshold logic for non-ARI CAs.
             ari_window = None
             if cert.certificate_pem:
-                ca = (
-                    db.query(CertificateAuthority)
-                    .filter(CertificateAuthority.id == cert.ca_id)
-                    .first()
-                )
+                ca = ca_by_id.get(cert.ca_id)
                 if ca:
                     try:
                         ari_window = fetch_ari_suggested_window_sync(
                             ca.directory_url,
                             cert.certificate_pem,
                         )
+                        set_cached_cert_ari_window(cert.id, ari_window)
                     except Exception:
+                        set_cached_cert_ari_window(cert.id, None)
                         logger.debug(
                             "ARI lookup failed for cert %s; using threshold fallback",
                             cert.id,
@@ -645,6 +652,7 @@ def start_scheduler():
         check_renewals,
         "interval",
         hours=settings.RENEWAL_CHECK_HOURS,
+        next_run_time=datetime.now(timezone.utc) + timedelta(seconds=15),
         id="check_renewals",
     )
     _scheduler.add_job(
