@@ -1,8 +1,10 @@
 import logging
+import random
 from datetime import datetime, timedelta, timezone
 
 import httpx
 from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import text
 
 from app.config import settings
 from app.database import SessionLocal
@@ -74,10 +76,8 @@ def _sync_ari_state(
     windows: dict[int, tuple[datetime, datetime] | None] = {}
     for cert in certs:
         ari_window = None
+        scheduled_at = None
         ca = ca_by_id.get(cert.ca_id)
-        cert.ari_checked_at = now
-        cert.ari_renewal_window_start = None
-        cert.ari_renewal_window_end = None
 
         if cert.certificate_pem and ca and ca.ari_supported:
             try:
@@ -86,13 +86,54 @@ def _sync_ari_state(
                     cert.certificate_pem,
                 )
                 if ari_window is not None:
-                    cert.ari_renewal_window_start, cert.ari_renewal_window_end = ari_window
+                    start_at, end_at = ari_window
+                    # Keep a stable planned instant within the active ARI window.
+                    # Recompute only when there is no schedule yet or the old
+                    # one is outside the current CA-provided window.
+                    if (
+                        cert.ari_scheduled_renewal_at is not None
+                        and start_at <= cert.ari_scheduled_renewal_at <= end_at
+                    ):
+                        scheduled_at = cert.ari_scheduled_renewal_at
+                    else:
+                        window_seconds = int((end_at - start_at).total_seconds())
+                        if window_seconds <= 0:
+                            scheduled_at = start_at
+                        else:
+                            offset_seconds = random.SystemRandom().randint(0, window_seconds)
+                            scheduled_at = start_at + timedelta(seconds=offset_seconds)
             except Exception:
                 logger.debug(
                     "ARI lookup failed for cert %s; keeping fallback logic",
                     cert.id,
                     exc_info=True,
                 )
+
+        start_at = ari_window[0] if ari_window else None
+        end_at = ari_window[1] if ari_window else None
+        # Keep user-facing modified timestamps stable: ARI metadata refresh
+        # must not mark certificates as manually/system-modified.
+        db.execute(
+            text(
+                """
+                UPDATE certificates
+                SET ari_checked_at = :checked_at,
+                    ari_renewal_window_start = :start_at,
+                    ari_renewal_window_end = :end_at,
+                    ari_scheduled_renewal_at = :scheduled_at,
+                    updated_at = :prev_updated_at
+                WHERE id = :cert_id
+                """
+            ),
+            {
+                "checked_at": now,
+                "start_at": start_at,
+                "end_at": end_at,
+                "scheduled_at": scheduled_at,
+                "prev_updated_at": cert.updated_at,
+                "cert_id": cert.id,
+            },
+        )
 
         windows[cert.id] = ari_window
 
@@ -145,16 +186,19 @@ def _do_check_renewals():
         for cert in certs:
             # Prefer CA-provided ARI suggested window when available.
             # Fallback to local threshold logic for non-ARI CAs.
+            db.refresh(cert)
             ari_window = ari_windows.get(cert.id)
 
             if ari_window is not None:
                 ari_start, ari_end = ari_window
-                if now < ari_start:
+                scheduled_at = cert.ari_scheduled_renewal_at or ari_start
+                if now < scheduled_at:
                     continue
                 logger.info(
-                    "Certificate %s (%s) in ARI window %s-%s, triggering renewal",
+                    "Certificate %s (%s) reached ARI schedule %s within window %s-%s, triggering renewal",
                     cert.id,
                     cert.common_name,
+                    scheduled_at,
                     ari_start,
                     ari_end,
                 )
