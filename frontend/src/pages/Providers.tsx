@@ -421,6 +421,12 @@ export default function Providers() {
                 <th className="text-left text-xs font-medium text-slate-500 uppercase px-6 py-3">
                   EAB
                 </th>
+                <th
+                  className="text-left text-xs font-medium text-slate-500 uppercase px-6 py-3"
+                  title="ARI support is detected from the ACME directory renewalInfo field. 'Not advertised' can also mean temporary reachability issues."
+                >
+                  ARI
+                </th>
                 <th className="text-left text-xs font-medium text-slate-500 uppercase px-6 py-3">
                   Account
                 </th>
@@ -462,6 +468,20 @@ export default function Providers() {
                       </span>
                     ) : (
                       <span className="text-slate-400 text-xs">—</span>
+                    )}
+                  </td>
+                  <td className="px-6 py-4 text-sm">
+                    {ca.has_ari ? (
+                      <span className="text-emerald-600 bg-emerald-50 px-2 py-1 rounded text-xs font-medium">
+                        Supported
+                      </span>
+                    ) : (
+                      <span
+                        className="text-slate-400 text-xs"
+                        title="ACME directory does not advertise renewalInfo, or the directory was temporarily unreachable during probing."
+                      >
+                        Not advertised
+                      </span>
                     )}
                   </td>
                   <td className="px-6 py-4 text-sm">

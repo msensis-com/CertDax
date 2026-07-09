@@ -7,9 +7,10 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from app.config import settings
 from app.database import SessionLocal
 from app.models.app_settings import AppSettings
-from app.models.certificate import Certificate
+from app.models.certificate import Certificate, CertificateAuthority
 from app.models.deployment import DeploymentTarget
 from app.models.selfsigned import SelfSignedCertificate
+from app.services.acme_service import fetch_ari_suggested_window_sync
 from app.services.vault import vault, VaultUnavailable
 from app.utils.distributed_lock import try_acquire_lock, release_lock
 
@@ -57,6 +58,46 @@ def _do_check_renewals():
         )
 
         for cert in certs:
+            # Prefer CA-provided ARI suggested window when available.
+            # Fallback to local threshold logic for non-ARI CAs.
+            ari_window = None
+            if cert.certificate_pem:
+                ca = (
+                    db.query(CertificateAuthority)
+                    .filter(CertificateAuthority.id == cert.ca_id)
+                    .first()
+                )
+                if ca:
+                    try:
+                        ari_window = fetch_ari_suggested_window_sync(
+                            ca.directory_url,
+                            cert.certificate_pem,
+                        )
+                    except Exception:
+                        logger.debug(
+                            "ARI lookup failed for cert %s; using threshold fallback",
+                            cert.id,
+                            exc_info=True,
+                        )
+
+            if ari_window is not None:
+                ari_start, ari_end = ari_window
+                if now < ari_start:
+                    continue
+                logger.info(
+                    "Certificate %s (%s) in ARI window %s-%s, triggering renewal",
+                    cert.id,
+                    cert.common_name,
+                    ari_start,
+                    ari_end,
+                )
+                from app.services.certificate_service import trigger_certificate_request
+
+                cert.status = "renewing"
+                db.commit()
+                trigger_certificate_request(cert.id)
+                continue
+
             threshold_days = cert.renewal_threshold_days if cert.renewal_threshold_days is not None else global_threshold
             threshold_dt = now + timedelta(days=threshold_days)
             if cert.expires_at <= threshold_dt:

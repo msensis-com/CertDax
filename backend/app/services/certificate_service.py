@@ -13,6 +13,7 @@ from app.models.deployment import AgentCertificate, CertificateDeployment
 from app.models.provider import DnsProvider
 from app.models.user import User
 from app.services.acme_service import AcmeClient
+from app.services.acme_service import build_ari_cert_id
 from app.services.dns_providers import get_dns_provider
 from app.services import secret_store
 from app.utils.crypto import (
@@ -219,6 +220,12 @@ async def process_certificate_request(cert_id: int):
             if cert.custom_oids:
                 custom_oids = json.loads(cert.custom_oids)
 
+            # RFC ARI: when renewing an existing cert, include `replaces`
+            # with the certID derived from the currently active leaf.
+            replaces_cert_id = None
+            if cert.certificate_pem:
+                replaces_cert_id = build_ari_cert_id(cert.certificate_pem)
+
             key_pem, cert_pem, chain_pem = await acme.request_certificate(
                 domains=domains,
                 challenge_type=cert.challenge_type,
@@ -230,6 +237,7 @@ async def process_certificate_request(cert_id: int):
                 organization=cert.organization,
                 organizational_unit=cert.organizational_unit,
                 key_algorithm=cert.key_algorithm,
+                replaces=replaces_cert_id,
             )
 
             issued_at, expires_at = parse_certificate_dates(cert_pem)

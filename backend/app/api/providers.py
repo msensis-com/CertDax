@@ -26,6 +26,18 @@ from app.services import secret_store
 router = APIRouter()
 
 
+def _ca_supports_ari(directory_url: str) -> bool:
+    """Best-effort probe for ACME ARI support (renewalInfo endpoint)."""
+    try:
+        resp = httpx.get(directory_url, timeout=5.0)
+        if resp.status_code != 200:
+            return False
+        data = resp.json()
+        return bool(data.get("renewalInfo"))
+    except Exception:
+        return False
+
+
 # Certificate Authorities
 
 @router.get("/cas", response_model=list[CertificateAuthorityResponse])
@@ -65,6 +77,7 @@ def list_cas(
         else:
             resp.has_account = ca.account_url is not None
         resp.has_eab = ca.eab_kid is not None
+        resp.has_ari = _ca_supports_ari(ca.directory_url)
         resp.is_global = ca.group_id is None
         result.append(resp)
     return result
@@ -98,6 +111,7 @@ def create_ca(
     db.refresh(ca)
     resp = CertificateAuthorityResponse.model_validate(ca)
     resp.has_eab = ca.eab_kid is not None
+    resp.has_ari = _ca_supports_ari(ca.directory_url)
     resp.is_global = ca.group_id is None
     return resp
 
@@ -153,6 +167,7 @@ def update_ca(
         resp.has_account = ca.account_url is not None
 
     resp.has_eab = ca.eab_kid is not None
+    resp.has_ari = _ca_supports_ari(ca.directory_url)
     resp.is_global = ca.group_id is None
     return resp
 
