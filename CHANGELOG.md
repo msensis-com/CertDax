@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.11 — 2026-07-09
+
+### 🔧 Other changes
+- Return certificate subject fields from issued PEM in API (36207046e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.10...v3.4.11)
+
+---
+
+
 ## v3.4.10 — 2026-07-09
 
 ### 🔧 Other changes
