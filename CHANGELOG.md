@@ -1,5 +1,27 @@
 # Changelog
 
+## v3.4.0 — 2026-07-09
+
+### ✨ Features
+- feat(acme): add ARI-compatible renewals and ARI visibility (c8c2afe7e)
+- feat: notes on self-signed certs and certbot-style separate PEM deploy format (9db0180d2)
+- feat(certificates): add notes with author attribution (b24cedc12)
+
+### 🐛 Fixes
+- fix(deployments): show deployed file paths for pem-files format (feab919c9)
+
+### 🔧 Other changes
+- Allow clearing renewal threshold field while editing (bde42a5e1)
+- Use configured renewal threshold default in forms and scheduler (400543063)
+- Fix JSX structure in Settings.tsx renewal threshold field (17d55bfb5)
+- Add configurable certificate renewal threshold days setting (b354a7e39)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.0.6...v3.4.0)
+
+---
+
+
 ## v3.3.1 — 2026-07-08
 
 ### 🐛 Fixes
