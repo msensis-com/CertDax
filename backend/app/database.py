@@ -197,6 +197,11 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE certificates ADD COLUMN ari_checked_at TIMESTAMP"
                 ))
+        if "ari_last_error" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE certificates ADD COLUMN ari_last_error TEXT"
+                ))
         # Widen ``status`` from VARCHAR(20) to VARCHAR(32) so the
         # v2.25 ``awaiting_dns_ownership`` value (22 chars) fits.
         # SQLite ignores VARCHAR length, so we only run the ALTER on

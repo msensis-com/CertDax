@@ -1,7 +1,8 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timezone
+import random
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from app.models.provider import DnsProvider
 from app.models.user import User
 from app.services.acme_service import AcmeClient
 from app.services.acme_service import build_ari_cert_id
+from app.services.acme_service import fetch_ari_suggested_window_sync
 from app.services.dns_providers import get_dns_provider
 from app.services import secret_store
 from app.utils.crypto import (
@@ -257,6 +259,41 @@ async def process_certificate_request(cert_id: int):
             cert.error_message = None
             if _was_renewal:
                 cert.last_renewal_attempt = datetime.now(timezone.utc)
+
+            # Populate ARI metadata immediately after issuance so API/UI can
+            # show the window without waiting for the background sync tick.
+            cert.ari_checked_at = datetime.now(timezone.utc)
+            cert.ari_renewal_window_start = None
+            cert.ari_renewal_window_end = None
+            cert.ari_scheduled_renewal_at = None
+            cert.ari_last_error = None
+            if cert.auto_renew and cert.certificate_pem and getattr(ca, "ari_supported", False):
+                try:
+                    ari_window = fetch_ari_suggested_window_sync(
+                        ca.directory_url,
+                        cert.certificate_pem,
+                    )
+                    if ari_window is not None:
+                        start_at, end_at = ari_window
+                        cert.ari_renewal_window_start = start_at
+                        cert.ari_renewal_window_end = end_at
+                        window_seconds = int((end_at - start_at).total_seconds())
+                        if window_seconds <= 0:
+                            cert.ari_scheduled_renewal_at = start_at
+                        else:
+                            offset_seconds = random.SystemRandom().randint(0, window_seconds)
+                            cert.ari_scheduled_renewal_at = start_at + timedelta(seconds=offset_seconds)
+                    else:
+                        cert.ari_last_error = "CA did not return an ARI suggestedWindow for this certificate yet."
+                except Exception:
+                    cert.ari_last_error = "Immediate ARI lookup failed; scheduler will retry."
+                    logger.debug(
+                        "Immediate ARI lookup failed for cert %s; scheduler will retry",
+                        cert.id,
+                        exc_info=True,
+                    )
+            elif cert.auto_renew and cert.certificate_pem and not getattr(ca, "ari_supported", False):
+                cert.ari_last_error = "CA does not currently advertise ARI support."
             db.commit()
 
             # Auto-deploy to all assigned agents
