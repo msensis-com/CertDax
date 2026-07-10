@@ -356,12 +356,18 @@ sync-to-default-branch:
       if git merge-base --is-ancestor "HEAD" "$TAG_SHA"; then
         echo "Fast-forwarding ${DEFAULT} to ${CI_COMMIT_TAG}."
         git merge --ff-only "$TAG_SHA"
+        git push origin "$DEFAULT"
       else
         echo "Merging ${CI_COMMIT_TAG} into ${DEFAULT} (non-fast-forward)."
-        git merge --no-ff "$TAG_SHA" -m "Merge tag ${CI_COMMIT_TAG} into ${DEFAULT} [skip ci]"
+        if git merge --no-ff "$TAG_SHA" -m "Merge tag ${CI_COMMIT_TAG} into ${DEFAULT} [skip ci]"; then
+          git push origin "$DEFAULT"
+        else
+          echo "Non-fast-forward merge produced conflicts; skipping automatic ${DEFAULT} sync for this tag pipeline."
+          echo "Manual follow-up merge from develop into ${DEFAULT} is required."
+          git merge --abort || true
+          exit 0
+        fi
       fi
-
-      git push origin "$DEFAULT"
 
 update-version-and-build:
   stage: build
