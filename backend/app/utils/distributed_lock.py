@@ -4,7 +4,8 @@ import os
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import load_only
+from sqlalchemy.dialects.postgresql import insert
 
 from app.database import SessionLocal
 from app.models.distributed_lock import DistributedLock
@@ -22,23 +23,29 @@ def try_acquire_lock(lock_name: str, ttl_seconds: int = 300) -> bool:
     db = SessionLocal()
     try:
         now = datetime.now(timezone.utc)
-        lock = db.query(DistributedLock).filter(DistributedLock.lock_name == lock_name).first()
+        lock = (
+            db.query(DistributedLock)
+            .options(load_only(DistributedLock.locked_by, DistributedLock.expires_at))
+            .filter(DistributedLock.lock_name == lock_name)
+            .first()
+        )
 
         if lock is None:
-            # No lock exists yet — create it
-            lock = DistributedLock(
-                lock_name=lock_name,
-                locked_by=_instance_id,
-                locked_at=now,
-                expires_at=now + timedelta(seconds=ttl_seconds),
+            # No lock exists yet — insert it atomically so concurrent
+            # schedulers don't race each other into a duplicate-key error.
+            stmt = (
+                insert(DistributedLock)
+                .values(
+                    lock_name=lock_name,
+                    locked_by=_instance_id,
+                    locked_at=now,
+                    expires_at=now + timedelta(seconds=ttl_seconds),
+                )
+                .on_conflict_do_nothing(index_elements=[DistributedLock.lock_name])
             )
-            db.add(lock)
-            try:
-                db.commit()
-                return True
-            except IntegrityError:
-                db.rollback()
-                return False
+            result = db.execute(stmt)
+            db.commit()
+            return bool(result.rowcount)
 
         # Lock exists — check if expired or owned by us
         if lock.expires_at < now or lock.locked_by == _instance_id:
