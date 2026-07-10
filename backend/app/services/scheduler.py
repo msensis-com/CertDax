@@ -105,8 +105,8 @@ def _sync_ari_state(
                             scheduled_at = start_at + timedelta(seconds=offset_seconds)
                 else:
                     ari_error = "CA did not return an ARI suggestedWindow for this certificate yet."
-            except Exception:
-                ari_error = "ARI lookup failed; scheduler will retry."
+            except Exception as exc:
+                ari_error = f"ARI lookup failed ({exc.__class__.__name__}): {exc}"
                 logger.debug(
                     "ARI lookup failed for cert %s; keeping fallback logic",
                     cert.id,
