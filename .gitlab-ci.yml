@@ -4,6 +4,7 @@ stages:
   - build
   - scan
   - release
+  - cleanup
 
 # ---------------------------------------------------------------------------
 # Reusable snippet: install (or update) the latest stable Go release into
@@ -389,6 +390,20 @@ update-version-and-build:
     - docker buildx create --use --name multiarch --driver docker-container
     - docker buildx inspect --bootstrap
   script:
+    # Guard: release tags are immutable. If an image for this exact tag
+    # already exists, fail fast instead of silently overwriting it.
+    - |
+      set -eu
+      CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
+      for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
+        if docker buildx imagetools inspect "${IMG}:${CI_COMMIT_TAG}" >/dev/null 2>&1; then
+          echo "Refusing to overwrite existing release image: ${IMG}:${CI_COMMIT_TAG}" >&2
+          echo "Create a new semver tag for a rebuild (release tags are immutable)." >&2
+          exit 1
+        fi
+      done
+      echo "Using candidate tag: ${CANDIDATE_TAG}"
+
     # Update version string in the backend FastAPI app
     - sed -i "s/version=\"[0-9]*\.[0-9]*\.[0-9]*\"/version=\"${CI_COMMIT_TAG#v}\"/" backend/app/main.py
 
@@ -445,16 +460,17 @@ update-version-and-build:
     # Build and push all three images in parallel
     - |
       VERSION="${CI_COMMIT_TAG#v}"
+      CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
+        --metadata-file backend-image-metadata.json \
         --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
         --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
         --build-arg AGENT_VERSION=${VERSION} \
-        -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
-        -t "${BACKEND_IMAGE}:latest" \
+        -t "${BACKEND_IMAGE}:${CANDIDATE_TAG}" \
         -f backend/Dockerfile . &
       BACKEND_PID=$!
 
@@ -463,10 +479,10 @@ update-version-and-build:
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
+        --metadata-file frontend-image-metadata.json \
         --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
         --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
-        -t "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
-        -t "${FRONTEND_IMAGE}:latest" \
+        -t "${FRONTEND_IMAGE}:${CANDIDATE_TAG}" \
         frontend/ &
       FRONTEND_PID=$!
 
@@ -475,11 +491,11 @@ update-version-and-build:
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
+        --metadata-file operator-image-metadata.json \
         --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
         --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
         --build-arg OPERATOR_VERSION=${VERSION} \
-        -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
-        -t "${OPERATOR_IMAGE}:latest" \
+        -t "${OPERATOR_IMAGE}:${CANDIDATE_TAG}" \
         kubernetes-operator/ &
       OPERATOR_PID=$!
 
@@ -488,10 +504,10 @@ update-version-and-build:
         --platform linux/amd64,linux/arm64 \
         --provenance=false \
         --push \
+        --metadata-file acme-image-metadata.json \
         --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
         --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
-        -t "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
-        -t "${ACME_SERVER_IMAGE}:latest" \
+        -t "${ACME_SERVER_IMAGE}:${CANDIDATE_TAG}" \
         certdax-acme-server/ &
       ACME_PID=$!
 
@@ -501,6 +517,28 @@ update-version-and-build:
       wait $OPERATOR_PID || { echo "Operator build failed"; FAIL=1; }
       wait $ACME_PID     || { echo "ACME-server build failed"; FAIL=1; }
       [ $FAIL -eq 0 ] || exit 1
+
+      # Export immutable image references (repo@sha256:...) for downstream
+      # scan/release jobs. Scanning by digest avoids tag-cache ambiguity.
+      extract_digest() {
+        jq -r '."containerimage.digest" // .containerimage.digest // empty' "$1"
+      }
+      BACKEND_DIGEST=$(extract_digest backend-image-metadata.json)
+      FRONTEND_DIGEST=$(extract_digest frontend-image-metadata.json)
+      OPERATOR_DIGEST=$(extract_digest operator-image-metadata.json)
+      ACME_DIGEST=$(extract_digest acme-image-metadata.json)
+
+      for D in "$BACKEND_DIGEST" "$FRONTEND_DIGEST" "$OPERATOR_DIGEST" "$ACME_DIGEST"; do
+        [ -n "$D" ] || { echo "Missing image digest in build metadata"; exit 1; }
+      done
+
+      {
+        echo "BACKEND_IMAGE_REF=${BACKEND_IMAGE}@${BACKEND_DIGEST}"
+        echo "FRONTEND_IMAGE_REF=${FRONTEND_IMAGE}@${FRONTEND_DIGEST}"
+        echo "OPERATOR_IMAGE_REF=${OPERATOR_IMAGE}@${OPERATOR_DIGEST}"
+        echo "ACME_SERVER_IMAGE_REF=${ACME_SERVER_IMAGE}@${ACME_DIGEST}"
+        echo "CANDIDATE_TAG=${CANDIDATE_TAG}"
+      } > build-image-refs.env
 
     # Commit updated version files back to default branch
     - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
@@ -526,6 +564,15 @@ update-version-and-build:
           sleep 3
         done
       fi
+  artifacts:
+    when: always
+    reports:
+      dotenv: build-image-refs.env
+    paths:
+      - backend-image-metadata.json
+      - frontend-image-metadata.json
+      - operator-image-metadata.json
+      - acme-image-metadata.json
 
 # Packages both Helm charts and uploads them to the GitLab Helm package
 # registry (channel: stable). End-users add the repo via:
@@ -537,6 +584,8 @@ publish-helm-charts:
   rules:
     - if: $CI_COMMIT_TAG
   needs:
+    - job: publish-release-images
+      artifacts: false
     - job: update-version-and-build
       artifacts: false
   before_script:
@@ -624,7 +673,7 @@ publish-helm-charts:
       export PATH="$HOME/.local/bin:$PATH"
       trivy --version
 
-# Scans the three published images for known CVEs and uploads a status
+# Scans candidate release images for known CVEs and uploads a status
 # badge (SVG) to the project's Generic Package Registry so it can be
 # referenced from Project → Settings → Badges.
 #
@@ -643,9 +692,9 @@ publish-helm-charts:
 # `pages` job below republishes the artifacts via GitLab Pages, which
 # *does* serve them with the correct MIME types (text/html, image/svg+xml).
 #
-# The job continues on HIGH/CRITICAL findings (it still uploads the badge
-# so the project page reflects current status), but the artifacts contain
-# full reports for review.
+# The job always publishes badge/report artifacts, but release publication
+# is blocked unless no HIGH/CRITICAL findings remain after the optional
+# retry rebuild pass.
 cve-scan:
   stage: scan
   rules:
@@ -668,12 +717,23 @@ cve-scan:
       set -eu
       export PATH="$HOME/.local/bin:$PATH"
 
-      IMAGES=(
-        "${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
-        "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
-        "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
-        "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
-      )
+      if [ -n "${BACKEND_IMAGE_REF:-}" ] && [ -n "${FRONTEND_IMAGE_REF:-}" ] \
+         && [ -n "${OPERATOR_IMAGE_REF:-}" ] && [ -n "${ACME_SERVER_IMAGE_REF:-}" ]; then
+        IMAGES=(
+          "${BACKEND_IMAGE_REF}"
+          "${FRONTEND_IMAGE_REF}"
+          "${OPERATOR_IMAGE_REF}"
+          "${ACME_SERVER_IMAGE_REF}"
+        )
+      else
+        # Fallback for legacy/manual runs where dotenv refs are unavailable.
+        IMAGES=(
+          "${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+          "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+          "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+          "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+        )
+      fi
 
       scan_images() {
         local reports_dir="$1"
@@ -683,12 +743,11 @@ cve-scan:
         PER_IMAGE=""
 
         for IMG in "${IMAGES[@]}"; do
-          SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|')
+          SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
           echo ""
           echo "=== Scanning $IMG ==="
           trivy image \
             --severity HIGH,CRITICAL \
-            --ignore-unfixed \
             --no-progress \
             --format json \
             --output "${reports_dir}/${SHORT}.json" \
@@ -697,7 +756,6 @@ cve-scan:
           # Also produce a human-readable table for the job log + artifact.
           trivy image \
             --severity HIGH,CRITICAL \
-            --ignore-unfixed \
             --no-progress \
             --format table \
             --output "${reports_dir}/${SHORT}.txt" \
@@ -719,6 +777,11 @@ cve-scan:
       rebuild_images_once() {
         local version
         version="${CI_COMMIT_TAG#v}"
+        RETRY_SUFFIX="${CI_COMMIT_TAG}-cve-retry-${CI_PIPELINE_ID}"
+        BACKEND_RETRY_REF="${BACKEND_IMAGE}:${RETRY_SUFFIX}"
+        FRONTEND_RETRY_REF="${FRONTEND_IMAGE}:${RETRY_SUFFIX}"
+        OPERATOR_RETRY_REF="${OPERATOR_IMAGE}:${RETRY_SUFFIX}"
+        ACME_RETRY_REF="${ACME_SERVER_IMAGE}:${RETRY_SUFFIX}"
 
         echo "Refreshing upstream Alpine-related tags before retry build..."
         docker pull docker.io/library/alpine:latest || true
@@ -732,7 +795,7 @@ cve-scan:
           --provenance=false \
           --push \
           --build-arg AGENT_VERSION=${version} \
-          -t "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
+          -t "${BACKEND_RETRY_REF}" \
           -f backend/Dockerfile .
 
         docker buildx build \
@@ -741,7 +804,7 @@ cve-scan:
           --platform linux/amd64,linux/arm64 \
           --provenance=false \
           --push \
-          -t "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
+          -t "${FRONTEND_RETRY_REF}" \
           frontend/
 
         docker buildx build \
@@ -751,7 +814,7 @@ cve-scan:
           --provenance=false \
           --push \
           --build-arg OPERATOR_VERSION=${version} \
-          -t "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
+          -t "${OPERATOR_RETRY_REF}" \
           kubernetes-operator/
 
         docker buildx build \
@@ -760,8 +823,15 @@ cve-scan:
           --platform linux/amd64,linux/arm64 \
           --provenance=false \
           --push \
-          -t "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
+          -t "${ACME_RETRY_REF}" \
           certdax-acme-server/
+
+        RETRY_IMAGES=(
+          "${BACKEND_RETRY_REF}"
+          "${FRONTEND_RETRY_REF}"
+          "${OPERATOR_RETRY_REF}"
+          "${ACME_RETRY_REF}"
+        )
       }
 
       # First scan pass against the freshly-built tag.
@@ -773,12 +843,29 @@ cve-scan:
         echo "Findings detected; performing one retry rebuild with refreshed Alpine tags..."
         if rebuild_images_once; then
           echo "Retry rebuild completed. Re-scanning images..."
+          IMAGES=("${RETRY_IMAGES[@]}")
           rm -rf reports
           scan_images reports
         else
           echo "Retry rebuild failed (or no newer base available). Continuing with initial scan results."
         fi
       fi
+
+      # Hard gate: do not allow release publication when unresolved
+      # HIGH/CRITICAL findings remain.
+      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+        echo "Blocking release publish: unresolved CVEs remain (critical=${TOTAL_CRIT}, high=${TOTAL_HIGH})." >&2
+        exit 1
+      fi
+
+      # Export exactly which image sources passed scan so publication can
+      # promote only approved artifacts.
+      {
+        echo "APPROVED_BACKEND_SOURCE=${IMAGES[0]}"
+        echo "APPROVED_FRONTEND_SOURCE=${IMAGES[1]}"
+        echo "APPROVED_OPERATOR_SOURCE=${IMAGES[2]}"
+        echo "APPROVED_ACME_SOURCE=${IMAGES[3]}"
+      } > scan-approved-image-refs.env
 
       # Pick a colour for the badge.
       if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
@@ -831,7 +918,7 @@ cve-scan:
           Pipeline: <a href="${CI_PIPELINE_URL}">#${CI_PIPELINE_ID}</a> &middot;
           Scanned: ${SCAN_DATE}
         </div>
-        <p class="summary">Total: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high (fixed CVEs only)</p>
+        <p class="summary">Total: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high</p>
         <h2>Per-image summary</h2>
         <table>
           <tr><th>Image</th><th>Critical</th><th>High</th></tr>
@@ -917,7 +1004,7 @@ cve-scan:
         cat <<HTMLFOOT
         <div class="footer">
           Generated by Trivy &middot;
-          Scope: HIGH and CRITICAL severity, fixed vulnerabilities only.<br>
+          Scope: HIGH and CRITICAL severity.<br>
           Raw JSON/text reports are attached as job artifacts (90-day retention).
         </div>
       </body>
@@ -981,7 +1068,7 @@ cve-scan:
       else
         REPORT_URL="https://cve.certdax.com/"
         TITLE="CVE tracker: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high"
-        BODY=$(printf '## CVE scan summary — %s\n\n- **Tag scanned:** %s\n- **Pipeline:** %s\n- **Critical (fixed):** %s\n- **High (fixed):** %s\n\n[Full report](%s) (badge branch, always current)\n\nThis issue is automatically updated by the `cve-scan` job. It will be closed when no HIGH or CRITICAL findings remain.' \
+        BODY=$(printf '## CVE scan summary — %s\n\n- **Tag scanned:** %s\n- **Pipeline:** %s\n- **Critical:** %s\n- **High:** %s\n\n[Full report](%s) (badge branch, always current)\n\nThis issue is automatically updated by the `cve-scan` job. It will be closed when no HIGH or CRITICAL findings remain.' \
           "$SCAN_DATE" "$CI_COMMIT_TAG" "$CI_PIPELINE_URL" "$TOTAL_CRIT" "$TOTAL_HIGH" "$REPORT_URL")
 
         EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
@@ -1009,16 +1096,77 @@ cve-scan:
       fi
   artifacts:
     when: always
+    reports:
+      dotenv: scan-approved-image-refs.env
     paths:
       - cve-badge.svg
       - cve-report.html
+      - scan-approved-image-refs.env
       - reports/
     expire_in: 90 days
+
+publish-release-images:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: cve-scan
+      artifacts: true
+    - job: update-version-and-build
+      artifacts: false
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    - docker buildx rm publish-release 2>/dev/null || true
+    - docker buildx create --use --name publish-release --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
+    - |
+      set -eu
+
+      for V in APPROVED_BACKEND_SOURCE APPROVED_FRONTEND_SOURCE APPROVED_OPERATOR_SOURCE APPROVED_ACME_SOURCE; do
+        [ -n "${!V:-}" ] || { echo "Missing required scan artifact variable: $V" >&2; exit 1; }
+      done
+
+      ensure_release_tag_free() {
+        local repo="$1"
+        if docker buildx imagetools inspect "${repo}:${CI_COMMIT_TAG}" >/dev/null 2>&1; then
+          echo "Refusing to overwrite existing release image: ${repo}:${CI_COMMIT_TAG}" >&2
+          exit 1
+        fi
+      }
+
+      ensure_release_tag_free "$BACKEND_IMAGE"
+      ensure_release_tag_free "$FRONTEND_IMAGE"
+      ensure_release_tag_free "$OPERATOR_IMAGE"
+      ensure_release_tag_free "$ACME_SERVER_IMAGE"
+
+      docker buildx imagetools create \
+        --tag "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${BACKEND_IMAGE}:latest" \
+        "${APPROVED_BACKEND_SOURCE}"
+
+      docker buildx imagetools create \
+        --tag "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${FRONTEND_IMAGE}:latest" \
+        "${APPROVED_FRONTEND_SOURCE}"
+
+      docker buildx imagetools create \
+        --tag "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${OPERATOR_IMAGE}:latest" \
+        "${APPROVED_OPERATOR_SOURCE}"
+
+      docker buildx imagetools create \
+        --tag "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${ACME_SERVER_IMAGE}:latest" \
+        "${APPROVED_ACME_SOURCE}"
 
 create-release:
   stage: release
   rules:
     - if: $CI_COMMIT_TAG
+  needs:
+    - job: publish-release-images
+      artifacts: false
   before_script:
     # Required tools (git, curl, jq) must be preinstalled on the runner host.
     - |
@@ -1214,3 +1362,38 @@ create-release:
           sleep 3
         done
       fi
+
+# Removes temporary image tags generated during the gated release flow.
+# This prevents registry clutter from:
+# - <tag>-candidate-<pipeline_id>
+# - <tag>-cve-retry-<pipeline_id>
+#
+# Runs for every tag pipeline, even if earlier jobs failed.
+cleanup-release-candidates:
+  stage: cleanup
+  rules:
+    - if: $CI_COMMIT_TAG
+      when: always
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+  script:
+    - |
+      set -eu
+
+      CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
+      RETRY_TAG="${CI_COMMIT_TAG}-cve-retry-${CI_PIPELINE_ID}"
+
+      remove_if_exists() {
+        local ref="$1"
+        if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+          echo "Deleting temporary image tag: $ref"
+          docker buildx imagetools rm "$ref" >/dev/null
+        else
+          echo "Temporary image tag not present (already absent): $ref"
+        fi
+      }
+
+      for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
+        remove_if_exists "${IMG}:${CANDIDATE_TAG}"
+        remove_if_exists "${IMG}:${RETRY_TAG}"
+      done
