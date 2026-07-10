@@ -68,15 +68,75 @@
     },
     {
       "vulnerability": {
-        "name": "perl-base-untrusted-input",
-        "@id": "https://security-tracker.debian.org/tracker/source-package/perl"
+        "name": "CVE-2026-42496",
+        "@id": "https://avd.aquasec.com/nvd/cve-2026-42496"
       },
       "products": [
         { "@id": "pkg:deb/debian/perl-base" }
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "perl-base is a transitive OS dependency. The FastAPI application never executes perl on untrusted input (no Archive::Tar/IO::Compress usage). The 32-bit regex heap overflow additionally does not apply to the 64-bit runtime image."
+      "impact_statement": "perl-base is a transitive OS dependency. The Python/FastAPI backend never invokes Perl's Archive::Tar on untrusted input, so the path-traversal-via-symlink code path is unreachable at runtime."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-42497",
+        "@id": "https://avd.aquasec.com/nvd/cve-2026-42497"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "perl-base is a transitive OS dependency. The backend never extracts attacker-controlled tar archives via Perl's Archive::Tar, so the crafted-hardlink code path is never executed."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-48962",
+        "@id": "https://avd.aquasec.com/nvd/cve-2026-48962"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "perl-base is a transitive OS dependency. The backend never invokes Perl's IO::Compress with an attacker-controlled output glob, so the code-execution path is unreachable."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-9538",
+        "@id": "https://avd.aquasec.com/nvd/cve-2026-9538"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "perl-base is a transitive OS dependency. The backend never parses attacker-controlled tar headers via Perl's Archive::Tar, so the denial-of-service path is never reached."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-8376",
+        "@id": "https://avd.aquasec.com/nvd/cve-2026-8376"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "This heap buffer overflow affects only 32-bit Perl builds. The CertDax runtime images are 64-bit (linux/amd64, linux/arm64), so the vulnerable 32-bit code is not present."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2024-23342",
+        "@id": "https://avd.aquasec.com/nvd/cve-2024-23342"
+      },
+      "products": [
+        { "@id": "pkg:pypi/ecdsa" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The backend signs and verifies JWTs with HS256 (symmetric HMAC) only; it performs no ECDSA operations. python-ecdsa is pulled in transitively by python-jose, but with python-jose[cryptography] + cryptography installed all EC work would use the constant-time cryptography backend. The vulnerable pure-Python ECDSA signing path is never executed."
     },
     {
       "vulnerability": {
