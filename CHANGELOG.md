@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.24 — 2026-07-10
+
+### 🐛 Fixes
+- fix(certificates): enforce group visibility on PEM and PFX downloads (5b7731cdb)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.23...v3.4.24)
+
+---
+
+
 ## v3.4.23 — 2026-07-10
 
 ### 🐛 Fixes
