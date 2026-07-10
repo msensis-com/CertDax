@@ -1223,7 +1223,7 @@ def download_pem(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    cert = db.query(Certificate).filter(Certificate.id == cert_id).first()
+    cert = db.query(Certificate).filter(Certificate.id == cert_id, Certificate.group_id.in_(visible_group_ids(db, user, "certificates"))).first()
     if not cert or not cert.certificate_pem:
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
 
@@ -1287,7 +1287,7 @@ def download_pfx(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    cert = db.query(Certificate).filter(Certificate.id == cert_id).first()
+    cert = db.query(Certificate).filter(Certificate.id == cert_id, Certificate.group_id.in_(visible_group_ids(db, user, "certificates"))).first()
     if not cert or not cert.certificate_pem:
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
     if not cert.private_key_pem_encrypted:
