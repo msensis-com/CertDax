@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.4.20 — 2026-07-10
+
+### 🏗️ Chores & maintenance
+- ci(cve): report-only gate + local OpenVEX suppression (0f42e71cf)
+- build(backend): drop curl + libpq-dev from runtime image, python healthcheck (f49b56862)
+- ci(scan): only block release on fixable CVEs; report unfixable ones (355968a95)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.19...v3.4.20)
+
+---
+
+
 ## v3.4.14 — 2026-07-10
 
 ### 🐛 Fixes
