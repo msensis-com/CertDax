@@ -29,6 +29,14 @@ _notified_version: str | None = None
 _notified_operator_versions: dict[int, int] = {}
 
 
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def _ca_supports_ari(directory_url: str) -> bool:
     """Best-effort probe whether a CA advertises ACME ARI."""
     try:
@@ -91,11 +99,12 @@ def _sync_ari_state(
                     # Keep a stable planned instant within the active ARI window.
                     # Recompute only when there is no schedule yet or the old
                     # one is outside the current CA-provided window.
+                    scheduled_candidate = _ensure_utc(cert.ari_scheduled_renewal_at)
                     if (
-                        cert.ari_scheduled_renewal_at is not None
-                        and start_at <= cert.ari_scheduled_renewal_at <= end_at
+                        scheduled_candidate is not None
+                        and start_at <= scheduled_candidate <= end_at
                     ):
-                        scheduled_at = cert.ari_scheduled_renewal_at
+                        scheduled_at = scheduled_candidate
                     else:
                         window_seconds = int((end_at - start_at).total_seconds())
                         if window_seconds <= 0:
@@ -199,7 +208,7 @@ def _do_check_renewals():
 
             if ari_window is not None:
                 ari_start, ari_end = ari_window
-                scheduled_at = cert.ari_scheduled_renewal_at or ari_start
+                scheduled_at = _ensure_utc(cert.ari_scheduled_renewal_at) or ari_start
                 if now < scheduled_at:
                     continue
                 logger.info(
