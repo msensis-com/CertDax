@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.12 — 2026-07-10
+
+### 🐛 Fixes
+- fix: restore ARI diagnostics and certificate downloads (af6949277)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.11...v3.4.12)
+
+---
+
+
 ## v3.4.11 — 2026-07-09
 
 ### 🔧 Other changes
