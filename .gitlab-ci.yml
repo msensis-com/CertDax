@@ -1399,7 +1399,13 @@ cleanup-release-candidates:
         local ref="$1"
         if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
           echo "Deleting temporary image tag: $ref"
-          docker buildx imagetools rm "$ref" >/dev/null
+          if docker buildx imagetools rm "$ref" >/dev/null 2>&1; then
+            echo "Deleted with buildx imagetools rm: $ref"
+          elif docker manifest rm "$ref" >/dev/null 2>&1; then
+            echo "Deleted with docker manifest rm: $ref"
+          else
+            echo "WARNING: No supported tag deletion command available for $ref; skipping cleanup for this tag." >&2
+          fi
         else
           echo "Temporary image tag not present (already absent): $ref"
         fi
