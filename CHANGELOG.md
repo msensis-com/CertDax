@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.0.0 — 2026-07-10
+
+### 🐛 Fixes
+- fix(security): enforce group ownership on all cross-referenced resources (IDOR) (64fcab940)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.24...v4.0.0)
+
+---
+
+
 ## v3.4.24 — 2026-07-10
 
 ### 🐛 Fixes
