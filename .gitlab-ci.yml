@@ -699,8 +699,10 @@ publish-helm-charts:
 # *does* serve them with the correct MIME types (text/html, image/svg+xml).
 #
 # The job always publishes badge/report artifacts, but release publication
-# is blocked unless no HIGH/CRITICAL findings remain after the optional
-# retry rebuild pass.
+# is blocked only when *fixable* HIGH/CRITICAL findings remain after the
+# active remediation pass (retry rebuild with a fresh base + apt/apk
+# upgrade). CVEs with no upstream fix available (empty "Fixed in") are
+# reported for transparency but never permanently block a release.
 cve-scan:
   stage: scan
   rules:
@@ -750,6 +752,8 @@ cve-scan:
         mkdir -p "$reports_dir"
         TOTAL_CRIT=0
         TOTAL_HIGH=0
+        TOTAL_FIX_CRIT=0
+        TOTAL_FIX_HIGH=0
         PER_IMAGE=""
 
         for IMG in "${IMAGES[@]}"; do
@@ -774,14 +778,19 @@ cve-scan:
 
           C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${reports_dir}/${SHORT}.json")
           H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' "${reports_dir}/${SHORT}.json")
-          echo "${SHORT}: critical=${C} high=${H}"
+          # Fixable = a fixed upstream version exists (matches trivy --ignore-unfixed).
+          CF=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL") | select((.FixedVersion // "") != "")] | length' "${reports_dir}/${SHORT}.json")
+          HF=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")     | select((.FixedVersion // "") != "")] | length' "${reports_dir}/${SHORT}.json")
+          echo "${SHORT}: critical=${C} high=${H} (fixable: critical=${CF} high=${HF})"
           TOTAL_CRIT=$((TOTAL_CRIT + C))
           TOTAL_HIGH=$((TOTAL_HIGH + H))
+          TOTAL_FIX_CRIT=$((TOTAL_FIX_CRIT + CF))
+          TOTAL_FIX_HIGH=$((TOTAL_FIX_HIGH + HF))
           PER_IMAGE="${PER_IMAGE}${IMG}|${C}|${H}|${SHORT}"$'\n'
         done
 
         echo ""
-        echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH}"
+        echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH} (fixable: critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH})"
       }
 
       rebuild_images_once() {
@@ -847,10 +856,12 @@ cve-scan:
       # First scan pass against the freshly-built tag.
       scan_images reports
 
-      # If findings remain, retry once after refreshing Alpine-based tags.
-      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+      # If *fixable* findings remain, actively remediate: rebuild once with a
+      # fresh base image + apt/apk upgrade, then re-scan. Unfixable CVEs (no
+      # upstream fix) are skipped here — a rebuild cannot resolve them.
+      if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
         echo ""
-        echo "Findings detected; performing one retry rebuild with refreshed Alpine tags..."
+        echo "Fixable findings detected; attempting active remediation via retry rebuild (fresh base + apt/apk upgrade)..."
         if rebuild_images_once; then
           echo "Retry rebuild completed. Re-scanning images..."
           IMAGES=("${RETRY_IMAGES[@]}")
@@ -862,8 +873,10 @@ cve-scan:
       fi
 
       # Export exactly which image sources passed scan so publication can
-      # promote only approved artifacts.
-      if [ "$TOTAL_CRIT" -eq 0 ] && [ "$TOTAL_HIGH" -eq 0 ]; then
+      # promote only approved artifacts. A release is approved when no
+      # *fixable* HIGH/CRITICAL findings remain (unfixable CVEs are reported
+      # but do not block).
+      if [ "$TOTAL_FIX_CRIT" -eq 0 ] && [ "$TOTAL_FIX_HIGH" -eq 0 ]; then
         {
           echo "APPROVED_BACKEND_SOURCE=${IMAGES[0]}"
           echo "APPROVED_FRONTEND_SOURCE=${IMAGES[1]}"
@@ -1076,11 +1089,17 @@ cve-scan:
         fi
       fi
 
-      # Hard gate after artifact/report generation: block publication while
-      # unresolved HIGH/CRITICAL findings remain.
-      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
-        echo "Blocking release publish: unresolved CVEs remain (critical=${TOTAL_CRIT}, high=${TOTAL_HIGH})." >&2
+      # Hard gate after artifact/report generation: block publication only
+      # while *fixable* HIGH/CRITICAL findings remain. Unfixable CVEs (no
+      # upstream fix available) are reported in the badge/report but never
+      # permanently block a release.
+      if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+        echo "Blocking release publish: fixable CVEs remain after remediation (critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}). Total incl. unfixable: critical=${TOTAL_CRIT}, high=${TOTAL_HIGH}." >&2
         exit 1
+      fi
+
+      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+        echo "Release approved: no fixable CVEs remain. Proceeding with ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high unfixable CVE(s) reported for transparency."
       fi
   artifacts:
     when: always
