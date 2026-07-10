@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.23 — 2026-07-10
+
+### 🐛 Fixes
+- fix(version): derive backend version from APP_VERSION build-arg (a646420df)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.22...v3.4.23)
+
+---
+
+
 ## v3.4.22 — 2026-07-10
 
 ### 🏗️ Chores & maintenance
