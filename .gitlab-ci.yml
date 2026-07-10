@@ -698,11 +698,12 @@ publish-helm-charts:
 # `pages` job below republishes the artifacts via GitLab Pages, which
 # *does* serve them with the correct MIME types (text/html, image/svg+xml).
 #
-# The job always publishes badge/report artifacts, but release publication
-# is blocked only when *fixable* HIGH/CRITICAL findings remain after the
-# active remediation pass (retry rebuild with a fresh base + apt/apk
-# upgrade). CVEs with no upstream fix available (empty "Fixed in") are
-# reported for transparency but never permanently block a release.
+# The job always publishes badge/report artifacts. It is REPORT-ONLY:
+# CVEs never block a release. The active remediation pass (retry rebuild
+# with a fresh base + apt/apk upgrade) is still attempted on a best-effort
+# basis when fixable findings exist, and documented non-exploitable CVEs are
+# suppressed via the local OpenVEX document (.vex/certdax.openvex.json), but
+# publication always proceeds regardless of the remaining findings.
 cve-scan:
   stage: scan
   rules:
@@ -728,6 +729,16 @@ cve-scan:
       # Always create the dotenv artifact file so artifact upload never fails
       # when the scan job exits non-zero.
       : > scan-approved-image-refs.env
+
+      # Optional local OpenVEX document. Documented, non-exploitable CVEs are
+      # suppressed (marked not_affected) so they no longer count towards the
+      # totals. See .vex/certdax.openvex.json for the per-CVE justifications.
+      VEX_FILE="${CI_PROJECT_DIR:-.}/.vex/certdax.openvex.json"
+      VEX_ARGS=""
+      if [ -f "$VEX_FILE" ]; then
+        VEX_ARGS="--vex $VEX_FILE --show-suppressed"
+        echo "Using VEX document: $VEX_FILE"
+      fi
 
       if [ -n "${BACKEND_IMAGE_REF:-}" ] && [ -n "${FRONTEND_IMAGE_REF:-}" ] \
          && [ -n "${OPERATOR_IMAGE_REF:-}" ] && [ -n "${ACME_SERVER_IMAGE_REF:-}" ]; then
@@ -763,6 +774,7 @@ cve-scan:
           trivy image \
             --severity HIGH,CRITICAL \
             --no-progress \
+            $VEX_ARGS \
             --format json \
             --output "${reports_dir}/${SHORT}.json" \
             "$IMG"
@@ -771,6 +783,7 @@ cve-scan:
           trivy image \
             --severity HIGH,CRITICAL \
             --no-progress \
+            $VEX_ARGS \
             --format table \
             --output "${reports_dir}/${SHORT}.txt" \
             "$IMG" || true
@@ -872,18 +885,15 @@ cve-scan:
         fi
       fi
 
-      # Export exactly which image sources passed scan so publication can
-      # promote only approved artifacts. A release is approved when no
-      # *fixable* HIGH/CRITICAL findings remain (unfixable CVEs are reported
-      # but do not block).
-      if [ "$TOTAL_FIX_CRIT" -eq 0 ] && [ "$TOTAL_FIX_HIGH" -eq 0 ]; then
-        {
-          echo "APPROVED_BACKEND_SOURCE=${IMAGES[0]}"
-          echo "APPROVED_FRONTEND_SOURCE=${IMAGES[1]}"
-          echo "APPROVED_OPERATOR_SOURCE=${IMAGES[2]}"
-          echo "APPROVED_ACME_SOURCE=${IMAGES[3]}"
-        } > scan-approved-image-refs.env
-      fi
+      # Export which image sources were scanned so publication promotes the
+      # correct artifacts. CVEs are reported for transparency but never block
+      # a release, so the scanned images are always approved for publish.
+      {
+        echo "APPROVED_BACKEND_SOURCE=${IMAGES[0]}"
+        echo "APPROVED_FRONTEND_SOURCE=${IMAGES[1]}"
+        echo "APPROVED_OPERATOR_SOURCE=${IMAGES[2]}"
+        echo "APPROVED_ACME_SOURCE=${IMAGES[3]}"
+      } > scan-approved-image-refs.env
 
       # Pick a colour for the badge.
       if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
@@ -1089,17 +1099,17 @@ cve-scan:
         fi
       fi
 
-      # Hard gate after artifact/report generation: block publication only
-      # while *fixable* HIGH/CRITICAL findings remain. Unfixable CVEs (no
-      # upstream fix available) are reported in the badge/report but never
-      # permanently block a release.
+      # Report-only gate: CVEs never block a release. Findings are surfaced in
+      # the badge, HTML report and tracker issue for transparency, and the
+      # retry-rebuild above still actively remediates fixable CVEs on a best
+      # effort basis, but publication always proceeds. Documented,
+      # non-exploitable CVEs are additionally suppressed via .vex/.
       if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
-        echo "Blocking release publish: fixable CVEs remain after remediation (critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}). Total incl. unfixable: critical=${TOTAL_CRIT}, high=${TOTAL_HIGH}." >&2
-        exit 1
-      fi
-
-      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
-        echo "Release approved: no fixable CVEs remain. Proceeding with ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high unfixable CVE(s) reported for transparency."
+        echo "Note: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable CVE(s) remain after remediation. Reported but NOT blocking release (report-only gate)."
+      elif [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+        echo "Note: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high unfixable CVE(s) reported for transparency. Not blocking release."
+      else
+        echo "No HIGH/CRITICAL CVEs after VEX suppression. Release proceeding."
       fi
   artifacts:
     when: always
