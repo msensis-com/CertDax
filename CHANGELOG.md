@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.13 — 2026-07-10
+
+### 🐛 Fixes
+- fix: normalize ARI timestamps and lock acquisition (306276d8d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.12...v3.4.13)
+
+---
+
+
 ## v3.4.12 — 2026-07-10
 
 ### 🐛 Fixes
