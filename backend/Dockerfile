@@ -74,6 +74,12 @@ RUN mkdir -p /var/lib/certdax/acme && \
 
 USER appuser
 
+# Application version, surfaced via the /version endpoint. Overridden at
+# build time by CI (--build-arg APP_VERSION=<tag>); source/dev builds keep
+# the placeholder so they never report a misleading release number.
+ARG APP_VERSION=0.0.0-dev
+ENV APP_VERSION=${APP_VERSION}
+
 EXPOSE 8000
 
 # In-image health check using Python's stdlib (no curl in the image).

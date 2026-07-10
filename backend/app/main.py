@@ -91,7 +91,7 @@ def _refresh_acme_dns_resolver() -> None:
 app = FastAPI(
     title=settings.APP_NAME,
     description="SSL Certificate Management Dashboard",
-    version="2.8.2",
+    version=os.getenv("APP_VERSION", "0.0.0-dev"),
     lifespan=lifespan,
     docs_url="/docs" if settings.DEBUG else None,
     redoc_url="/redoc" if settings.DEBUG else None,
