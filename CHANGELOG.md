@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.14 — 2026-07-10
+
+### 🐛 Fixes
+- fix: show ARI timestamps in configured timezone (76aa5b18d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.13...v3.4.14)
+
+---
+
+
 ## v3.4.13 — 2026-07-10
 
 ### 🐛 Fixes
