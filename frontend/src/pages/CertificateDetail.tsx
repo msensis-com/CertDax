@@ -53,6 +53,7 @@ export default function CertificateDetail() {
   const [autoRenewForm, setAutoRenewForm] = useState({ auto_renew: false, renewal_threshold_days: '' });
   const [savingAutoRenew, setSavingAutoRenew] = useState(false);
   const [systemRenewalDefault, setSystemRenewalDefault] = useState(30);
+  const [appTimezone, setAppTimezone] = useState('UTC');
   const [dnsProviders, setDnsProviders] = useState<DnsProvider[]>([]);
 
   const [notes, setNotes] = useState<CertificateNote[]>([]);
@@ -67,9 +68,22 @@ export default function CertificateDetail() {
     api.get('/auth/me').then(({ data }) => setCurrentUser({ id: data.id, is_admin: !!data.is_admin })).catch(() => {});
     api
       .get('/settings/app/defaults')
-      .then(({ data }) => setSystemRenewalDefault(data.renewal_threshold_days ?? 30))
+      .then(({ data }) => {
+        setSystemRenewalDefault(data.renewal_threshold_days ?? 30);
+        setAppTimezone(data.timezone ?? 'UTC');
+      })
       .catch(() => {});
   }, []);
+
+  const formatInAppTimezone = (iso: string) => new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: appTimezone || 'UTC',
+  }).format(new Date(iso));
 
   const fetchCert = () => {
     api.get(`/certificates/${id}`).then((res) => {
@@ -694,7 +708,7 @@ export default function CertificateDetail() {
             )}
             {cert.auto_renew && !editingAutoRenew && cert.ari_renewal_window_start && cert.ari_renewal_window_end && (
               <span className="ml-2 text-slate-500 text-xs">
-                (ARI window: {format(new Date(cert.ari_renewal_window_start), 'd MMM yyyy HH:mm')} - {format(new Date(cert.ari_renewal_window_end), 'd MMM yyyy HH:mm')})
+                (ARI window: {formatInAppTimezone(cert.ari_renewal_window_start)} - {formatInAppTimezone(cert.ari_renewal_window_end)})
               </span>
             )}
             {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && cert.renewal_threshold_days && (
@@ -705,7 +719,7 @@ export default function CertificateDetail() {
             )}
             {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && cert.ari_checked_at && (
               <span className="ml-2 text-slate-500 text-xs">
-                (ARI last checked: {format(new Date(cert.ari_checked_at), 'd MMM yyyy HH:mm')})
+                (ARI last checked: {formatInAppTimezone(cert.ari_checked_at)})
               </span>
             )}
             {cert.auto_renew && !editingAutoRenew && !cert.ari_renewal_window_start && cert.ari_last_error && (

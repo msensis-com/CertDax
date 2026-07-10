@@ -267,10 +267,13 @@ def get_app_defaults(
     db: Session = Depends(get_db),
 ):
     """Public (any authenticated user) subset of app settings needed by
-    non-admin forms — currently just the certificate renewal threshold
-    default so the request-certificate form can show the real value."""
+    non-admin forms — currently the certificate renewal threshold and
+    app timezone so user-facing timestamps can match admin settings."""
     s = db.query(AppSettings).first()
-    return {"renewal_threshold_days": (s.renewal_threshold_days if s else None) or 30}
+    return {
+        "renewal_threshold_days": (s.renewal_threshold_days if s else None) or 30,
+        "timezone": (s.timezone if s else None) or "UTC",
+    }
 
 
 @router.get("/app", response_model=AppSettingsResponse)
