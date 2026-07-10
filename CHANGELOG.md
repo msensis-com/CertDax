@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.22 — 2026-07-10
+
+### 🏗️ Chores & maintenance
+- ci(helm): clean chart dir before packaging to stop re-uploading stale versions (ce5f7fa9e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.21...v3.4.22)
+
+---
+
+
 ## v3.4.21 — 2026-07-10
 
 ### 🔧 Other changes
