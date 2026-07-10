@@ -33,20 +33,23 @@ WORKDIR /app
 # installing additional packages so that any known CVEs in the base
 # layer (e.g. openssl, glibc, zlib) are patched at build time.
 #
-# `gcc + libc6-dev` are required to compile Python C-extensions during
-# `pip install` but pull in `linux-libc-dev` (kernel headers) which is
-# a frequent source of HIGH-severity CVEs and is *not* needed at
-# runtime. We remove them, plus their auto-installed dependencies,
-# right after pip is done.
+# Only osslsigncode + nsis are needed at *runtime* (Windows agent
+# signing / installer building). `gcc + libc6-dev + libpq-dev` are
+# build-only: they compile Python C-extensions during `pip install`
+# (and pull in `linux-libc-dev` kernel headers, a frequent source of
+# HIGH-severity CVEs). We keep the runtime lib `libpq5` but purge the
+# `-dev` headers + compilers right after pip is done. `curl` is NOT
+# installed — nothing in the running container needs it (health checks
+# use Python's urllib; the curl one-liners are client-side scripts).
 RUN apt-get update && \
     apt-get -y upgrade && \
-    apt-get install -y --no-install-recommends curl osslsigncode nsis libpq-dev gcc libc6-dev && \
+    apt-get install -y --no-install-recommends osslsigncode nsis libpq5 libpq-dev gcc libc6-dev && \
     rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
 RUN pip install --upgrade pip --root-user-action=ignore && \
     pip install --no-cache-dir --root-user-action=ignore -r requirements.txt && \
-    apt-get purge -y --auto-remove gcc libc6-dev linux-libc-dev && \
+    apt-get purge -y --auto-remove libpq-dev gcc libc6-dev linux-libc-dev && \
     rm -rf /var/lib/apt/lists/*
 
 COPY backend/app/ ./app/
@@ -72,5 +75,10 @@ RUN mkdir -p /var/lib/certdax/acme && \
 USER appuser
 
 EXPOSE 8000
+
+# In-image health check using Python's stdlib (no curl in the image).
+# Compose and Kubernetes may override this with their own probes.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).getcode()==200 else 1)"]
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
