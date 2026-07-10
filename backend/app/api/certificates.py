@@ -1165,16 +1165,20 @@ def delete_certificate(
     return {"detail": "Certificate deleted"}
 
 
+@router.get("/{cert_id}/download/zip")
 @router.post("/{cert_id}/download/zip")
 def download_zip(
     cert_id: int,
     password: str | None = Body(None, embed=True),
+    password_query: str | None = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     cert = db.query(Certificate).filter(Certificate.id == cert_id, Certificate.group_id.in_(visible_group_ids(db, user, "certificates"))).first()
     if not cert or not cert.certificate_pem:
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
+
+    password = password or password_query
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -1208,11 +1212,14 @@ def download_zip(
     )
 
 
+@router.get("/{cert_id}/download/{file_type}")
+@router.get("/{cert_id}/download/pem/{file_type}")
 @router.post("/{cert_id}/download/pem/{file_type}")
 def download_pem(
     cert_id: int,
     file_type: str,
     password: str | None = Body(None, embed=True),
+    password_query: str | None = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -1221,6 +1228,7 @@ def download_pem(
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
 
     safe_name = cert.common_name.replace("*", "_wildcard")
+    password = password or password_query
 
     if file_type == "certificate":
         content = cert.certificate_pem
@@ -1270,10 +1278,12 @@ def download_pem(
     )
 
 
+@router.get("/{cert_id}/download/pfx")
 @router.post("/{cert_id}/download/pfx")
 def download_pfx(
     cert_id: int,
     password: str | None = Body(None, embed=True),
+    password_query: str | None = Query(None),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -1282,6 +1292,8 @@ def download_pfx(
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
     if not cert.private_key_pem_encrypted:
         raise HTTPException(status_code=404, detail="Private key not available")
+
+    password = password or password_query
 
     from cryptography.hazmat.primitives.serialization import pkcs12, load_pem_private_key, NoEncryption, BestAvailableEncryption
     from cryptography import x509 as cx509

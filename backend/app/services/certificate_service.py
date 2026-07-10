@@ -299,8 +299,8 @@ async def process_certificate_request(cert_id: int):
                             cert.ari_scheduled_renewal_at = start_at + timedelta(seconds=offset_seconds)
                     else:
                         cert.ari_last_error = "CA did not return an ARI suggestedWindow for this certificate yet."
-                except Exception:
-                    cert.ari_last_error = "Immediate ARI lookup failed; scheduler will retry."
+                except Exception as exc:
+                    cert.ari_last_error = f"Immediate ARI lookup failed ({exc.__class__.__name__}): {exc}"
                     logger.debug(
                         "Immediate ARI lookup failed for cert %s; scheduler will retry",
                         cert.id,

@@ -132,12 +132,13 @@ export default function ApiDashboard() {
     },
     {
       title: 'Download certificate',
-      method: 'GET',
-      path: '/certificates/{id}/download/{type}',
-      description: 'Download a certificate file. Type can be: cert, key, chain, fullchain, or combined.',
-      curl: `curl -s -H "Authorization: Bearer YOUR_API_KEY" \\
+      method: 'POST',
+      path: '/certificates/{id}/download/pem/{type}',
+      description: 'Download a certificate file. Type can be: certificate, chain, fullchain, privatekey, or combined. A GET alias without /pem is also supported for backward compatibility.',
+      curl: `curl -s -X POST \\
+  -H "Authorization: Bearer YOUR_API_KEY" \\
   -o certificate.pem \\
-  ${baseUrl}/certificates/1/download/fullchain`,
+  ${baseUrl}/certificates/1/download/pem/fullchain`,
     },
     {
       title: 'Delete a certificate',
