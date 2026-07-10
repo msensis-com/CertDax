@@ -179,7 +179,10 @@ def create_deployment(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    cert = db.query(Certificate).filter(Certificate.id == req.certificate_id).first()
+    cert = db.query(Certificate).filter(
+        Certificate.id == req.certificate_id,
+        Certificate.group_id.in_(visible_group_ids(db, user, "certificates")),
+    ).first()
     if not cert:
         raise HTTPException(status_code=400, detail="Certificate not found")
     if cert.status != "valid":
@@ -187,7 +190,10 @@ def create_deployment(
 
     target = (
         db.query(DeploymentTarget)
-        .filter(DeploymentTarget.id == req.target_id)
+        .filter(
+            DeploymentTarget.id == req.target_id,
+            DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+        )
         .first()
     )
     if not target:
@@ -220,7 +226,11 @@ def delete_deployment(
 ):
     deployment = (
         db.query(CertificateDeployment)
-        .filter(CertificateDeployment.id == deployment_id)
+        .join(DeploymentTarget, CertificateDeployment.target_id == DeploymentTarget.id)
+        .filter(
+            CertificateDeployment.id == deployment_id,
+            DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+        )
         .first()
     )
     if not deployment:

@@ -257,12 +257,16 @@ def assign_certificate_to_group(
     cert = None
     ss_cert = None
     if req.certificate_id:
-        cert = db.query(Certificate).filter(Certificate.id == req.certificate_id).first()
+        cert = db.query(Certificate).filter(
+            Certificate.id == req.certificate_id,
+            Certificate.group_id.in_(visible_group_ids(db, user, "certificates")),
+        ).first()
         if not cert:
             raise HTTPException(status_code=400, detail="Certificate not found")
     else:
         ss_cert = db.query(SelfSignedCertificate).filter(
-            SelfSignedCertificate.id == req.self_signed_certificate_id
+            SelfSignedCertificate.id == req.self_signed_certificate_id,
+            SelfSignedCertificate.group_id.in_(visible_group_ids(db, user, "self_signed")),
         ).first()
         if not ss_cert:
             raise HTTPException(status_code=400, detail="Self-signed certificate not found")
