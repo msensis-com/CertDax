@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.4.21 — 2026-07-10
+
+### 🔧 Other changes
+- vex(cve): suppress perl-base + ecdsa CVEs by real CVE ID (ea5b66740)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v3.4.20...v3.4.21)
+
+---
+
+
 ## v3.4.20 — 2026-07-10
 
 ### 🏗️ Chores & maintenance
