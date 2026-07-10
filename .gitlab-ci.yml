@@ -723,6 +723,10 @@ cve-scan:
       set -eu
       export PATH="$HOME/.local/bin:$PATH"
 
+      # Always create the dotenv artifact file so artifact upload never fails
+      # when the scan job exits non-zero.
+      : > scan-approved-image-refs.env
+
       if [ -n "${BACKEND_IMAGE_REF:-}" ] && [ -n "${FRONTEND_IMAGE_REF:-}" ] \
          && [ -n "${OPERATOR_IMAGE_REF:-}" ] && [ -n "${ACME_SERVER_IMAGE_REF:-}" ]; then
         IMAGES=(
@@ -857,21 +861,16 @@ cve-scan:
         fi
       fi
 
-      # Hard gate: do not allow release publication when unresolved
-      # HIGH/CRITICAL findings remain.
-      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
-        echo "Blocking release publish: unresolved CVEs remain (critical=${TOTAL_CRIT}, high=${TOTAL_HIGH})." >&2
-        exit 1
-      fi
-
       # Export exactly which image sources passed scan so publication can
       # promote only approved artifacts.
-      {
-        echo "APPROVED_BACKEND_SOURCE=${IMAGES[0]}"
-        echo "APPROVED_FRONTEND_SOURCE=${IMAGES[1]}"
-        echo "APPROVED_OPERATOR_SOURCE=${IMAGES[2]}"
-        echo "APPROVED_ACME_SOURCE=${IMAGES[3]}"
-      } > scan-approved-image-refs.env
+      if [ "$TOTAL_CRIT" -eq 0 ] && [ "$TOTAL_HIGH" -eq 0 ]; then
+        {
+          echo "APPROVED_BACKEND_SOURCE=${IMAGES[0]}"
+          echo "APPROVED_FRONTEND_SOURCE=${IMAGES[1]}"
+          echo "APPROVED_OPERATOR_SOURCE=${IMAGES[2]}"
+          echo "APPROVED_ACME_SOURCE=${IMAGES[3]}"
+        } > scan-approved-image-refs.env
+      fi
 
       # Pick a colour for the badge.
       if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
@@ -1099,6 +1098,13 @@ cve-scan:
             "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues" | jq -r '.iid')
           echo "Created tracker issue #${NEW_IID}"
         fi
+      fi
+
+      # Hard gate after artifact/report generation: block publication while
+      # unresolved HIGH/CRITICAL findings remain.
+      if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+        echo "Blocking release publish: unresolved CVEs remain (critical=${TOTAL_CRIT}, high=${TOTAL_HIGH})." >&2
+        exit 1
       fi
   artifacts:
     when: always
