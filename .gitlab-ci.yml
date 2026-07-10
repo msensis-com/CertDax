@@ -625,6 +625,10 @@ publish-helm-charts:
   script:
     - |
       set -eu
+      # Shell-executor hosts persist /tmp between jobs, so stale chart
+      # tarballs from previous pipeline runs accumulate here. Start from a
+      # clean directory so we only upload the freshly packaged charts.
+      rm -rf /tmp/charts
       mkdir -p /tmp/charts
       helm package helm/certdax -d /tmp/charts
       helm package kubernetes-operator/helm/certdax-operator -d /tmp/charts
