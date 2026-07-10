@@ -1395,23 +1395,61 @@ cleanup-release-candidates:
       CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
       RETRY_TAG="${CI_COMMIT_TAG}-cve-retry-${CI_PIPELINE_ID}"
 
+      # Primary deletion path: GitLab Container Registry API. ghcr.certdax.com
+      # IS this project's GitLab registry, so removing a tag is a REST call and
+      # does not depend on the runner's docker buildx shipping the (newer)
+      # `imagetools rm` subcommand. `docker manifest rm` only clears a local
+      # cache and would leave the registry tag in place, so it is a last resort.
+      #
+      # Build a "path=id" lookup of the project's registry repositories once.
+      REPO_IDS=""
+      if [ -n "${GITLAB_TOKEN:-}" ] && command -v jq >/dev/null 2>&1; then
+        REPO_IDS=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/registry/repositories?per_page=100" \
+          | jq -r '.[] | "\(.path)=\(.id)"' || true)
+      else
+        echo "GITLAB_TOKEN or jq unavailable — registry API deletion disabled; using docker fallbacks." >&2
+      fi
+
+      repo_id_for() {
+        # $1 = image location without registry host, e.g. certdax/certdax/backend
+        printf '%s\n' "$REPO_IDS" | awk -F= -v p="$1" '$1==p {print $2; exit}'
+      }
+
+      delete_tag_via_api() {
+        local repo_path="$1" tag="$2" repo_id
+        [ -n "$REPO_IDS" ] || return 1
+        repo_id=$(repo_id_for "$repo_path")
+        [ -n "$repo_id" ] || return 1
+        curl -fsS --request DELETE \
+          --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/registry/repositories/${repo_id}/tags/${tag}" \
+          >/dev/null
+      }
+
       remove_if_exists() {
-        local ref="$1"
-        if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
-          echo "Deleting temporary image tag: $ref"
-          if docker buildx imagetools rm "$ref" >/dev/null 2>&1; then
-            echo "Deleted with buildx imagetools rm: $ref"
-          elif docker manifest rm "$ref" >/dev/null 2>&1; then
-            echo "Deleted with docker manifest rm: $ref"
-          else
-            echo "WARNING: No supported tag deletion command available for $ref; skipping cleanup for this tag." >&2
-          fi
-        else
+        local img="$1" tag="$2"
+        local ref="${img}:${tag}"
+        local repo_path="${img#*/}"   # strip registry host (ghcr.certdax.com/)
+
+        if ! docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
           echo "Temporary image tag not present (already absent): $ref"
+          return 0
+        fi
+
+        echo "Deleting temporary image tag: $ref"
+        if delete_tag_via_api "$repo_path" "$tag"; then
+          echo "Deleted via GitLab registry API: $ref"
+        elif docker buildx imagetools rm "$ref" >/dev/null 2>&1; then
+          echo "Deleted with buildx imagetools rm: $ref"
+        elif docker manifest rm "$ref" >/dev/null 2>&1; then
+          echo "Cleared local manifest cache only (registry tag may remain): $ref" >&2
+        else
+          echo "WARNING: Could not delete $ref by any method; leaving it in place." >&2
         fi
       }
 
       for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
-        remove_if_exists "${IMG}:${CANDIDATE_TAG}"
-        remove_if_exists "${IMG}:${RETRY_TAG}"
+        remove_if_exists "$IMG" "$CANDIDATE_TAG"
+        remove_if_exists "$IMG" "$RETRY_TAG"
       done
