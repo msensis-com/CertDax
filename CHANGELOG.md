@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.0.1 — 2026-07-13
+
+### 🐛 Fixes
+- fix(scheduler): reclaim expired distributed locks with naive timestamps (5eeeb6625)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v4.0.0...v4.0.1)
+
+---
+
+
 ## v4.0.0 — 2026-07-10
 
 ### 🐛 Fixes
