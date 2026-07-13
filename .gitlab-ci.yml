@@ -771,6 +771,13 @@ cve-scan:
 
         for IMG in "${IMAGES[@]}"; do
           SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+          # Human-facing report label. After a successful remediation
+          # rebuild the scanned ref carries the internal
+          # "-cve-retry-<pipeline>" tag, but that image is promoted to
+          # the canonical release tag (:${CI_COMMIT_TAG}) on publish, so
+          # that is the artifact these numbers actually describe. Strip
+          # the retry suffix for display; non-retry refs are untouched.
+          DISPLAY_IMG=$(printf '%s' "$IMG" | sed -E 's/-cve-retry-[0-9]+//')
           echo ""
           echo "=== Scanning $IMG ==="
           trivy image \
@@ -801,7 +808,7 @@ cve-scan:
           TOTAL_HIGH=$((TOTAL_HIGH + H))
           TOTAL_FIX_CRIT=$((TOTAL_FIX_CRIT + CF))
           TOTAL_FIX_HIGH=$((TOTAL_FIX_HIGH + HF))
-          PER_IMAGE="${PER_IMAGE}${IMG}|${C}|${H}|${SHORT}"$'\n'
+          PER_IMAGE="${PER_IMAGE}${DISPLAY_IMG}|${C}|${H}|${SHORT}"$'\n'
         done
 
         echo ""
