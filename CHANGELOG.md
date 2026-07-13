@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.0.3 — 2026-07-13
+
+### 🏗️ Chores & maintenance
+- ci(cve-scan): show canonical release tag in CVE report, not the retry rebuild tag (0e11d4ab6)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v4.0.2...v4.0.3)
+
+---
+
+
 ## v4.0.2 — 2026-07-13
 
 ### 🐛 Fixes
