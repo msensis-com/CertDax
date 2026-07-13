@@ -5,6 +5,15 @@ class Settings(BaseSettings):
     APP_NAME: str = "CertDax"
     DEBUG: bool = False
 
+    # Log level for the application's own loggers (the ``app.*``
+    # hierarchy). Without an explicit handler these messages never
+    # reach stdout — only uvicorn's access log and WARNING+ via the
+    # stdlib "last resort" handler show up — so scheduler / background
+    # activity (e.g. "Scheduler started", tail-poll progress) is
+    # invisible in `docker compose logs`. One of DEBUG/INFO/WARNING/
+    # ERROR/CRITICAL (case-insensitive).
+    LOG_LEVEL: str = "INFO"
+
     # Database
     DATABASE_URL: str = "sqlite:///./data/certdax.db"
 

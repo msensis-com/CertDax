@@ -14,6 +14,43 @@ from app.services.vault import vault, VaultUnavailable
 from app.services.seed import seed_default_cas
 
 
+def _configure_logging() -> None:
+    """Attach a stdout handler to the ``app`` logger hierarchy.
+
+    FastAPI/uvicorn only configure their own loggers, so without this
+    the application's ``logging.getLogger(__name__)`` calls (all under
+    the ``app.*`` namespace) have no handler: INFO/DEBUG vanish and
+    only WARNING+ leak out via the stdlib "last resort" handler. That
+    hid background/scheduler activity from `docker compose logs`.
+
+    We configure the ``app`` logger (not root) with ``propagate=False``
+    so uvicorn's access logs are untouched and messages aren't
+    duplicated. Idempotent: safe to call once per worker process.
+    """
+    import logging
+
+    level_name = str(getattr(settings, "LOG_LEVEL", "INFO") or "INFO").upper()
+    level = getattr(logging, level_name, logging.INFO)
+
+    app_logger = logging.getLogger("app")
+    app_logger.setLevel(level)
+    app_logger.propagate = False
+    # Reuse an existing handler if this runs twice (e.g. reload).
+    if not any(getattr(h, "_certdax_stdout", False) for h in app_logger.handlers):
+        handler = logging.StreamHandler()  # stderr by default → captured by Docker
+        handler.setFormatter(
+            logging.Formatter(
+                "%(asctime)s %(levelname)s [%(name)s] %(message)s",
+                datefmt="%Y-%m-%dT%H:%M:%S%z",
+            )
+        )
+        handler._certdax_stdout = True  # type: ignore[attr-defined]
+        app_logger.addHandler(handler)
+
+
+_configure_logging()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Validate required settings
