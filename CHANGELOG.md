@@ -1,5 +1,16 @@
 # Changelog
 
+## v4.0.2 — 2026-07-13
+
+### 🐛 Fixes
+- fix(openbao-activity): scope list and export to the last 24h (d06b41217)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v4.0.1...v4.0.2)
+
+---
+
+
 ## v4.0.1 — 2026-07-13
 
 ### 🐛 Fixes
