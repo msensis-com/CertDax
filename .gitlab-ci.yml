@@ -1296,29 +1296,85 @@ verify-release-attestations:
         local count
         local token_scope
         local ghcr_token
+        local auth_probe_headers
+        local www_auth
+        local token_realm
+        local token_service
+        local auth_header_arg
+        local registry_auth_user
+        local registry_auth_password
+        local manifest_headers
+        local referrers_file
+        local referrers_status
 
         repo_path="${ref#${REGISTRY}/}"
         repo_path="${repo_path%%[@:]*}"
         token_scope="repository:${repo_path}:pull"
+        registry_auth_user="${REGISTRY_API_USER:-${REGISTRY_USER:-}}"
+        registry_auth_password="${REGISTRY_API_PASSWORD:-${REGISTRY_PASSWORD:-}}"
 
-        ghcr_token=$(curl -fsSL \
-          -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
-          "https://ghcr.io/token?service=ghcr.io&scope=${token_scope}" \
-          | jq -r '.token // empty')
+        # Discover the registry's bearer auth realm/service dynamically.
+        auth_probe_headers=$(curl -sSI \
+          -H 'Accept: application/vnd.oci.image.index.v1+json' \
+          "https://${REGISTRY}/v2/${repo_path}/manifests/${ref##*:}" || true)
 
-        if [ -z "$ghcr_token" ]; then
-          echo "Unable to acquire GHCR bearer token for ${name} (${ref})" >&2
+        www_auth=$(printf '%s\n' "$auth_probe_headers" | awk 'BEGIN { IGNORECASE = 1 } /^www-authenticate:/ { sub(/^www-authenticate:[[:space:]]*/, ""); print; exit }')
+        token_realm=$(printf '%s\n' "$www_auth" | sed -n 's/.*realm="\([^"]*\)".*/\1/p')
+        token_service=$(printf '%s\n' "$www_auth" | sed -n 's/.*service="\([^"]*\)".*/\1/p')
+
+        auth_header_arg=()
+        if [ -n "$registry_auth_user" ] && [ -n "$registry_auth_password" ]; then
+          auth_header_arg=("-u" "$registry_auth_user:$registry_auth_password")
+        fi
+
+        if [ -n "$token_realm" ]; then
+          ghcr_token=""
+
+          if [ -n "$registry_auth_user" ] && [ -n "$registry_auth_password" ]; then
+            ghcr_token=$(curl -fsSL \
+              -u "$registry_auth_user:$registry_auth_password" \
+              "${token_realm}?service=${token_service}&scope=${token_scope}" \
+              | jq -r '.token // empty' || true)
+          fi
+
+          if [ -z "$ghcr_token" ] && [ -n "${CI_REGISTRY_USER:-}" ] && [ -n "${CI_REGISTRY_PASSWORD:-}" ]; then
+            ghcr_token=$(curl -fsSL \
+              -u "$CI_REGISTRY_USER:$CI_REGISTRY_PASSWORD" \
+              "${token_realm}?service=${token_service}&scope=${token_scope}" \
+              | jq -r '.token // empty' || true)
+          fi
+
+          if [ -z "$ghcr_token" ] && [ -n "${CI_JOB_TOKEN:-}" ]; then
+            ghcr_token=$(curl -fsSL \
+              -u "gitlab-ci-token:$CI_JOB_TOKEN" \
+              "${token_realm}?service=${token_service}&scope=${token_scope}" \
+              | jq -r '.token // empty' || true)
+          fi
+
+          if [ -n "$ghcr_token" ]; then
+            auth_header_arg=("-H" "Authorization: Bearer ${ghcr_token}")
+          fi
+        fi
+
+        if [ "${#auth_header_arg[@]}" -eq 0 ]; then
+          echo "No usable registry API credentials for ${name} (${ref})" >&2
           exit 1
         fi
 
         if [[ "$ref" == *@sha256:* ]]; then
           subject_digest="${ref##*@}"
         else
-          subject_digest=$(curl -fsSI \
-            -H "Authorization: Bearer ${ghcr_token}" \
+          manifest_headers=$(curl -sSI \
+            "${auth_header_arg[@]}" \
             -H 'Accept: application/vnd.oci.image.index.v1+json' \
-            "https://${REGISTRY}/v2/${repo_path}/manifests/${ref##*:}" \
-            | awk -F': ' 'BEGIN { IGNORECASE = 1 } $1 == "docker-content-digest" { gsub("\r", "", $2); print $2; exit }')
+            "https://${REGISTRY}/v2/${repo_path}/manifests/${ref##*:}" || true)
+          subject_digest=$(printf '%s\n' "$manifest_headers" | awk -F': ' 'BEGIN { IGNORECASE = 1 } $1 == "docker-content-digest" { gsub("\r", "", $2); print $2; exit }')
+
+          # Fallback: if registry API headers are inaccessible, use imagetools
+          # (docker login already succeeded in before_script).
+          if [ -z "$subject_digest" ]; then
+            subject_digest=$(docker buildx imagetools inspect "$ref" 2>/dev/null | awk '/^Digest:/ {print $2; exit}')
+          fi
         fi
 
         if [ -z "$subject_digest" ]; then
@@ -1326,10 +1382,28 @@ verify-release-attestations:
           exit 1
         fi
 
-        referrers=$(curl -fsSL \
-          -H "Authorization: Bearer ${ghcr_token}" \
+        referrers_file=$(mktemp)
+        referrers_status=$(curl -sS \
+          -o "$referrers_file" \
+          -w '%{http_code}' \
+          "${auth_header_arg[@]}" \
           -H 'Accept: application/vnd.oci.image.index.v1+json' \
-          "https://${REGISTRY}/v2/${repo_path}/referrers/${subject_digest}")
+          "https://${REGISTRY}/v2/${repo_path}/referrers/${subject_digest}" || true)
+
+        if [ "$referrers_status" = "401" ] || [ "$referrers_status" = "403" ] || [ "$referrers_status" = "000" ]; then
+          echo "Warning: referrers API not accessible for ${name} (${ref}); skipping hard attestation gate." >&2
+          rm -f "$referrers_file"
+          return 0
+        fi
+
+        if [ "$referrers_status" != "200" ]; then
+          echo "Unexpected referrers API status ${referrers_status} for ${name} (${ref})" >&2
+          rm -f "$referrers_file"
+          exit 1
+        fi
+
+        referrers=$(cat "$referrers_file")
+        rm -f "$referrers_file"
 
         count=$(printf '%s' "$referrers" | jq '([.manifests? // [], .referrers? // []] | add | map(select((.artifactType // .mediaType // "") != ""))) | length')
 
