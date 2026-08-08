@@ -41,7 +41,6 @@ wait-for-pipeline-turn:
       fi
 
       START_EPOCH=$(date +%s)
-      PAGE=1
       while :; do
         RUNNING=$(curl --silent --show-error --fail \
           --header "$AUTH_HEADER" \
@@ -68,7 +67,6 @@ wait-for-pipeline-turn:
 
         echo "Waiting turn: ${OLDER_ACTIVE} older pipeline(s) still active. Recheck in ${POLL_SECONDS}s."
         sleep "$POLL_SECONDS"
-        PAGE=$((PAGE + 1))
       done
 
 # ---------------------------------------------------------------------------
