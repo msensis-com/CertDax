@@ -1379,10 +1379,10 @@ publish-release-images:
         --tag "${ACME_SERVER_IMAGE}:latest" \
         "${APPROVED_ACME_SOURCE}"
 
-# Nightly hard check: scan the currently published `latest` images for
-# fixable HIGH/CRITICAL CVEs. This job is intentionally fail-fast:
-# if Trivy reports an upstream fix, the schedule turns red so the
-# patch opportunity cannot be missed.
+# Nightly patch check: scan the currently published `latest` images for
+# fixable HIGH/CRITICAL CVEs. This job is intentionally non-blocking:
+# release/build flow remains green, while findings are surfaced via logs
+# and an upserted GitLab issue notification.
 # Set up a pipeline schedule with variable NIGHTLY_CVE_PATCH_CHECK=true
 # (for example every night at 01:00). Optional override:
 #   CVE_PATCH_SCAN_TAG=latest
@@ -1450,41 +1450,112 @@ nightly-cve-patch-check:
           if [ -z "${GITLAB_TOKEN:-}" ]; then
             echo "AUTO_REBUILD_ON_PATCH=true but GITLAB_TOKEN is missing; cannot push rebuild tag." >&2
           else
-            echo "AUTO_REBUILD_ON_PATCH enabled. Creating a new rebuild release tag..."
-            git config user.email "ci@certdax"
-            git config user.name "CertDax CI"
-            git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
-            git fetch origin --tags --prune
+            if (
+              set -eu
+              echo "AUTO_REBUILD_ON_PATCH enabled. Creating a new rebuild release tag..."
+              git config user.email "ci@certdax"
+              git config user.name "CertDax CI"
+              git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+              git fetch origin --tags --prune
 
-            LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
-            if [ -n "$LATEST" ]; then
-              MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
-              MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
-              PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
-              NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+              LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+              if [ -n "$LATEST" ]; then
+                MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+                MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+                PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+                NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+              else
+                MAJOR=0
+                MINOR=1
+                PATCH=0
+                NEW="v0.1.0"
+              fi
+
+              while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
+                PATCH=$((PATCH + 1))
+                NEW="v${MAJOR}.${MINOR}.${PATCH}"
+              done
+
+              git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
+              git push origin "$NEW"
+              echo "Pushed rebuild tag: $NEW"
+            ); then
+              echo "Auto rebuild tag push completed."
             else
-              MAJOR=0
-              MINOR=1
-              PATCH=0
-              NEW="v0.1.0"
+              echo "Auto rebuild tag push failed; continuing without failing pipeline."
             fi
-
-            while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
-              PATCH=$((PATCH + 1))
-              NEW="v${MAJOR}.${MINOR}.${PATCH}"
-            done
-
-            git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
-            git push origin "$NEW"
-            echo "Pushed rebuild tag: $NEW"
           fi
         fi
 
-        echo "Fixable HIGH/CRITICAL CVEs are available upstream. Failing hard so the patch round can be triggered."
-        exit 1
-      fi
+        ALERT_MSG="Nightly CVE patch check detected fixable findings: critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}."
+        echo "$ALERT_MSG"
 
-      echo "No fixable HIGH/CRITICAL CVEs found on the published latest images."
+        if [ -n "${GITLAB_TOKEN:-}" ]; then
+          if (
+            set -eu
+            TITLE="Nightly CVE alert: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable"
+            BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Auto rebuild enabled:** %s\n\nThis issue is maintained by `nightly-cve-patch-check` and stays open while nightly findings are detected.' \
+              "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}")
+
+            EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+              "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=nightly-cve-alert&state=opened" \
+              | jq -r '.[0].iid // empty')
+
+            if [ -n "$EXISTING" ]; then
+              jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, description:$d}' > /tmp/nightly-cve-alert.json
+              curl -fsSL --request PUT \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                --header "Content-Type: application/json" \
+                --data @/tmp/nightly-cve-alert.json \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+              echo "Updated nightly CVE alert issue #${EXISTING}"
+            else
+              jq -n --arg t "$TITLE" --arg d "$BODY" \
+                '{title:$t, description:$d, labels:"nightly-cve-alert,security"}' > /tmp/nightly-cve-alert.json
+              NEW_IID=$(curl -fsSL --request POST \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                --header "Content-Type: application/json" \
+                --data @/tmp/nightly-cve-alert.json \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues" | jq -r '.iid')
+              echo "Created nightly CVE alert issue #${NEW_IID}"
+            fi
+          ); then
+            echo "Nightly CVE issue notification updated."
+          else
+            echo "Nightly CVE issue notification failed; continuing without failing pipeline."
+          fi
+        else
+          echo "GITLAB_TOKEN not set; cannot upsert nightly-cve-alert issue."
+        fi
+
+        echo "NOTICE: fixable HIGH/CRITICAL CVEs detected. Job remains successful by design."
+      else
+        if [ -n "${GITLAB_TOKEN:-}" ]; then
+          if (
+            set -eu
+            EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+              "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=nightly-cve-alert&state=opened" \
+              | jq -r '.[0].iid // empty')
+            if [ -n "$EXISTING" ]; then
+              curl -fsSL --request PUT \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                --data "state_event=close" \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+              echo "Closed nightly CVE alert issue #${EXISTING} (no fixable findings)."
+            fi
+          ); then
+            :
+          else
+            echo "Closing nightly CVE alert issue failed; continuing without failing pipeline."
+          fi
+        fi
+        echo "No fixable HIGH/CRITICAL CVEs found on the published latest images."
+      fi
+  artifacts:
+    when: always
+    paths:
+      - patch-check-reports/
+    expire_in: 30 days
 
 # Publishes a machine-readable + human-readable metadata report for all
 # released images (tag + latest), including digest, release tag, commit,
