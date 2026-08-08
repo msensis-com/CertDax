@@ -22,6 +22,7 @@ import {
   ScrollText,
   Sun,
   Moon,
+  AlertTriangle,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
@@ -305,12 +306,14 @@ export default function Layout() {
                 href={updateInfo.release_url || '#'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="mb-1.5 flex items-center gap-2 px-4 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
-                title={updateInfo.security_notice || 'Security patch recommended'}
+                className="mb-1.5 flex items-start gap-2 px-4 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
+                title="Security update recommended. Service remains operational, but patching soon is advised."
+                aria-label="Security update recommended"
               >
-                <span className="w-2 h-2 rounded-full bg-rose-400 shrink-0" />
-                <span className="text-xs text-rose-400 font-medium">
-                  {updateInfo.security_notice || 'Security patch recommended'}
+                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-rose-400 shrink-0" />
+                <span className="text-xs text-rose-400 leading-tight">
+                  <span className="font-semibold block">{updateInfo.security_notice || 'Security update recommended'}</span>
+                  <span className="text-rose-300/90">Service remains operational. Please patch soon.</span>
                 </span>
               </a>
             )}
