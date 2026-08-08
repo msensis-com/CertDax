@@ -1318,7 +1318,7 @@ verify-release-attestations:
           -H 'Accept: application/vnd.oci.image.index.v1+json' \
           "https://${REGISTRY}/v2/${repo_path}/referrers/${subject_digest}")
 
-        count=$(printf '%s' "$referrers" | jq '[.manifests[]? | select((.artifactType // .mediaType // "") != "")] | length')
+        count=$(printf '%s' "$referrers" | jq '([.manifests? // [], .referrers? // []] | add | map(select((.artifactType // .mediaType // "") != ""))) | length')
 
         if [ "$count" -lt 1 ]; then
           echo "Missing attestations for ${name} (${ref})" >&2
