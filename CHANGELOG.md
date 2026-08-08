@@ -1,5 +1,23 @@
 # Changelog
 
+## v5.2.7 — 2026-08-08
+
+### ✨ Features
+- feat(ui): add english security patch tooltip message (8202885f5)
+- feat(ui): show subtle security patch hint above update notice (b89521798)
+
+### 🏗️ Chores & maintenance
+- chore(email): migrate legacy update template wording (d3b13986e)
+- chore(email): soften update alert wording in english (1d0448460)
+- ci(queue): avoid pending deadlocks and exempt nightly checks (feedc6ed8)
+- ci(security): keep nightly cve check green with alerting (fa2f27067)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.6...v5.2.7)
+
+---
+
+
 ## v5.2.6 — 2026-08-08
 
 ### 🏗️ Chores & maintenance
