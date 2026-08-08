@@ -1390,6 +1390,10 @@ publish-release-images:
 # (for example every night at 01:00). Optional override:
 #   CVE_PATCH_SCAN_TAG=latest
 #   AUTO_REBUILD_ON_PATCH=true
+# AUTO_REBUILD_ON_PATCH behavior:
+#   - Runs a local preflight rebuild + re-scan first.
+#   - Creates a new semver tag only if fixable HIGH/CRITICAL findings
+#     are cleared by that rebuild.
 nightly-cve-patch-check:
   stage: scan
   rules:
@@ -1455,7 +1459,89 @@ nightly-cve-patch-check:
           else
             if (
               set -eu
-              echo "AUTO_REBUILD_ON_PATCH enabled. Creating a new rebuild release tag..."
+              echo "AUTO_REBUILD_ON_PATCH enabled. Running preflight rebuild + re-scan before creating any tag..."
+
+              docker buildx rm nightly-precheck 2>/dev/null || true
+              docker buildx create --use --name nightly-precheck --driver docker-container
+              docker buildx inspect --bootstrap
+
+              git fetch origin --tags --prune || true
+              LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+              VERSION="${LATEST_TAG#v}"
+              if [ -z "$VERSION" ] || [ "$VERSION" = "$LATEST_TAG" ]; then
+                VERSION="0.0.0"
+              fi
+
+              CAND_SUFFIX="nightly-precheck-${CI_PIPELINE_ID}"
+              PRE_BACKEND="certdax-nightly/backend:${CAND_SUFFIX}"
+              PRE_FRONTEND="certdax-nightly/frontend:${CAND_SUFFIX}"
+              PRE_OPERATOR="certdax-nightly/operator:${CAND_SUFFIX}"
+              PRE_ACME="certdax-nightly/acme:${CAND_SUFFIX}"
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                --build-arg AGENT_VERSION=${VERSION} \
+                --build-arg APP_VERSION=${VERSION} \
+                -t "${PRE_BACKEND}" \
+                -f backend/Dockerfile .
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                -t "${PRE_FRONTEND}" \
+                frontend/
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                --build-arg OPERATOR_VERSION=${VERSION} \
+                -t "${PRE_OPERATOR}" \
+                kubernetes-operator/
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                -t "${PRE_ACME}" \
+                certdax-acme-server/
+
+              PRE_IMAGES=("${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}")
+              PRE_FIX_CRIT=0
+              PRE_FIX_HIGH=0
+              PRE_DIR="patch-check-reports/preflight"
+              mkdir -p "$PRE_DIR"
+
+              for IMG in "${PRE_IMAGES[@]}"; do
+                SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+                trivy image \
+                  --severity HIGH,CRITICAL \
+                  --ignore-unfixed \
+                  --no-progress \
+                  --format json \
+                  --output "${PRE_DIR}/${SHORT}.json" \
+                  "$IMG"
+
+                C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${PRE_DIR}/${SHORT}.json")
+                H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "${PRE_DIR}/${SHORT}.json")
+                PRE_FIX_CRIT=$((PRE_FIX_CRIT + C))
+                PRE_FIX_HIGH=$((PRE_FIX_HIGH + H))
+              done
+
+              echo "Preflight rebuild totals: fixable critical=${PRE_FIX_CRIT} high=${PRE_FIX_HIGH}"
+              if [ "$PRE_FIX_CRIT" -gt 0 ] || [ "$PRE_FIX_HIGH" -gt 0 ]; then
+                echo "Preflight rebuild did not clear fixable findings. Skipping tag creation."
+                exit 0
+              fi
+
+              echo "Preflight rebuild cleared fixable findings. Creating a new rebuild release tag..."
               git config user.email "ci@certdax"
               git config user.name "CertDax CI"
               git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
