@@ -198,6 +198,8 @@ async def check_version():
     latest = current
     update_available = False
     release_url = ""
+    security_patch_recommended = False
+    security_notice = ""
 
     if settings.UPDATE_CHECK_URL:
         try:
@@ -206,10 +208,31 @@ async def check_version():
                 resp.raise_for_status()
                 data = resp.json()
                 if data:
-                    latest_tag = data[0].get("tag_name", current)
-                    release_url = data[0].get("_links", {}).get("self", "")
+                    release = data[0]
+                    latest_tag = release.get("tag_name", current)
+                    release_url = release.get("_links", {}).get("self", "")
                     latest = latest_tag.lstrip("v")
                     update_available = _version_gt(latest, current)
+                    if update_available:
+                        # Heuristic: mark update as security-relevant when the
+                        # latest release metadata mentions CVEs/security terms.
+                        # This keeps the UI subtle for regular updates while
+                        # clearly nudging operators on likely patch releases.
+                        text = " ".join([
+                            str(release.get("name", "")),
+                            str(release.get("description", "")),
+                            str(latest_tag),
+                        ]).lower()
+                        security_keywords = (
+                            "cve",
+                            "security",
+                            "vulnerability",
+                            "patch",
+                            "hotfix",
+                        )
+                        security_patch_recommended = any(k in text for k in security_keywords)
+                        if security_patch_recommended:
+                            security_notice = "Security patch recommended"
         except Exception:
             pass
 
@@ -218,6 +241,8 @@ async def check_version():
         "latest": latest,
         "update_available": update_available,
         "release_url": release_url,
+        "security_patch_recommended": security_patch_recommended,
+        "security_notice": security_notice,
     }
     _version_cache["data"] = result
     _version_cache["expires"] = now + 3600  # cache for 1 hour
