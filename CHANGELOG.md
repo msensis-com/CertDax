@@ -1,5 +1,17 @@
 # Changelog
 
+## v5.2.6 — 2026-08-08
+
+### 🏗️ Chores & maintenance
+- ci(security): auto-tag rebuild on nightly fixable CVEs (eed2ae92e)
+- ci(security): add nightly hard-fail patch availability check (c50791a1f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v4.0.7...v5.2.6)
+
+---
+
+
 ## v4.0.7 — 2026-08-08
 
 ### 🏗️ Chores & maintenance
