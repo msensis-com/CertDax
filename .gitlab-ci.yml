@@ -1294,15 +1294,28 @@ verify-release-attestations:
         local subject_digest
         local referrers
         local count
+        local token_scope
+        local ghcr_token
 
         repo_path="${ref#${REGISTRY}/}"
         repo_path="${repo_path%%[@:]*}"
+        token_scope="repository:${repo_path}:pull"
+
+        ghcr_token=$(curl -fsSL \
+          -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
+          "https://ghcr.io/token?service=ghcr.io&scope=${token_scope}" \
+          | jq -r '.token // empty')
+
+        if [ -z "$ghcr_token" ]; then
+          echo "Unable to acquire GHCR bearer token for ${name} (${ref})" >&2
+          exit 1
+        fi
 
         if [[ "$ref" == *@sha256:* ]]; then
           subject_digest="${ref##*@}"
         else
           subject_digest=$(curl -fsSI \
-            -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
+            -H "Authorization: Bearer ${ghcr_token}" \
             -H 'Accept: application/vnd.oci.image.index.v1+json' \
             "https://${REGISTRY}/v2/${repo_path}/manifests/${ref##*:}" \
             | awk -F': ' 'BEGIN { IGNORECASE = 1 } $1 == "docker-content-digest" { gsub("\r", "", $2); print $2; exit }')
@@ -1314,7 +1327,7 @@ verify-release-attestations:
         fi
 
         referrers=$(curl -fsSL \
-          -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
+          -H "Authorization: Bearer ${ghcr_token}" \
           -H 'Accept: application/vnd.oci.image.index.v1+json' \
           "https://${REGISTRY}/v2/${repo_path}/referrers/${subject_digest}")
 
