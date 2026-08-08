@@ -1290,11 +1290,35 @@ verify-release-attestations:
       verify_attestation() {
         local ref="$1"
         local name="$2"
-        local raw
+        local repo_path
+        local subject_digest
+        local referrers
         local count
 
-        raw=$(docker buildx imagetools inspect --raw "$ref")
-        count=$(printf '%s' "$raw" | jq '[.manifests[]? | select((.annotations["vnd.docker.reference.type"] // "") == "attestation-manifest")] | length')
+        repo_path="${ref#${REGISTRY}/}"
+        repo_path="${repo_path%%[@:]*}"
+
+        if [[ "$ref" == *@sha256:* ]]; then
+          subject_digest="${ref##*@}"
+        else
+          subject_digest=$(curl -fsSI \
+            -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json' \
+            "https://${REGISTRY}/v2/${repo_path}/manifests/${ref##*:}" \
+            | awk -F': ' 'BEGIN { IGNORECASE = 1 } $1 == "docker-content-digest" { gsub("\r", "", $2); print $2; exit }')
+        fi
+
+        if [ -z "$subject_digest" ]; then
+          echo "Unable to resolve subject digest for ${name} (${ref})" >&2
+          exit 1
+        fi
+
+        referrers=$(curl -fsSL \
+          -u "$REGISTRY_USER:$REGISTRY_PASSWORD" \
+          -H 'Accept: application/vnd.oci.image.index.v1+json' \
+          "https://${REGISTRY}/v2/${repo_path}/referrers/${subject_digest}")
+
+        count=$(printf '%s' "$referrers" | jq '[.manifests[]? | select((.artifactType // .mediaType // "") != "")] | length')
 
         if [ "$count" -lt 1 ]; then
           echo "Missing attestations for ${name} (${ref})" >&2
