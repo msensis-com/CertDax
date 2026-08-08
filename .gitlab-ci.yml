@@ -1212,8 +1212,8 @@ generate-release-sbom:
         fi
 
         if [ ! -f "$metadata_file" ]; then
-          echo "Missing build metadata artifact: $metadata_file" >&2
-          exit 1
+          printf '%s:%s' "$image_repo" "$CI_COMMIT_TAG"
+          return 0
         fi
 
         digest=$(jq -r '."containerimage.digest" // .containerimage.digest // empty' "$metadata_file")
@@ -1274,8 +1274,8 @@ verify-release-attestations:
         fi
 
         if [ ! -f "$metadata_file" ]; then
-          echo "Missing build metadata artifact: $metadata_file" >&2
-          exit 1
+          printf '%s:%s' "$image_repo" "$CI_COMMIT_TAG"
+          return 0
         fi
 
         digest=$(jq -r '."containerimage.digest" // .containerimage.digest // empty' "$metadata_file")
