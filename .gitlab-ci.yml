@@ -468,7 +468,7 @@ verify-base-image-digests:
         while IFS= read -r line; do
           case "$line" in
             *" scratch"* ) continue ;;
-            *"${"* ) continue ;;
+            *'${'* ) continue ;;
             *"@sha256:"* ) continue ;;
             * )
               echo "Unpinned literal FROM in ${f}: ${line}" >&2
