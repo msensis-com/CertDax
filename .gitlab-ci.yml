@@ -1386,6 +1386,7 @@ publish-release-images:
 # Set up a pipeline schedule with variable NIGHTLY_CVE_PATCH_CHECK=true
 # (for example every night at 01:00). Optional override:
 #   CVE_PATCH_SCAN_TAG=latest
+#   AUTO_REBUILD_ON_PATCH=true
 nightly-cve-patch-check:
   stage: scan
   rules:
@@ -1445,6 +1446,40 @@ nightly-cve-patch-check:
       echo ""
       echo "Nightly patch check total: fixable critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH}"
       if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+        if [ "${AUTO_REBUILD_ON_PATCH:-false}" = "true" ]; then
+          if [ -z "${GITLAB_TOKEN:-}" ]; then
+            echo "AUTO_REBUILD_ON_PATCH=true but GITLAB_TOKEN is missing; cannot push rebuild tag." >&2
+          else
+            echo "AUTO_REBUILD_ON_PATCH enabled. Creating a new rebuild release tag..."
+            git config user.email "ci@certdax"
+            git config user.name "CertDax CI"
+            git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+            git fetch origin --tags --prune
+
+            LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+            if [ -n "$LATEST" ]; then
+              MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+              MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+              PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+              NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            else
+              MAJOR=0
+              MINOR=1
+              PATCH=0
+              NEW="v0.1.0"
+            fi
+
+            while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
+              PATCH=$((PATCH + 1))
+              NEW="v${MAJOR}.${MINOR}.${PATCH}"
+            done
+
+            git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
+            git push origin "$NEW"
+            echo "Pushed rebuild tag: $NEW"
+          fi
+        fi
+
         echo "Fixable HIGH/CRITICAL CVEs are available upstream. Failing hard so the patch round can be triggered."
         exit 1
       fi
