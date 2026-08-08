@@ -206,6 +206,104 @@ update-node-dependencies:
         echo "Node dependency updates committed and pushed."
       fi
 
+# Runs on a schedule to prune old Helm chart package versions from the
+# GitLab Helm package registry channel (`stable`) while retaining a
+# rollback window.
+#
+# Set up a pipeline schedule with variable PRUNE_HELM_CHARTS=true.
+# Example: every Monday night at 02:00 (cron):
+#   0 2 * * 1
+# Optional variable:
+#   HELM_RETAIN_VERSIONS=40   (default: 40; minimum: 1)
+prune-helm-charts:
+  stage: update-deps
+  rules:
+    - if: $PRUNE_HELM_CHARTS == "true"
+  script:
+    - |
+      set -eu
+
+      for t in curl jq sort awk; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t"; exit 1; }
+      done
+
+      if [ -z "${GITLAB_TOKEN:-}" ]; then
+        echo "GITLAB_TOKEN is required to delete package versions." >&2
+        exit 1
+      fi
+
+      RETAIN="${HELM_RETAIN_VERSIONS:-40}"
+      case "$RETAIN" in
+        ''|*[!0-9]*) echo "HELM_RETAIN_VERSIONS must be a positive integer" >&2; exit 1 ;;
+      esac
+      [ "$RETAIN" -ge 1 ] || { echo "HELM_RETAIN_VERSIONS must be >= 1" >&2; exit 1; }
+
+      TMP=$(mktemp)
+      page=1
+      while :; do
+        RESP=$(curl --silent --show-error --fail \
+          --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages?package_type=helm&per_page=100&page=${page}")
+
+        COUNT=$(printf '%s' "$RESP" | jq 'length')
+        if [ "$COUNT" -eq 0 ]; then
+          break
+        fi
+
+        printf '%s\n' "$RESP" \
+          | jq -r '.[] | [.id, .name, .version, .created_at] | @tsv' >> "$TMP"
+
+        if [ "$COUNT" -lt 100 ]; then
+          break
+        fi
+        page=$((page + 1))
+      done
+
+      if [ ! -s "$TMP" ]; then
+        echo "No Helm packages found; nothing to prune."
+        rm -f "$TMP"
+        exit 0
+      fi
+
+      TOTAL_DELETED=0
+      CHARTS=$(cut -f2 "$TMP" | sort -u)
+
+      for CHART in $CHARTS; do
+        echo ""
+        echo "=== Evaluating chart: ${CHART} ==="
+
+        CANDIDATES=$(awk -F'\t' -v c="$CHART" '$2 == c {print $3 "\t" $1}' "$TMP" \
+          | sort -V \
+          | awk -F'\t' -v keep="$RETAIN" '
+              { rows[NR] = $0 }
+              END {
+                limit = NR - keep
+                if (limit > 0) {
+                  for (i = 1; i <= limit; i++) print rows[i]
+                }
+              }
+            ')
+
+        if [ -z "$CANDIDATES" ]; then
+          echo "Keeping all versions (count <= ${RETAIN})."
+          continue
+        fi
+
+        while IFS=$'\t' read -r VERSION PKG_ID; do
+          [ -n "$PKG_ID" ] || continue
+          echo "Deleting ${CHART} ${VERSION} (package id ${PKG_ID})"
+          curl --silent --show-error --fail \
+            --request DELETE \
+            --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+            "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/${PKG_ID}" >/dev/null
+          TOTAL_DELETED=$((TOTAL_DELETED + 1))
+        done <<< "$CANDIDATES"
+      done
+
+      rm -f "$TMP"
+      echo ""
+      echo "Prune complete. Deleted package versions: ${TOTAL_DELETED}"
+
 # Scheduled job that bumps the patch version and pushes a new release
 # tag. The tag-pipeline (update-version-and-build) builds with --pull,
 # refreshing all base image layers and picking up upstream OS security
