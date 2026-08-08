@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.0.7 — 2026-08-08
+
+### 🏗️ Chores & maintenance
+- ci(queue): clean up queue gate script (54b9d99b3)
+- ci(queue): serialize pipelines with global wait gate (bd697a91d)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v4.0.6...v4.0.7)
+
+---
+
+
 ## v4.0.3 — 2026-07-13
 
 ### 🏗️ Chores & maintenance
