@@ -701,6 +701,8 @@ publish-helm-charts:
   rules:
     - if: $CI_COMMIT_TAG
   needs:
+    - job: publish-release-images
+      artifacts: false
     - job: update-version-and-build
       artifacts: false
   before_script:
