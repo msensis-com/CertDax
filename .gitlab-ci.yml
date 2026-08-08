@@ -299,6 +299,48 @@ mirror-base-images:
 
       [ $FAIL -eq 0 ] || exit 1
 
+# Runs on a schedule to refresh all pinned Dockerfile base image digests
+# and commit the changes back to the default branch.
+# Set up a pipeline schedule with variable REFRESH_BASE_IMAGE_DIGESTS=true.
+refresh-base-image-digests:
+  stage: update-deps
+  rules:
+    - if: $REFRESH_BASE_IMAGE_DIGESTS == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    - |
+      if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+      fi
+  script:
+    - |
+      set -eu
+      chmod +x tools/update-base-image-digests.sh
+      tools/update-base-image-digests.sh
+    - |
+      if git diff --quiet -- \
+        agent/Dockerfile \
+        backend/Dockerfile \
+        certdax-acme-server/Dockerfile \
+        frontend/Dockerfile \
+        kubernetes-operator/Dockerfile; then
+        echo "No base image digest updates available."
+      else
+        git add \
+          agent/Dockerfile \
+          backend/Dockerfile \
+          certdax-acme-server/Dockerfile \
+          frontend/Dockerfile \
+          kubernetes-operator/Dockerfile
+        git commit -m "chore(images): refresh pinned base image digests [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+        echo "Pinned base image digest updates committed and pushed."
+      fi
+
 # Triggers when you push a tag (e.g. v1.3.0).
 # 1. Updates version numbers in source files
 # 2. Builds and pushes multi-arch Docker images to ghcr.certdax.com
@@ -316,6 +358,54 @@ variables:
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
   ACME_SERVER_IMAGE: ghcr.certdax.com/certdax/certdax/acme-server
+
+# Guardrail: Dockerfile base image ARG pins must remain immutable digest refs.
+verify-base-image-digests:
+  stage: build
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - |
+      set -eu
+
+      check_arg_pin() {
+        local file="$1"
+        local arg_name="$2"
+        local line
+        line=$(grep -E "^ARG ${arg_name}=" "$file" || true)
+        if [ -z "$line" ]; then
+          echo "Missing ARG ${arg_name} in ${file}" >&2
+          return 1
+        fi
+        if ! printf '%s\n' "$line" | grep -Eq '@sha256:[a-f0-9]{64}$'; then
+          echo "ARG ${arg_name} in ${file} is not pinned to an immutable digest" >&2
+          return 1
+        fi
+      }
+
+      check_arg_pin agent/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin backend/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin backend/Dockerfile PYTHON_RUNTIME_IMAGE
+      check_arg_pin certdax-acme-server/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin frontend/Dockerfile NODE_BUILD_IMAGE
+      check_arg_pin frontend/Dockerfile NGINX_RUNTIME_IMAGE
+      check_arg_pin kubernetes-operator/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin kubernetes-operator/Dockerfile DISTROLESS_RUNTIME_IMAGE
+
+      # Secondary check: any literal FROM image reference must also be digest-pinned.
+      for f in agent/Dockerfile backend/Dockerfile certdax-acme-server/Dockerfile frontend/Dockerfile kubernetes-operator/Dockerfile; do
+        while IFS= read -r line; do
+          case "$line" in
+            *" scratch"* ) continue ;;
+            *"${"* ) continue ;;
+            *"@sha256:"* ) continue ;;
+            * )
+              echo "Unpinned literal FROM in ${f}: ${line}" >&2
+              exit 1 ;;
+          esac
+        done < <(grep -E '^FROM ' "$f" || true)
+      done
 
 # ---------------------------------------------------------------------------
 
@@ -448,7 +538,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
         --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
@@ -461,7 +552,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
         --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
@@ -473,7 +565,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
         --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
@@ -486,7 +579,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
         --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
@@ -1015,6 +1109,572 @@ cve-scan:
       - reports/
     expire_in: 90 days
 
+# Generate CycloneDX SBOM artifacts for all candidate release images.
+generate-release-sbom:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: update-version-and-build
+      artifacts: true
+  before_script:
+    - !reference [.install-trivy, before_script]
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      for V in BACKEND_IMAGE_REF FRONTEND_IMAGE_REF OPERATOR_IMAGE_REF ACME_SERVER_IMAGE_REF; do
+        [ -n "${!V:-}" ] || { echo "Missing required build artifact variable: $V" >&2; exit 1; }
+      done
+
+      mkdir -p sbom
+      trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_IMAGE_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_IMAGE_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_IMAGE_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_SERVER_IMAGE_REF}"
+  artifacts:
+    when: always
+    paths:
+      - sbom/
+    expire_in: 180 days
+
+# Verify provenance/SBOM attestations exist on each candidate image digest.
+verify-release-attestations:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: update-version-and-build
+      artifacts: true
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+  script:
+    - |
+      set -eu
+
+      for t in docker jq; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      : > attestation-summary.md
+      echo "# Attestation Verification" >> attestation-summary.md
+      echo "" >> attestation-summary.md
+
+      verify_attestation() {
+        local ref="$1"
+        local name="$2"
+        local raw
+        local count
+
+        raw=$(docker buildx imagetools inspect --raw "$ref")
+        count=$(printf '%s' "$raw" | jq '[.manifests[]? | select((.annotations["vnd.docker.reference.type"] // "") == "attestation-manifest")] | length')
+
+        if [ "$count" -lt 1 ]; then
+          echo "Missing attestations for ${name} (${ref})" >&2
+          exit 1
+        fi
+
+        echo "- ${name}: ${count} attestation manifest(s) present" >> attestation-summary.md
+      }
+
+      verify_attestation "${BACKEND_IMAGE_REF}" "backend"
+      verify_attestation "${FRONTEND_IMAGE_REF}" "frontend"
+      verify_attestation "${OPERATOR_IMAGE_REF}" "operator"
+      verify_attestation "${ACME_SERVER_IMAGE_REF}" "acme-server"
+  artifacts:
+    when: always
+    paths:
+      - attestation-summary.md
+    expire_in: 180 days
+
+publish-release-images:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: cve-scan
+      artifacts: true
+    - job: generate-release-sbom
+      artifacts: false
+    - job: verify-release-attestations
+      artifacts: false
+    - job: update-version-and-build
+      artifacts: false
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    - docker buildx rm publish-release 2>/dev/null || true
+    - docker buildx create --use --name publish-release --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
+    - |
+      set -eu
+
+      for V in APPROVED_BACKEND_SOURCE APPROVED_FRONTEND_SOURCE APPROVED_OPERATOR_SOURCE APPROVED_ACME_SOURCE; do
+        [ -n "${!V:-}" ] || { echo "Missing required scan artifact variable: $V" >&2; exit 1; }
+      done
+
+      ensure_release_tag_free() {
+        local repo="$1"
+        if docker buildx imagetools inspect "${repo}:${CI_COMMIT_TAG}" >/dev/null 2>&1; then
+          echo "Refusing to overwrite existing release image: ${repo}:${CI_COMMIT_TAG}" >&2
+          exit 1
+        fi
+      }
+
+      ensure_release_tag_free "$BACKEND_IMAGE"
+      ensure_release_tag_free "$FRONTEND_IMAGE"
+      ensure_release_tag_free "$OPERATOR_IMAGE"
+      ensure_release_tag_free "$ACME_SERVER_IMAGE"
+
+      docker buildx imagetools create \
+        --tag "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${BACKEND_IMAGE}:latest" \
+        "${APPROVED_BACKEND_SOURCE}"
+
+      docker buildx imagetools create \
+        --tag "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${FRONTEND_IMAGE}:latest" \
+        "${APPROVED_FRONTEND_SOURCE}"
+
+      docker buildx imagetools create \
+        --tag "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${OPERATOR_IMAGE}:latest" \
+        "${APPROVED_OPERATOR_SOURCE}"
+
+      docker buildx imagetools create \
+        --tag "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
+        --tag "${ACME_SERVER_IMAGE}:latest" \
+        "${APPROVED_ACME_SOURCE}"
+
+# Nightly patch check: scan the currently published `latest` images for
+# fixable HIGH/CRITICAL CVEs. This job is intentionally non-blocking:
+# release/build flow remains green, while findings are surfaced via logs
+# and an upserted GitLab issue notification.
+# Set up a pipeline schedule with variable NIGHTLY_CVE_PATCH_CHECK=true
+# (for example every night at 01:00). Optional override:
+#   CVE_PATCH_SCAN_TAG=latest
+#   AUTO_REBUILD_ON_PATCH=true
+# AUTO_REBUILD_ON_PATCH behavior:
+#   - Runs a local preflight rebuild + re-scan first.
+#   - Creates a new semver tag only if fixable HIGH/CRITICAL findings
+#     are cleared by that rebuild.
+nightly-cve-patch-check:
+  stage: scan
+  rules:
+    - if: $NIGHTLY_CVE_PATCH_CHECK == "true"
+  before_script:
+    - !reference [.install-trivy, before_script]
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      CHECK_TAG="${CVE_PATCH_SCAN_TAG:-latest}"
+      IMAGES=(
+        "${BACKEND_IMAGE}:${CHECK_TAG}"
+        "${FRONTEND_IMAGE}:${CHECK_TAG}"
+        "${OPERATOR_IMAGE}:${CHECK_TAG}"
+        "${ACME_SERVER_IMAGE}:${CHECK_TAG}"
+      )
+
+      REPORT_DIR=patch-check-reports
+      mkdir -p "$REPORT_DIR"
+      TOTAL_FIX_CRIT=0
+      TOTAL_FIX_HIGH=0
+
+      for IMG in "${IMAGES[@]}"; do
+        SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+        echo ""
+        echo "=== Patch check for $IMG ==="
+
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format json \
+          --output "${REPORT_DIR}/${SHORT}.json" \
+          "$IMG"
+
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format table \
+          --output "${REPORT_DIR}/${SHORT}.txt" \
+          "$IMG" || true
+
+        cat "${REPORT_DIR}/${SHORT}.txt"
+
+        FIX_CRIT=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${REPORT_DIR}/${SHORT}.json")
+        FIX_HIGH=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "${REPORT_DIR}/${SHORT}.json")
+
+        echo "${SHORT}: fixable_critical=${FIX_CRIT} fixable_high=${FIX_HIGH}"
+        TOTAL_FIX_CRIT=$((TOTAL_FIX_CRIT + FIX_CRIT))
+        TOTAL_FIX_HIGH=$((TOTAL_FIX_HIGH + FIX_HIGH))
+      done
+
+      echo ""
+      echo "Nightly patch check total: fixable critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH}"
+      if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+        if [ "${AUTO_REBUILD_ON_PATCH:-false}" = "true" ]; then
+          if [ -z "${GITLAB_TOKEN:-}" ]; then
+            echo "AUTO_REBUILD_ON_PATCH=true but GITLAB_TOKEN is missing; cannot push rebuild tag." >&2
+          else
+            if (
+              set -eu
+              echo "AUTO_REBUILD_ON_PATCH enabled. Running preflight rebuild + re-scan before creating any tag..."
+
+              docker buildx rm nightly-precheck 2>/dev/null || true
+              docker buildx create --use --name nightly-precheck --driver docker-container
+              docker buildx inspect --bootstrap
+
+              git fetch origin --tags --prune || true
+              LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+              VERSION="${LATEST_TAG#v}"
+              if [ -z "$VERSION" ] || [ "$VERSION" = "$LATEST_TAG" ]; then
+                VERSION="0.0.0"
+              fi
+
+              CAND_SUFFIX="nightly-precheck-${CI_PIPELINE_ID}"
+              PRE_BACKEND="certdax-nightly/backend:${CAND_SUFFIX}"
+              PRE_FRONTEND="certdax-nightly/frontend:${CAND_SUFFIX}"
+              PRE_OPERATOR="certdax-nightly/operator:${CAND_SUFFIX}"
+              PRE_ACME="certdax-nightly/acme:${CAND_SUFFIX}"
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                --build-arg AGENT_VERSION=${VERSION} \
+                --build-arg APP_VERSION=${VERSION} \
+                -t "${PRE_BACKEND}" \
+                -f backend/Dockerfile .
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                -t "${PRE_FRONTEND}" \
+                frontend/
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                --build-arg OPERATOR_VERSION=${VERSION} \
+                -t "${PRE_OPERATOR}" \
+                kubernetes-operator/
+
+              docker buildx build \
+                --pull \
+                --no-cache \
+                --provenance=false \
+                --load \
+                -t "${PRE_ACME}" \
+                certdax-acme-server/
+
+              PRE_IMAGES=("${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}")
+              PRE_FIX_CRIT=0
+              PRE_FIX_HIGH=0
+              PRE_DIR="patch-check-reports/preflight"
+              mkdir -p "$PRE_DIR"
+
+              for IMG in "${PRE_IMAGES[@]}"; do
+                SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+                trivy image \
+                  --severity HIGH,CRITICAL \
+                  --ignore-unfixed \
+                  --no-progress \
+                  --format json \
+                  --output "${PRE_DIR}/${SHORT}.json" \
+                  "$IMG"
+
+                C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${PRE_DIR}/${SHORT}.json")
+                H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "${PRE_DIR}/${SHORT}.json")
+                PRE_FIX_CRIT=$((PRE_FIX_CRIT + C))
+                PRE_FIX_HIGH=$((PRE_FIX_HIGH + H))
+              done
+
+              echo "Preflight rebuild totals: fixable critical=${PRE_FIX_CRIT} high=${PRE_FIX_HIGH}"
+              if [ "$PRE_FIX_CRIT" -gt 0 ] || [ "$PRE_FIX_HIGH" -gt 0 ]; then
+                echo "Preflight rebuild did not clear fixable findings. Skipping tag creation."
+                exit 0
+              fi
+
+              echo "Preflight rebuild cleared fixable findings. Creating a new rebuild release tag..."
+              git config user.email "ci@certdax"
+              git config user.name "CertDax CI"
+              git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+              git fetch origin --tags --prune
+
+              LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+              if [ -n "$LATEST" ]; then
+                MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+                MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+                PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+                NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+              else
+                MAJOR=0
+                MINOR=1
+                PATCH=0
+                NEW="v0.1.0"
+              fi
+
+              while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
+                PATCH=$((PATCH + 1))
+                NEW="v${MAJOR}.${MINOR}.${PATCH}"
+              done
+
+              git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
+              git push origin "$NEW"
+              echo "Pushed rebuild tag: $NEW"
+            ); then
+              echo "Auto rebuild tag push completed."
+            else
+              echo "Auto rebuild tag push failed; continuing without failing pipeline."
+            fi
+          fi
+        fi
+
+        ALERT_MSG="Nightly CVE patch check detected fixable findings: critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}."
+        echo "$ALERT_MSG"
+
+        if [ -n "${GITLAB_TOKEN:-}" ]; then
+          if (
+            set -eu
+            TITLE="Nightly CVE alert: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable"
+            BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Auto rebuild enabled:** %s\n\nThis issue is maintained by `nightly-cve-patch-check` and stays open while nightly findings are detected.' \
+              "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}")
+
+            EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+              "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=nightly-cve-alert&state=opened" \
+              | jq -r '.[0].iid // empty')
+
+            if [ -n "$EXISTING" ]; then
+              jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, description:$d}' > /tmp/nightly-cve-alert.json
+              curl -fsSL --request PUT \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                --header "Content-Type: application/json" \
+                --data @/tmp/nightly-cve-alert.json \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+              echo "Updated nightly CVE alert issue #${EXISTING}"
+            else
+              jq -n --arg t "$TITLE" --arg d "$BODY" \
+                '{title:$t, description:$d, labels:"nightly-cve-alert,security"}' > /tmp/nightly-cve-alert.json
+              NEW_IID=$(curl -fsSL --request POST \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                --header "Content-Type: application/json" \
+                --data @/tmp/nightly-cve-alert.json \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues" | jq -r '.iid')
+              echo "Created nightly CVE alert issue #${NEW_IID}"
+            fi
+          ); then
+            echo "Nightly CVE issue notification updated."
+          else
+            echo "Nightly CVE issue notification failed; continuing without failing pipeline."
+          fi
+        else
+          echo "GITLAB_TOKEN not set; cannot upsert nightly-cve-alert issue."
+        fi
+
+        echo "NOTICE: fixable HIGH/CRITICAL CVEs detected. Job remains successful by design."
+      else
+        if [ -n "${GITLAB_TOKEN:-}" ]; then
+          if (
+            set -eu
+            EXISTING=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+              "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues?labels=nightly-cve-alert&state=opened" \
+              | jq -r '.[0].iid // empty')
+            if [ -n "$EXISTING" ]; then
+              curl -fsSL --request PUT \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                --data "state_event=close" \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/issues/${EXISTING}" >/dev/null
+              echo "Closed nightly CVE alert issue #${EXISTING} (no fixable findings)."
+            fi
+          ); then
+            :
+          else
+            echo "Closing nightly CVE alert issue failed; continuing without failing pipeline."
+          fi
+        fi
+        echo "No fixable HIGH/CRITICAL CVEs found on the published latest images."
+      fi
+  artifacts:
+    when: always
+    paths:
+      - patch-check-reports/
+    expire_in: 30 days
+
+# Publishes a machine-readable + human-readable metadata report for all
+# released images (tag + latest), including digest, release tag, commit,
+# and pipeline context. This is the canonical source for release metadata
+# when registry APIs omit fields like revision/created_at/total_size.
+publish-release-metadata:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: publish-release-images
+      artifacts: false
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    - docker buildx rm release-metadata 2>/dev/null || true
+    - docker buildx create --use --name release-metadata --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
+    - |
+      set -eu
+
+      RELEASED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+      get_digest() {
+        local ref="$1"
+        docker buildx imagetools inspect "$ref" | awk '/^Digest:/ {print $2; exit}'
+      }
+
+      BACKEND_TAG_REF="${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+      FRONTEND_TAG_REF="${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+      OPERATOR_TAG_REF="${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+      ACME_TAG_REF="${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+
+      BACKEND_LATEST_REF="${BACKEND_IMAGE}:latest"
+      FRONTEND_LATEST_REF="${FRONTEND_IMAGE}:latest"
+      OPERATOR_LATEST_REF="${OPERATOR_IMAGE}:latest"
+      ACME_LATEST_REF="${ACME_SERVER_IMAGE}:latest"
+
+      BACKEND_TAG_DIGEST=$(get_digest "$BACKEND_TAG_REF")
+      FRONTEND_TAG_DIGEST=$(get_digest "$FRONTEND_TAG_REF")
+      OPERATOR_TAG_DIGEST=$(get_digest "$OPERATOR_TAG_REF")
+      ACME_TAG_DIGEST=$(get_digest "$ACME_TAG_REF")
+
+      BACKEND_LATEST_DIGEST=$(get_digest "$BACKEND_LATEST_REF")
+      FRONTEND_LATEST_DIGEST=$(get_digest "$FRONTEND_LATEST_REF")
+      OPERATOR_LATEST_DIGEST=$(get_digest "$OPERATOR_LATEST_REF")
+      ACME_LATEST_DIGEST=$(get_digest "$ACME_LATEST_REF")
+
+      cat > release-image-metadata.json <<EOF
+      {
+        "project": "${CI_PROJECT_PATH}",
+        "release_tag": "${CI_COMMIT_TAG}",
+        "commit_sha": "${CI_COMMIT_SHA}",
+        "pipeline_id": "${CI_PIPELINE_ID}",
+        "pipeline_url": "${CI_PIPELINE_URL}",
+        "released_at_utc": "${RELEASED_AT}",
+        "images": [
+          {
+            "name": "backend",
+            "tag_ref": "${BACKEND_TAG_REF}",
+            "tag_digest": "${BACKEND_TAG_DIGEST}",
+            "latest_ref": "${BACKEND_LATEST_REF}",
+            "latest_digest": "${BACKEND_LATEST_DIGEST}"
+          },
+          {
+            "name": "frontend",
+            "tag_ref": "${FRONTEND_TAG_REF}",
+            "tag_digest": "${FRONTEND_TAG_DIGEST}",
+            "latest_ref": "${FRONTEND_LATEST_REF}",
+            "latest_digest": "${FRONTEND_LATEST_DIGEST}"
+          },
+          {
+            "name": "operator",
+            "tag_ref": "${OPERATOR_TAG_REF}",
+            "tag_digest": "${OPERATOR_TAG_DIGEST}",
+            "latest_ref": "${OPERATOR_LATEST_REF}",
+            "latest_digest": "${OPERATOR_LATEST_DIGEST}"
+          },
+          {
+            "name": "acme-server",
+            "tag_ref": "${ACME_TAG_REF}",
+            "tag_digest": "${ACME_TAG_DIGEST}",
+            "latest_ref": "${ACME_LATEST_REF}",
+            "latest_digest": "${ACME_LATEST_DIGEST}"
+          }
+        ]
+      }
+      EOF
+
+      cat > release-image-metadata.md <<EOF
+      # Release Image Metadata
+
+      - Project: ${CI_PROJECT_PATH}
+      - Release tag: ${CI_COMMIT_TAG}
+      - Commit: ${CI_COMMIT_SHA}
+      - Pipeline: ${CI_PIPELINE_URL}
+      - Released at (UTC): ${RELEASED_AT}
+
+      | Image | Tag ref | Tag digest | Latest ref | Latest digest |
+      |---|---|---|---|---|
+      | backend | ${BACKEND_TAG_REF} | ${BACKEND_TAG_DIGEST} | ${BACKEND_LATEST_REF} | ${BACKEND_LATEST_DIGEST} |
+      | frontend | ${FRONTEND_TAG_REF} | ${FRONTEND_TAG_DIGEST} | ${FRONTEND_LATEST_REF} | ${FRONTEND_LATEST_DIGEST} |
+      | operator | ${OPERATOR_TAG_REF} | ${OPERATOR_TAG_DIGEST} | ${OPERATOR_LATEST_REF} | ${OPERATOR_LATEST_DIGEST} |
+      | acme-server | ${ACME_TAG_REF} | ${ACME_TAG_DIGEST} | ${ACME_LATEST_REF} | ${ACME_LATEST_DIGEST} |
+      EOF
+  artifacts:
+    when: always
+    paths:
+      - release-image-metadata.json
+      - release-image-metadata.md
+    expire_in: 180 days
+
+# Publishes the Trivy CVE badge + HTML report to the dedicated `cve-report`
+# branch (served at cve.certdax.com) ONLY after the release images have
+# actually been published. This guarantees the public CVE report always
+# reflects live, released packages — never a blocked or candidate build.
+# The report/badge files themselves are produced by `cve-scan` and passed
+# in as artifacts.
+publish-cve-report:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: publish-release-images
+      artifacts: false
+    - job: cve-scan
+      artifacts: true
+  script:
+    - |
+      set -eu
+
+      if [ ! -f cve-badge.svg ] || [ ! -f cve-report.html ]; then
+        echo "CVE badge/report artifacts not found — nothing to publish." >&2
+        exit 1
+      fi
+
+      # Publish to a dedicated `cve-report` branch so the files are served by
+      # GitLab raw URLs with the correct Content-Type (image/svg+xml,
+      # text/html). The Generic Package Registry forces
+      # `application/octet-stream` + `Content-Disposition: attachment`,
+      # which prevents inline rendering as a project badge.
+      TMP_BADGES=$(mktemp -d)
+      AUTH_REMOTE="https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+      if git ls-remote --exit-code --heads "$AUTH_REMOTE" cve-report >/dev/null 2>&1; then
+        git clone --quiet --branch cve-report --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+      else
+        git clone --quiet --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+        ( cd "$TMP_BADGES" && git checkout --orphan cve-report && git rm -rf . >/dev/null 2>&1 || true )
+      fi
+      cp cve-badge.svg cve-report.html "$TMP_BADGES/"
+      (
+        cd "$TMP_BADGES"
+        git -c user.email="ci@certdax" -c user.name="CertDax CI" add cve-badge.svg cve-report.html
+        if git -c user.email="ci@certdax" -c user.name="CertDax CI" diff --cached --quiet; then
+          echo "No badge changes to publish."
+        else
+          git -c user.email="ci@certdax" -c user.name="CertDax CI" \
+            commit -m "ci(cve-report): publish CVE badge + report for ${CI_COMMIT_TAG} [skip ci]"
+          git push origin cve-report
+        fi
+      )
+      rm -rf "$TMP_BADGES"
+
+      echo "Badge:  https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/cve-report/cve-badge.svg"
+      echo "Report: https://${CI_SERVER_HOST}/${CI_PROJECT_PATH}/-/raw/cve-report/cve-report.html"
 create-release:
   stage: release
   rules:

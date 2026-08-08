@@ -1,7 +1,9 @@
 ARG BASE_REGISTRY=docker.io/library
+ARG GOLANG_BUILDER_IMAGE=golang:1.26-alpine@sha256:0178a641fbb4858c5f1b48e34bdaabe0350a330a1b1149aabd498d0699ff5fb2
+ARG PYTHON_RUNTIME_IMAGE=python:3.13-slim@sha256:9662417aace5ae7b8e2609cce472b72a8958e134ba372808abe9cc1a0c0125e6
 # Stage 1: Build agent binaries for all architectures
 # Always run on the build machine (amd64) — Go cross-compiles natively, no QEMU needed
-FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.26-alpine AS agent-builder
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/${GOLANG_BUILDER_IMAGE} AS agent-builder
 
 RUN apk upgrade --no-cache
 
@@ -22,7 +24,7 @@ RUN CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.vers
     printf '%s' "${AGENT_VERSION}" > /out/VERSION
 
 # Stage 2: Backend application
-FROM ${BASE_REGISTRY}/python:3.13-slim
+FROM ${BASE_REGISTRY}/${PYTHON_RUNTIME_IMAGE}
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_DISABLE_PIP_VERSION_CHECK=1
