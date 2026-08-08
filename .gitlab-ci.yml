@@ -322,7 +322,7 @@ rebuild-images:
     - git config user.name "CertDax CI"
     - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     - git fetch origin --tags --prune
-    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    - git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
   script:
     - |
       set -eu
@@ -410,6 +410,8 @@ mirror-base-images:
 #   REGISTRY_PASSWORD — Password/token for ghcr.certdax.com
 
 variables:
+  # Explicit branch used by release/sync jobs when writing back commits.
+  RELEASE_TARGET_BRANCH: main
   REGISTRY: ghcr.certdax.com
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
@@ -436,7 +438,10 @@ sync-to-default-branch:
 
       # Resolve the commit the tag points to (CI checks out a detached HEAD).
       TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
-      DEFAULT="$CI_DEFAULT_BRANCH"
+      DEFAULT="$RELEASE_TARGET_BRANCH"
+
+      # Keep target branch ref fresh before merge ancestry checks.
+      git fetch origin "$DEFAULT" --prune
 
       # Discard any persistent-runner state on the local default branch
       # (shell executors keep a workdir between jobs, so an older bump
@@ -479,7 +484,7 @@ update-version-and-build:
     # Always trust origin as the source of truth — shell-executor
     # runners keep workdir state between jobs, which can leave the
     # local default branch diverged from origin after a previous tag.
-    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    - git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
     # Login to GitLab container registry (push destination)
     - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
     # Login to Docker Hub (pull source) — lifts anonymous rate limit
@@ -650,15 +655,15 @@ update-version-and-build:
       else
         git commit -m "Set version to ${CI_COMMIT_TAG} [skip ci]"
         # A parallel pipeline (e.g. on the same branch) may have advanced
-        # origin/$CI_DEFAULT_BRANCH while this multi-arch build was running.
+        # origin/$RELEASE_TARGET_BRANCH while this multi-arch build was running.
         # Rebase on top and retry a few times before giving up.
         for attempt in 1 2 3 4 5; do
-          if git push origin "$CI_DEFAULT_BRANCH"; then
+          if git push origin "$RELEASE_TARGET_BRANCH"; then
             break
           fi
-          echo "Push rejected (attempt $attempt); rebasing on latest origin/$CI_DEFAULT_BRANCH and retrying..."
-          git fetch origin "$CI_DEFAULT_BRANCH"
-          git rebase "origin/$CI_DEFAULT_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+          echo "Push rejected (attempt $attempt); rebasing on latest origin/$RELEASE_TARGET_BRANCH and retrying..."
+          git fetch origin "$RELEASE_TARGET_BRANCH"
+          git rebase "origin/$RELEASE_TARGET_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
           if [ "$attempt" = "5" ]; then
             echo "Failed to push version bump after 5 attempts." >&2
             exit 1
@@ -714,10 +719,10 @@ publish-helm-charts:
     - git config user.name "CertDax CI"
     - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
     # update-version-and-build pushes the auto-bumped chart `version` and
-    # `appVersion` to the default branch. Check that branch out so the
+    # `appVersion` to the release target branch. Check that branch out so the
     # packaged charts contain the canonical Chart.yaml values.
-    - git fetch origin "$CI_DEFAULT_BRANCH"
-    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    - git fetch origin "$RELEASE_TARGET_BRANCH"
+    - git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
   script:
     - |
       set -eu
@@ -1487,9 +1492,9 @@ create-release:
         exit 1
       fi
 
-      # --- Prepend the generated notes to CHANGELOG.md and commit back to the default branch ---
-      git fetch origin "$CI_DEFAULT_BRANCH"
-      git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+      # --- Prepend the generated notes to CHANGELOG.md and commit back to the release target branch ---
+      git fetch origin "$RELEASE_TARGET_BRANCH"
+      git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
 
       DATE=$(date -u +%Y-%m-%d)
       NEW_ENTRY=$(mktemp)
@@ -1528,12 +1533,12 @@ create-release:
       else
         git commit -m "docs(changelog): ${TAG} [skip ci]"
         for attempt in 1 2 3 4 5; do
-          if git push origin "$CI_DEFAULT_BRANCH"; then
+          if git push origin "$RELEASE_TARGET_BRANCH"; then
             break
           fi
-          echo "Push rejected (attempt $attempt); rebasing on latest origin/$CI_DEFAULT_BRANCH and retrying..."
-          git fetch origin "$CI_DEFAULT_BRANCH"
-          git rebase "origin/$CI_DEFAULT_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+          echo "Push rejected (attempt $attempt); rebasing on latest origin/$RELEASE_TARGET_BRANCH and retrying..."
+          git fetch origin "$RELEASE_TARGET_BRANCH"
+          git rebase "origin/$RELEASE_TARGET_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
           if [ "$attempt" = "5" ]; then
             echo "Failed to push CHANGELOG after 5 attempts." >&2
             exit 1
