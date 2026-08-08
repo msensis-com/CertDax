@@ -7,14 +7,22 @@ stages:
   - release
   - cleanup
 
-# Global pipeline queue gate. Every pipeline enters this stage first and
-# waits until all older running/pending pipelines in this project are done.
-# This prevents overlapping pipelines and enforces strict FIFO behavior.
+# Global pipeline queue gate. Most pipelines enter this stage first and
+# wait until older running pipelines in this project are done.
+# NOTE: we intentionally do not wait on older *pending* pipelines because
+# that can deadlock on single-runner setups (newer queue job occupies the
+# runner while waiting for an older pending pipeline that cannot start).
+# Nightly CVE schedule checks are exempt so alerting is not delayed by
+# long-running release pipelines.
 # Optional variables:
 #   PIPELINE_QUEUE_POLL_SECONDS=20  (minimum 5)
 #   PIPELINE_QUEUE_TIMEOUT_SECONDS=28800  (8 hours)
 wait-for-pipeline-turn:
   stage: queue
+  rules:
+    - if: $NIGHTLY_CVE_PATCH_CHECK == "true"
+      when: never
+    - when: on_success
   script:
     - |
       set -eu
@@ -47,25 +55,20 @@ wait-for-pipeline-turn:
           "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines?status=running&per_page=100" \
           | jq "[.[] | select(.id < ${CI_PIPELINE_ID})] | length")
 
-        PENDING=$(curl --silent --show-error --fail \
-          --header "$AUTH_HEADER" \
-          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines?status=pending&per_page=100" \
-          | jq "[.[] | select(.id < ${CI_PIPELINE_ID})] | length")
-
-        OLDER_ACTIVE=$((RUNNING + PENDING))
-        if [ "$OLDER_ACTIVE" -eq 0 ]; then
-          echo "Queue clear: no older active pipelines. Continuing pipeline ${CI_PIPELINE_ID}."
+        OLDER_RUNNING="$RUNNING"
+        if [ "$OLDER_RUNNING" -eq 0 ]; then
+          echo "Queue clear: no older running pipelines. Continuing pipeline ${CI_PIPELINE_ID}."
           break
         fi
 
         NOW_EPOCH=$(date +%s)
         ELAPSED=$((NOW_EPOCH - START_EPOCH))
         if [ "$ELAPSED" -ge "$TIMEOUT_SECONDS" ]; then
-          echo "Timed out after ${ELAPSED}s waiting for ${OLDER_ACTIVE} older pipeline(s)." >&2
+          echo "Timed out after ${ELAPSED}s waiting for ${OLDER_RUNNING} older running pipeline(s)." >&2
           exit 1
         fi
 
-        echo "Waiting turn: ${OLDER_ACTIVE} older pipeline(s) still active. Recheck in ${POLL_SECONDS}s."
+        echo "Waiting turn: ${OLDER_RUNNING} older running pipeline(s) still active. Recheck in ${POLL_SECONDS}s."
         sleep "$POLL_SECONDS"
       done
 
