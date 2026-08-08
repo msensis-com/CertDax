@@ -582,6 +582,50 @@ def _migrate_db():
                     "ALTER TABLE email_templates ADD COLUMN recipient_user_ids TEXT"
                 ))
 
+            # Keep DB-stored template overrides aligned with the updated
+            # subtle English tone, but only when an override still exactly
+            # matches the previous built-in default text. This avoids
+            # overwriting intentionally customized operator/admin content.
+            template_copy_migrations = [
+                {
+                    "key": "operator_outdated",
+                    "old_subject": "Kubernetes Operator '{{operator_name}}' requires an update",
+                    "new_subject": "Kubernetes Operator '{{operator_name}}' should be updated",
+                    "old_tail": "Please update your Kubernetes Operator to maintain compatibility with CertDax.",
+                    "new_tail": "Your environment remains operational, but updating soon is recommended to maintain compatibility and receive security fixes.",
+                },
+                {
+                    "key": "new_version_available",
+                    "old_subject": "CertDax {{latest_version}} is available",
+                    "new_subject": "CertDax {{latest_version}} is available (update recommended)",
+                    "old_tail": "Update your CertDax installation to get the latest features and security fixes.",
+                    "new_tail": "Your environment remains operational. Updating soon is recommended to receive the latest features and security fixes.",
+                },
+            ]
+
+            for m in template_copy_migrations:
+                row = conn.execute(
+                    text(
+                        "SELECT id, subject, body_html FROM email_templates WHERE template_key = :k LIMIT 1"
+                    ),
+                    {"k": m["key"]},
+                ).first()
+                if not row:
+                    continue
+
+                current_subject = row[1] or ""
+                current_body = row[2] or ""
+                if current_subject != m["old_subject"] or m["old_tail"] not in current_body:
+                    continue
+
+                updated_body = current_body.replace(m["old_tail"], m["new_tail"])
+                conn.execute(
+                    text(
+                        "UPDATE email_templates SET subject = :s, body_html = :b WHERE id = :id"
+                    ),
+                    {"s": m["new_subject"], "b": updated_body, "id": row[0]},
+                )
+
     # --- Audit log table ---
     if "audit_logs" not in existing_tables:
         if _is_sqlite:
