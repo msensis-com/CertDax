@@ -1379,6 +1379,78 @@ publish-release-images:
         --tag "${ACME_SERVER_IMAGE}:latest" \
         "${APPROVED_ACME_SOURCE}"
 
+# Nightly hard check: scan the currently published `latest` images for
+# fixable HIGH/CRITICAL CVEs. This job is intentionally fail-fast:
+# if Trivy reports an upstream fix, the schedule turns red so the
+# patch opportunity cannot be missed.
+# Set up a pipeline schedule with variable NIGHTLY_CVE_PATCH_CHECK=true
+# (for example every night at 01:00). Optional override:
+#   CVE_PATCH_SCAN_TAG=latest
+nightly-cve-patch-check:
+  stage: scan
+  rules:
+    - if: $NIGHTLY_CVE_PATCH_CHECK == "true"
+  before_script:
+    - !reference [.install-trivy, before_script]
+    - docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      CHECK_TAG="${CVE_PATCH_SCAN_TAG:-latest}"
+      IMAGES=(
+        "${BACKEND_IMAGE}:${CHECK_TAG}"
+        "${FRONTEND_IMAGE}:${CHECK_TAG}"
+        "${OPERATOR_IMAGE}:${CHECK_TAG}"
+        "${ACME_SERVER_IMAGE}:${CHECK_TAG}"
+      )
+
+      REPORT_DIR=patch-check-reports
+      mkdir -p "$REPORT_DIR"
+      TOTAL_FIX_CRIT=0
+      TOTAL_FIX_HIGH=0
+
+      for IMG in "${IMAGES[@]}"; do
+        SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+        echo ""
+        echo "=== Patch check for $IMG ==="
+
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format json \
+          --output "${REPORT_DIR}/${SHORT}.json" \
+          "$IMG"
+
+        trivy image \
+          --severity HIGH,CRITICAL \
+          --ignore-unfixed \
+          --no-progress \
+          --format table \
+          --output "${REPORT_DIR}/${SHORT}.txt" \
+          "$IMG" || true
+
+        cat "${REPORT_DIR}/${SHORT}.txt"
+
+        FIX_CRIT=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${REPORT_DIR}/${SHORT}.json")
+        FIX_HIGH=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "${REPORT_DIR}/${SHORT}.json")
+
+        echo "${SHORT}: fixable_critical=${FIX_CRIT} fixable_high=${FIX_HIGH}"
+        TOTAL_FIX_CRIT=$((TOTAL_FIX_CRIT + FIX_CRIT))
+        TOTAL_FIX_HIGH=$((TOTAL_FIX_HIGH + FIX_HIGH))
+      done
+
+      echo ""
+      echo "Nightly patch check total: fixable critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH}"
+      if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+        echo "Fixable HIGH/CRITICAL CVEs are available upstream. Failing hard so the patch round can be triggered."
+        exit 1
+      fi
+
+      echo "No fixable HIGH/CRITICAL CVEs found on the published latest images."
+
 # Publishes a machine-readable + human-readable metadata report for all
 # released images (tag + latest), including digest, release tag, commit,
 # and pipeline context. This is the canonical source for release metadata
