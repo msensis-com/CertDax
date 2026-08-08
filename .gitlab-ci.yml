@@ -1194,15 +1194,44 @@ generate-release-sbom:
       set -eu
       export PATH="$HOME/.local/bin:$PATH"
 
-      for V in BACKEND_IMAGE_REF FRONTEND_IMAGE_REF OPERATOR_IMAGE_REF ACME_SERVER_IMAGE_REF; do
-        [ -n "${!V:-}" ] || { echo "Missing required build artifact variable: $V" >&2; exit 1; }
-      done
-
       mkdir -p sbom
-      trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_IMAGE_REF}"
-      trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_IMAGE_REF}"
-      trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_IMAGE_REF}"
-      trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_SERVER_IMAGE_REF}"
+      # Keep artifact upload stable even if the job fails before scans run.
+      : > sbom/.keep
+
+      resolve_ref() {
+        local explicit_ref="$1"
+        local metadata_file="$2"
+        local image_repo="$3"
+        local digest
+
+        if [ -n "$explicit_ref" ]; then
+          printf '%s' "$explicit_ref"
+          return 0
+        fi
+
+        if [ ! -f "$metadata_file" ]; then
+          echo "Missing build metadata artifact: $metadata_file" >&2
+          exit 1
+        fi
+
+        digest=$(jq -r '."containerimage.digest" // .containerimage.digest // empty' "$metadata_file")
+        if [ -z "$digest" ]; then
+          echo "Missing container digest in $metadata_file" >&2
+          exit 1
+        fi
+
+        printf '%s@%s' "$image_repo" "$digest"
+      }
+
+      BACKEND_REF=$(resolve_ref "${BACKEND_IMAGE_REF:-}" backend-image-metadata.json "${BACKEND_IMAGE}")
+      FRONTEND_REF=$(resolve_ref "${FRONTEND_IMAGE_REF:-}" frontend-image-metadata.json "${FRONTEND_IMAGE}")
+      OPERATOR_REF=$(resolve_ref "${OPERATOR_IMAGE_REF:-}" operator-image-metadata.json "${OPERATOR_IMAGE}")
+      ACME_REF=$(resolve_ref "${ACME_SERVER_IMAGE_REF:-}" acme-image-metadata.json "${ACME_SERVER_IMAGE}")
+
+      trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
   artifacts:
     when: always
     paths:
@@ -1231,6 +1260,31 @@ verify-release-attestations:
       echo "# Attestation Verification" >> attestation-summary.md
       echo "" >> attestation-summary.md
 
+      resolve_ref() {
+        local explicit_ref="$1"
+        local metadata_file="$2"
+        local image_repo="$3"
+        local digest
+
+        if [ -n "$explicit_ref" ]; then
+          printf '%s' "$explicit_ref"
+          return 0
+        fi
+
+        if [ ! -f "$metadata_file" ]; then
+          echo "Missing build metadata artifact: $metadata_file" >&2
+          exit 1
+        fi
+
+        digest=$(jq -r '."containerimage.digest" // .containerimage.digest // empty' "$metadata_file")
+        if [ -z "$digest" ]; then
+          echo "Missing container digest in $metadata_file" >&2
+          exit 1
+        fi
+
+        printf '%s@%s' "$image_repo" "$digest"
+      }
+
       verify_attestation() {
         local ref="$1"
         local name="$2"
@@ -1248,10 +1302,15 @@ verify-release-attestations:
         echo "- ${name}: ${count} attestation manifest(s) present" >> attestation-summary.md
       }
 
-      verify_attestation "${BACKEND_IMAGE_REF}" "backend"
-      verify_attestation "${FRONTEND_IMAGE_REF}" "frontend"
-      verify_attestation "${OPERATOR_IMAGE_REF}" "operator"
-      verify_attestation "${ACME_SERVER_IMAGE_REF}" "acme-server"
+      BACKEND_REF=$(resolve_ref "${BACKEND_IMAGE_REF:-}" backend-image-metadata.json "${BACKEND_IMAGE}")
+      FRONTEND_REF=$(resolve_ref "${FRONTEND_IMAGE_REF:-}" frontend-image-metadata.json "${FRONTEND_IMAGE}")
+      OPERATOR_REF=$(resolve_ref "${OPERATOR_IMAGE_REF:-}" operator-image-metadata.json "${OPERATOR_IMAGE}")
+      ACME_REF=$(resolve_ref "${ACME_SERVER_IMAGE_REF:-}" acme-image-metadata.json "${ACME_SERVER_IMAGE}")
+
+      verify_attestation "${BACKEND_REF}" "backend"
+      verify_attestation "${FRONTEND_REF}" "frontend"
+      verify_attestation "${OPERATOR_REF}" "operator"
+      verify_attestation "${ACME_REF}" "acme-server"
   artifacts:
     when: always
     paths:
