@@ -504,6 +504,7 @@ update-version-and-build:
     - |
       set -eu
       CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
+      BUILD_DATE_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
       for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
         if docker buildx imagetools inspect "${IMG}:${CI_COMMIT_TAG}" >/dev/null 2>&1; then
           echo "Refusing to overwrite existing release image: ${IMG}:${CI_COMMIT_TAG}" >&2
@@ -567,6 +568,7 @@ update-version-and-build:
     - |
       VERSION="${CI_COMMIT_TAG#v}"
       CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
+      BUILD_DATE_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
@@ -577,6 +579,12 @@ update-version-and-build:
         --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
         --build-arg AGENT_VERSION=${VERSION} \
         --build-arg APP_VERSION=${VERSION} \
+        --label org.opencontainers.image.title=certdax-backend \
+        --label org.opencontainers.image.version=${VERSION} \
+        --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+        --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+        --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+        --label org.opencontainers.image.url=${CI_PROJECT_URL} \
         -t "${BACKEND_IMAGE}:${CANDIDATE_TAG}" \
         -f backend/Dockerfile . &
       BACKEND_PID=$!
@@ -589,6 +597,12 @@ update-version-and-build:
         --metadata-file frontend-image-metadata.json \
         --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
         --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
+        --label org.opencontainers.image.title=certdax-frontend \
+        --label org.opencontainers.image.version=${VERSION} \
+        --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+        --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+        --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+        --label org.opencontainers.image.url=${CI_PROJECT_URL} \
         -t "${FRONTEND_IMAGE}:${CANDIDATE_TAG}" \
         frontend/ &
       FRONTEND_PID=$!
@@ -602,6 +616,12 @@ update-version-and-build:
         --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
         --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
         --build-arg OPERATOR_VERSION=${VERSION} \
+        --label org.opencontainers.image.title=certdax-operator \
+        --label org.opencontainers.image.version=${VERSION} \
+        --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+        --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+        --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+        --label org.opencontainers.image.url=${CI_PROJECT_URL} \
         -t "${OPERATOR_IMAGE}:${CANDIDATE_TAG}" \
         kubernetes-operator/ &
       OPERATOR_PID=$!
@@ -614,6 +634,12 @@ update-version-and-build:
         --metadata-file acme-image-metadata.json \
         --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
         --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
+        --label org.opencontainers.image.title=certdax-acme-server \
+        --label org.opencontainers.image.version=${VERSION} \
+        --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+        --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+        --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+        --label org.opencontainers.image.url=${CI_PROJECT_URL} \
         -t "${ACME_SERVER_IMAGE}:${CANDIDATE_TAG}" \
         certdax-acme-server/ &
       ACME_PID=$!
@@ -1289,6 +1315,117 @@ publish-release-images:
         --tag "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
         --tag "${ACME_SERVER_IMAGE}:latest" \
         "${APPROVED_ACME_SOURCE}"
+
+# Publishes a machine-readable + human-readable metadata report for all
+# released images (tag + latest), including digest, release tag, commit,
+# and pipeline context. This is the canonical source for release metadata
+# when registry APIs omit fields like revision/created_at/total_size.
+publish-release-metadata:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: publish-release-images
+      artifacts: false
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    - docker buildx rm release-metadata 2>/dev/null || true
+    - docker buildx create --use --name release-metadata --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
+    - |
+      set -eu
+
+      RELEASED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+      get_digest() {
+        local ref="$1"
+        docker buildx imagetools inspect "$ref" | awk '/^Digest:/ {print $2; exit}'
+      }
+
+      BACKEND_TAG_REF="${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+      FRONTEND_TAG_REF="${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+      OPERATOR_TAG_REF="${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+      ACME_TAG_REF="${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+
+      BACKEND_LATEST_REF="${BACKEND_IMAGE}:latest"
+      FRONTEND_LATEST_REF="${FRONTEND_IMAGE}:latest"
+      OPERATOR_LATEST_REF="${OPERATOR_IMAGE}:latest"
+      ACME_LATEST_REF="${ACME_SERVER_IMAGE}:latest"
+
+      BACKEND_TAG_DIGEST=$(get_digest "$BACKEND_TAG_REF")
+      FRONTEND_TAG_DIGEST=$(get_digest "$FRONTEND_TAG_REF")
+      OPERATOR_TAG_DIGEST=$(get_digest "$OPERATOR_TAG_REF")
+      ACME_TAG_DIGEST=$(get_digest "$ACME_TAG_REF")
+
+      BACKEND_LATEST_DIGEST=$(get_digest "$BACKEND_LATEST_REF")
+      FRONTEND_LATEST_DIGEST=$(get_digest "$FRONTEND_LATEST_REF")
+      OPERATOR_LATEST_DIGEST=$(get_digest "$OPERATOR_LATEST_REF")
+      ACME_LATEST_DIGEST=$(get_digest "$ACME_LATEST_REF")
+
+      cat > release-image-metadata.json <<EOF
+      {
+        "project": "${CI_PROJECT_PATH}",
+        "release_tag": "${CI_COMMIT_TAG}",
+        "commit_sha": "${CI_COMMIT_SHA}",
+        "pipeline_id": "${CI_PIPELINE_ID}",
+        "pipeline_url": "${CI_PIPELINE_URL}",
+        "released_at_utc": "${RELEASED_AT}",
+        "images": [
+          {
+            "name": "backend",
+            "tag_ref": "${BACKEND_TAG_REF}",
+            "tag_digest": "${BACKEND_TAG_DIGEST}",
+            "latest_ref": "${BACKEND_LATEST_REF}",
+            "latest_digest": "${BACKEND_LATEST_DIGEST}"
+          },
+          {
+            "name": "frontend",
+            "tag_ref": "${FRONTEND_TAG_REF}",
+            "tag_digest": "${FRONTEND_TAG_DIGEST}",
+            "latest_ref": "${FRONTEND_LATEST_REF}",
+            "latest_digest": "${FRONTEND_LATEST_DIGEST}"
+          },
+          {
+            "name": "operator",
+            "tag_ref": "${OPERATOR_TAG_REF}",
+            "tag_digest": "${OPERATOR_TAG_DIGEST}",
+            "latest_ref": "${OPERATOR_LATEST_REF}",
+            "latest_digest": "${OPERATOR_LATEST_DIGEST}"
+          },
+          {
+            "name": "acme-server",
+            "tag_ref": "${ACME_TAG_REF}",
+            "tag_digest": "${ACME_TAG_DIGEST}",
+            "latest_ref": "${ACME_LATEST_REF}",
+            "latest_digest": "${ACME_LATEST_DIGEST}"
+          }
+        ]
+      }
+      EOF
+
+      cat > release-image-metadata.md <<EOF
+      # Release Image Metadata
+
+      - Project: ${CI_PROJECT_PATH}
+      - Release tag: ${CI_COMMIT_TAG}
+      - Commit: ${CI_COMMIT_SHA}
+      - Pipeline: ${CI_PIPELINE_URL}
+      - Released at (UTC): ${RELEASED_AT}
+
+      | Image | Tag ref | Tag digest | Latest ref | Latest digest |
+      |---|---|---|---|---|
+      | backend | ${BACKEND_TAG_REF} | ${BACKEND_TAG_DIGEST} | ${BACKEND_LATEST_REF} | ${BACKEND_LATEST_DIGEST} |
+      | frontend | ${FRONTEND_TAG_REF} | ${FRONTEND_TAG_DIGEST} | ${FRONTEND_LATEST_REF} | ${FRONTEND_LATEST_DIGEST} |
+      | operator | ${OPERATOR_TAG_REF} | ${OPERATOR_TAG_DIGEST} | ${OPERATOR_LATEST_REF} | ${OPERATOR_LATEST_DIGEST} |
+      | acme-server | ${ACME_TAG_REF} | ${ACME_TAG_DIGEST} | ${ACME_LATEST_REF} | ${ACME_LATEST_DIGEST} |
+      EOF
+  artifacts:
+    when: always
+    paths:
+      - release-image-metadata.json
+      - release-image-metadata.md
+    expire_in: 180 days
 
 # Publishes the Trivy CVE badge + HTML report to the dedicated `cve-report`
 # branch (served at cve.certdax.com) ONLY after the release images have
