@@ -1,5 +1,6 @@
 ARG BASE_REGISTRY=docker.io/library
-FROM ${BASE_REGISTRY}/golang:1.26-alpine AS builder
+ARG GOLANG_BUILDER_IMAGE=golang:1.26-alpine@sha256:0178a641fbb4858c5f1b48e34bdaabe0350a330a1b1149aabd498d0699ff5fb2
+FROM ${BASE_REGISTRY}/${GOLANG_BUILDER_IMAGE} AS builder
 
 RUN apk upgrade --no-cache
 

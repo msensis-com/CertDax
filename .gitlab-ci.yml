@@ -464,6 +464,48 @@ mirror-base-images:
 
       [ $FAIL -eq 0 ] || exit 1
 
+# Runs on a schedule to refresh all pinned Dockerfile base image digests
+# and commit the changes back to the default branch.
+# Set up a pipeline schedule with variable REFRESH_BASE_IMAGE_DIGESTS=true.
+refresh-base-image-digests:
+  stage: update-deps
+  rules:
+    - if: $REFRESH_BASE_IMAGE_DIGESTS == "true"
+  before_script:
+    - git config user.email "ci@certdax"
+    - git config user.name "CertDax CI"
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin
+    - git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+    - |
+      if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+        echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+      fi
+  script:
+    - |
+      set -eu
+      chmod +x tools/update-base-image-digests.sh
+      tools/update-base-image-digests.sh
+    - |
+      if git diff --quiet -- \
+        agent/Dockerfile \
+        backend/Dockerfile \
+        certdax-acme-server/Dockerfile \
+        frontend/Dockerfile \
+        kubernetes-operator/Dockerfile; then
+        echo "No base image digest updates available."
+      else
+        git add \
+          agent/Dockerfile \
+          backend/Dockerfile \
+          certdax-acme-server/Dockerfile \
+          frontend/Dockerfile \
+          kubernetes-operator/Dockerfile
+        git commit -m "chore(images): refresh pinned base image digests [skip ci]"
+        git push origin "$CI_DEFAULT_BRANCH"
+        echo "Pinned base image digest updates committed and pushed."
+      fi
+
 # Triggers when you push a tag (e.g. v1.3.0).
 # 1. Updates version numbers in source files
 # 2. Builds and pushes multi-arch Docker images to ghcr.certdax.com
@@ -483,6 +525,54 @@ variables:
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
   ACME_SERVER_IMAGE: ghcr.certdax.com/certdax/certdax/acme-server
+
+# Guardrail: Dockerfile base image ARG pins must remain immutable digest refs.
+verify-base-image-digests:
+  stage: build
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - |
+      set -eu
+
+      check_arg_pin() {
+        local file="$1"
+        local arg_name="$2"
+        local line
+        line=$(grep -E "^ARG ${arg_name}=" "$file" || true)
+        if [ -z "$line" ]; then
+          echo "Missing ARG ${arg_name} in ${file}" >&2
+          return 1
+        fi
+        if ! printf '%s\n' "$line" | grep -Eq '@sha256:[a-f0-9]{64}$'; then
+          echo "ARG ${arg_name} in ${file} is not pinned to an immutable digest" >&2
+          return 1
+        fi
+      }
+
+      check_arg_pin agent/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin backend/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin backend/Dockerfile PYTHON_RUNTIME_IMAGE
+      check_arg_pin certdax-acme-server/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin frontend/Dockerfile NODE_BUILD_IMAGE
+      check_arg_pin frontend/Dockerfile NGINX_RUNTIME_IMAGE
+      check_arg_pin kubernetes-operator/Dockerfile GOLANG_BUILDER_IMAGE
+      check_arg_pin kubernetes-operator/Dockerfile DISTROLESS_RUNTIME_IMAGE
+
+      # Secondary check: any literal FROM image reference must also be digest-pinned.
+      for f in agent/Dockerfile backend/Dockerfile certdax-acme-server/Dockerfile frontend/Dockerfile kubernetes-operator/Dockerfile; do
+        while IFS= read -r line; do
+          case "$line" in
+            *" scratch"* ) continue ;;
+            *"${"* ) continue ;;
+            *"@sha256:"* ) continue ;;
+            * )
+              echo "Unpinned literal FROM in ${f}: ${line}" >&2
+              exit 1 ;;
+          esac
+        done < <(grep -E '^FROM ' "$f" || true)
+      done
 
 # ---------------------------------------------------------------------------
 
@@ -638,7 +728,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --metadata-file backend-image-metadata.json \
         --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
@@ -658,7 +749,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --metadata-file frontend-image-metadata.json \
         --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
@@ -676,7 +768,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --metadata-file operator-image-metadata.json \
         --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
@@ -695,7 +788,8 @@ update-version-and-build:
       docker buildx build \
         --pull \
         --platform linux/amd64,linux/arm64 \
-        --provenance=false \
+        --attest type=provenance,mode=max \
+        --attest type=sbom \
         --push \
         --metadata-file acme-image-metadata.json \
         --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
@@ -1327,6 +1421,85 @@ cve-scan:
       - reports/
     expire_in: 90 days
 
+# Generate CycloneDX SBOM artifacts for all candidate release images.
+generate-release-sbom:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: update-version-and-build
+      artifacts: true
+  before_script:
+    - !reference [.install-trivy, before_script]
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      for V in BACKEND_IMAGE_REF FRONTEND_IMAGE_REF OPERATOR_IMAGE_REF ACME_SERVER_IMAGE_REF; do
+        [ -n "${!V:-}" ] || { echo "Missing required build artifact variable: $V" >&2; exit 1; }
+      done
+
+      mkdir -p sbom
+      trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_IMAGE_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_IMAGE_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_IMAGE_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_SERVER_IMAGE_REF}"
+  artifacts:
+    when: always
+    paths:
+      - sbom/
+    expire_in: 180 days
+
+# Verify provenance/SBOM attestations exist on each candidate image digest.
+verify-release-attestations:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: update-version-and-build
+      artifacts: true
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+  script:
+    - |
+      set -eu
+
+      for t in docker jq; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      : > attestation-summary.md
+      echo "# Attestation Verification" >> attestation-summary.md
+      echo "" >> attestation-summary.md
+
+      verify_attestation() {
+        local ref="$1"
+        local name="$2"
+        local raw
+        local count
+
+        raw=$(docker buildx imagetools inspect --raw "$ref")
+        count=$(printf '%s' "$raw" | jq '[.manifests[]? | select((.annotations["vnd.docker.reference.type"] // "") == "attestation-manifest")] | length')
+
+        if [ "$count" -lt 1 ]; then
+          echo "Missing attestations for ${name} (${ref})" >&2
+          exit 1
+        fi
+
+        echo "- ${name}: ${count} attestation manifest(s) present" >> attestation-summary.md
+      }
+
+      verify_attestation "${BACKEND_IMAGE_REF}" "backend"
+      verify_attestation "${FRONTEND_IMAGE_REF}" "frontend"
+      verify_attestation "${OPERATOR_IMAGE_REF}" "operator"
+      verify_attestation "${ACME_SERVER_IMAGE_REF}" "acme-server"
+  artifacts:
+    when: always
+    paths:
+      - attestation-summary.md
+    expire_in: 180 days
+
 publish-release-images:
   stage: release
   rules:
@@ -1334,6 +1507,10 @@ publish-release-images:
   needs:
     - job: cve-scan
       artifacts: true
+    - job: generate-release-sbom
+      artifacts: false
+    - job: verify-release-attestations
+      artifacts: false
     - job: update-version-and-build
       artifacts: false
   before_script:
