@@ -1,10 +1,75 @@
 stages:
+  - queue
   - update-deps
   - sync
   - build
   - scan
   - release
   - cleanup
+
+# Global pipeline queue gate. Every pipeline enters this stage first and
+# waits until all older running/pending pipelines in this project are done.
+# This prevents overlapping pipelines and enforces strict FIFO behavior.
+# Optional variables:
+#   PIPELINE_QUEUE_POLL_SECONDS=20  (minimum 5)
+#   PIPELINE_QUEUE_TIMEOUT_SECONDS=28800  (8 hours)
+wait-for-pipeline-turn:
+  stage: queue
+  script:
+    - |
+      set -eu
+
+      for t in curl jq date; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      POLL_SECONDS="${PIPELINE_QUEUE_POLL_SECONDS:-20}"
+      TIMEOUT_SECONDS="${PIPELINE_QUEUE_TIMEOUT_SECONDS:-28800}"
+
+      case "$POLL_SECONDS" in ''|*[!0-9]*) echo "PIPELINE_QUEUE_POLL_SECONDS must be an integer" >&2; exit 1 ;; esac
+      case "$TIMEOUT_SECONDS" in ''|*[!0-9]*) echo "PIPELINE_QUEUE_TIMEOUT_SECONDS must be an integer" >&2; exit 1 ;; esac
+      [ "$POLL_SECONDS" -ge 5 ] || POLL_SECONDS=5
+      [ "$TIMEOUT_SECONDS" -ge 60 ] || TIMEOUT_SECONDS=60
+
+      if [ -n "${GITLAB_TOKEN:-}" ]; then
+        AUTH_HEADER="PRIVATE-TOKEN: ${GITLAB_TOKEN}"
+      elif [ -n "${CI_JOB_TOKEN:-}" ]; then
+        AUTH_HEADER="JOB-TOKEN: ${CI_JOB_TOKEN}"
+      else
+        echo "No API token available (need GITLAB_TOKEN or CI_JOB_TOKEN)." >&2
+        exit 1
+      fi
+
+      START_EPOCH=$(date +%s)
+      PAGE=1
+      while :; do
+        RUNNING=$(curl --silent --show-error --fail \
+          --header "$AUTH_HEADER" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines?status=running&per_page=100" \
+          | jq "[.[] | select(.id < ${CI_PIPELINE_ID})] | length")
+
+        PENDING=$(curl --silent --show-error --fail \
+          --header "$AUTH_HEADER" \
+          "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines?status=pending&per_page=100" \
+          | jq "[.[] | select(.id < ${CI_PIPELINE_ID})] | length")
+
+        OLDER_ACTIVE=$((RUNNING + PENDING))
+        if [ "$OLDER_ACTIVE" -eq 0 ]; then
+          echo "Queue clear: no older active pipelines. Continuing pipeline ${CI_PIPELINE_ID}."
+          break
+        fi
+
+        NOW_EPOCH=$(date +%s)
+        ELAPSED=$((NOW_EPOCH - START_EPOCH))
+        if [ "$ELAPSED" -ge "$TIMEOUT_SECONDS" ]; then
+          echo "Timed out after ${ELAPSED}s waiting for ${OLDER_ACTIVE} older pipeline(s)." >&2
+          exit 1
+        fi
+
+        echo "Waiting turn: ${OLDER_ACTIVE} older pipeline(s) still active. Recheck in ${POLL_SECONDS}s."
+        sleep "$POLL_SECONDS"
+        PAGE=$((PAGE + 1))
+      done
 
 # ---------------------------------------------------------------------------
 # Reusable snippet: install (or update) the latest stable Go release into
