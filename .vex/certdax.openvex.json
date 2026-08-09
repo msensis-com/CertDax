@@ -3,8 +3,8 @@
   "@id": "https://cve.certdax.com/vex/certdax-images",
   "author": "CertDax Security",
   "role": "Project Maintainer",
-  "timestamp": "2026-07-10T00:00:00Z",
-  "version": 1,
+  "timestamp": "2026-08-09T00:00:00Z",
+  "version": 2,
   "tooling": "Manual reachability review of CertDax container images",
   "statements": [
     {
@@ -125,6 +125,42 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
       "impact_statement": "This heap buffer overflow affects only 32-bit Perl builds. The CertDax runtime images are 64-bit (linux/amd64, linux/arm64), so the vulnerable 32-bit code is not present."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-13221",
+        "@id": "https://nvd.nist.gov/vuln/detail/CVE-2026-13221"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The bug is in Perl regex trie compilation behavior. CertDax runtime executes Python services and does not execute attacker-controlled Perl regex compilation paths; perl-base remains a transitive OS dependency with no direct runtime invocation in backend request handling."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-57433",
+        "@id": "https://nvd.nist.gov/vuln/detail/CVE-2026-57433"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The overflow requires deserializing crafted Perl Storable payloads (thaw/retrieve). CertDax backend does not deserialize Perl Storable input or invoke Perl deserialization APIs from request paths."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-57432",
+        "@id": "https://nvd.nist.gov/vuln/detail/CVE-2026-57432"
+      },
+      "products": [
+        { "@id": "pkg:deb/debian/perl-base" }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The issue is in Perl pack/unpack internals. CertDax request handling does not execute Perl pack/unpack on attacker-controlled input, so the vulnerable Perl code path is not part of backend runtime execution."
     },
     {
       "vulnerability": {
