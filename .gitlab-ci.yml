@@ -1257,7 +1257,10 @@ validate-cosign-keys:
       elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
         COSIGN_KEY_B64_MODE="false"
       else
+        echo "Missing cosign private key variable." >&2
         echo "Set COSIGN_PRIVATE_KEY_B64 (recommended, masked) or COSIGN_PRIVATE_KEY." >&2
+        echo "Hint: protected variables are unavailable on unprotected tags." >&2
+        echo "CI_COMMIT_TAG=${CI_COMMIT_TAG:-<none>} CI_COMMIT_REF_PROTECTED=${CI_COMMIT_REF_PROTECTED:-<unknown>}" >&2
         exit 1
       fi
 
@@ -1266,7 +1269,10 @@ validate-cosign-keys:
       elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
         COSIGN_PUB_B64_MODE="false"
       else
+        echo "Missing cosign public key variable." >&2
         echo "Set COSIGN_PUBLIC_KEY_B64 (recommended, masked) or COSIGN_PUBLIC_KEY." >&2
+        echo "Hint: protected variables are unavailable on unprotected tags." >&2
+        echo "CI_COMMIT_TAG=${CI_COMMIT_TAG:-<none>} CI_COMMIT_REF_PROTECTED=${CI_COMMIT_REF_PROTECTED:-<unknown>}" >&2
         exit 1
       fi
 
@@ -1290,6 +1296,7 @@ validate-cosign-keys:
       printf 'certdax-cosign-key-smoke-test\n' > "$TMP_DIR/payload.txt"
 
       docker run --rm \
+        --user 0:0 \
         -v "$TMP_DIR:/work" \
         -e COSIGN_PASSWORD \
         "$COSIGN_IMAGE" sign-blob \
@@ -1299,6 +1306,7 @@ validate-cosign-keys:
           /work/payload.txt >/dev/null
 
       docker run --rm \
+        --user 0:0 \
         -v "$TMP_DIR:/work" \
         "$COSIGN_IMAGE" verify-blob \
           --key /work/cosign.pub \
@@ -1346,6 +1354,7 @@ sign-release-images:
 
       run_cosign() {
         docker run --rm \
+          --user 0:0 \
           -v "$KEY_DIR:/keys:ro" \
           -e COSIGN_YES=true \
           -e COSIGN_PASSWORD \
@@ -1407,6 +1416,7 @@ verify-release-attestations:
 
       run_cosign() {
         docker run --rm \
+          --user 0:0 \
           -v "$KEY_DIR:/keys:ro" \
           "$COSIGN_IMAGE" "$@"
       }
