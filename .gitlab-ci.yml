@@ -478,6 +478,8 @@ mirror-base-images:
 variables:
   # Explicit branch used by release/sync jobs when writing back commits.
   RELEASE_TARGET_BRANCH: main
+  # Source branch from which release tags must originate.
+  RELEASE_SOURCE_BRANCH: develop
   REGISTRY: ghcr.certdax.com
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
@@ -486,6 +488,36 @@ variables:
 
 # ---------------------------------------------------------------------------
 
+# Enforce release discipline: tags must originate from the release source
+# branch (default: develop).
+enforce-tag-source-branch:
+  stage: sync
+  rules:
+    - if: $CI_COMMIT_TAG
+  before_script:
+    - git remote set-url origin "https://oauth2:${GITLAB_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git fetch origin --prune
+  script:
+    - |
+      set -eu
+
+      SOURCE_BRANCH="${RELEASE_SOURCE_BRANCH:-develop}"
+      TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+
+      if ! git show-ref --verify --quiet "refs/remotes/origin/${SOURCE_BRANCH}"; then
+        echo "Release source branch origin/${SOURCE_BRANCH} not found." >&2
+        exit 1
+      fi
+
+      if git merge-base --is-ancestor "$TAG_SHA" "origin/${SOURCE_BRANCH}"; then
+        echo "Tag ${CI_COMMIT_TAG} is based on ${SOURCE_BRANCH}."
+      else
+        echo "Tag ${CI_COMMIT_TAG} is NOT based on ${SOURCE_BRANCH}." >&2
+        echo "Tag SHA: ${TAG_SHA}" >&2
+        echo "Create tags from ${SOURCE_BRANCH} only (or set RELEASE_SOURCE_BRANCH explicitly)." >&2
+        exit 1
+      fi
+
 # Fast-forward (or merge) the tagged commit into the default branch before
 # the release is built. This keeps `main` in sync with `develop` whenever a
 # tag is pushed, so the tagged commit is reachable from the default branch.
@@ -493,6 +525,9 @@ sync-to-default-branch:
   stage: sync
   rules:
     - if: $CI_COMMIT_TAG
+  needs:
+    - job: enforce-tag-source-branch
+      artifacts: false
   before_script:
     - git config user.email "ci@certdax"
     - git config user.name "CertDax CI"
@@ -1327,6 +1362,282 @@ cve-scan:
       - reports/
     expire_in: 90 days
 
+# Generate CycloneDX SBOM artifacts for all candidate release images.
+generate-release-sbom:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: update-version-and-build
+      artifacts: true
+  before_script:
+    - !reference [.install-trivy, before_script]
+  script:
+    - |
+      set -eu
+      export PATH="$HOME/.local/bin:$PATH"
+
+      mkdir -p sbom
+      : > sbom/.keep
+
+      resolve_ref() {
+        local explicit_ref="$1"
+        local metadata_file="$2"
+        local image_repo="$3"
+        local digest
+
+        if [ -n "$explicit_ref" ]; then
+          printf '%s' "$explicit_ref"
+          return 0
+        fi
+
+        if [ ! -f "$metadata_file" ]; then
+          printf '%s:%s' "$image_repo" "$CI_COMMIT_TAG"
+          return 0
+        fi
+
+        digest=$(jq -r '."containerimage.digest" // .containerimage.digest // empty' "$metadata_file")
+        if [ -z "$digest" ]; then
+          echo "Missing container digest in $metadata_file" >&2
+          exit 1
+        fi
+
+        printf '%s@%s' "$image_repo" "$digest"
+      }
+
+      BACKEND_REF=$(resolve_ref "${BACKEND_IMAGE_REF:-}" backend-image-metadata.json "${BACKEND_IMAGE}")
+      FRONTEND_REF=$(resolve_ref "${FRONTEND_IMAGE_REF:-}" frontend-image-metadata.json "${FRONTEND_IMAGE}")
+      OPERATOR_REF=$(resolve_ref "${OPERATOR_IMAGE_REF:-}" operator-image-metadata.json "${OPERATOR_IMAGE}")
+      ACME_REF=$(resolve_ref "${ACME_SERVER_IMAGE_REF:-}" acme-image-metadata.json "${ACME_SERVER_IMAGE}")
+
+      trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
+      trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
+  artifacts:
+    when: always
+    paths:
+      - sbom/
+    expire_in: 180 days
+
+validate-cosign-keys:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - |
+      set -eu
+
+      for t in docker mktemp base64; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
+        COSIGN_KEY_B64_MODE="true"
+      elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
+        COSIGN_KEY_B64_MODE="false"
+      else
+        echo "Missing cosign private key variable." >&2
+        echo "Set COSIGN_PRIVATE_KEY_B64 (recommended, masked) or COSIGN_PRIVATE_KEY." >&2
+        echo "Hint: protected variables are unavailable on unprotected tags." >&2
+        echo "CI_COMMIT_TAG=${CI_COMMIT_TAG:-<none>} CI_COMMIT_REF_PROTECTED=${CI_COMMIT_REF_PROTECTED:-<unknown>}" >&2
+        exit 1
+      fi
+
+      if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
+        COSIGN_PUB_B64_MODE="true"
+      elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
+        COSIGN_PUB_B64_MODE="false"
+      else
+        echo "Missing cosign public key variable." >&2
+        echo "Set COSIGN_PUBLIC_KEY_B64 (recommended, masked) or COSIGN_PUBLIC_KEY." >&2
+        echo "Hint: protected variables are unavailable on unprotected tags." >&2
+        echo "CI_COMMIT_TAG=${CI_COMMIT_TAG:-<none>} CI_COMMIT_REF_PROTECTED=${CI_COMMIT_REF_PROTECTED:-<unknown>}" >&2
+        exit 1
+      fi
+
+      COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+      TMP_DIR=$(mktemp -d)
+      trap 'rm -rf "$TMP_DIR"' EXIT
+
+      if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
+        printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/cosign.key"
+      else
+        printf '%s' "$COSIGN_PRIVATE_KEY" > "$TMP_DIR/cosign.key"
+      fi
+
+      if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
+        printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$TMP_DIR/cosign.pub"
+      else
+        printf '%s' "$COSIGN_PUBLIC_KEY" > "$TMP_DIR/cosign.pub"
+      fi
+
+      chmod 600 "$TMP_DIR/cosign.key" "$TMP_DIR/cosign.pub"
+      printf 'certdax-cosign-key-smoke-test\n' > "$TMP_DIR/payload.txt"
+
+      docker run --rm \
+        --user 0:0 \
+        -v "$TMP_DIR:/work" \
+        -e COSIGN_PASSWORD \
+        "$COSIGN_IMAGE" sign-blob \
+          --yes \
+          --key /work/cosign.key \
+          --output-signature /work/payload.sig \
+          /work/payload.txt >/dev/null
+
+      docker run --rm \
+        --user 0:0 \
+        -v "$TMP_DIR:/work" \
+        "$COSIGN_IMAGE" verify-blob \
+          --key /work/cosign.pub \
+          --signature /work/payload.sig \
+          /work/payload.txt >/dev/null
+
+      echo "Cosign key preflight passed (decode + sign-blob + verify-blob)."
+
+sign-release-images:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: validate-cosign-keys
+      artifacts: false
+    - job: update-version-and-build
+      artifacts: true
+  script:
+    - |
+      set -eu
+
+      if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
+        COSIGN_KEY_B64_MODE="true"
+      elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
+        COSIGN_KEY_B64_MODE="false"
+      else
+        echo "Set COSIGN_PRIVATE_KEY_B64 (recommended, masked) or COSIGN_PRIVATE_KEY." >&2
+        exit 1
+      fi
+
+      for t in docker jq mktemp base64; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+      KEY_DIR=$(mktemp -d)
+      trap 'rm -rf "$KEY_DIR"' EXIT
+
+      if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
+        printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$KEY_DIR/cosign.key"
+      else
+        printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
+      fi
+      chmod 600 "$KEY_DIR/cosign.key"
+
+      run_cosign() {
+        docker run --rm \
+          --user 0:0 \
+          -v "$KEY_DIR:/keys:ro" \
+          -e COSIGN_YES=true \
+          -e COSIGN_PASSWORD \
+          "$COSIGN_IMAGE" "$@"
+      }
+
+      sign_image() {
+        local ref="$1"
+        local name="$2"
+        echo "Signing ${name}: ${ref}"
+        run_cosign sign \
+          --key /keys/cosign.key \
+          --registry-username "$REGISTRY_USER" \
+          --registry-password "$REGISTRY_PASSWORD" \
+          "$ref"
+      }
+
+      sign_image "${BACKEND_IMAGE_REF}" "backend"
+      sign_image "${FRONTEND_IMAGE_REF}" "frontend"
+      sign_image "${OPERATOR_IMAGE_REF}" "operator"
+      sign_image "${ACME_SERVER_IMAGE_REF}" "acme-server"
+
+verify-release-attestations:
+  stage: scan
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: sign-release-images
+      artifacts: false
+    - job: update-version-and-build
+      artifacts: true
+  script:
+    - |
+      set -eu
+
+      for t in docker jq mktemp base64; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
+        COSIGN_PUB_B64_MODE="true"
+      elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
+        COSIGN_PUB_B64_MODE="false"
+      else
+        echo "Set COSIGN_PUBLIC_KEY_B64 (recommended, masked) or COSIGN_PUBLIC_KEY." >&2
+        exit 1
+      fi
+
+      COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+      KEY_DIR=$(mktemp -d)
+      trap 'rm -rf "$KEY_DIR"' EXIT
+
+      if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
+        printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$KEY_DIR/cosign.pub"
+      else
+        printf '%s' "$COSIGN_PUBLIC_KEY" > "$KEY_DIR/cosign.pub"
+      fi
+      chmod 600 "$KEY_DIR/cosign.pub"
+
+      run_cosign() {
+        docker run --rm \
+          --user 0:0 \
+          -v "$KEY_DIR:/keys:ro" \
+          "$COSIGN_IMAGE" "$@"
+      }
+
+      : > attestation-summary.md
+      echo "# Signature Verification" >> attestation-summary.md
+      echo "" >> attestation-summary.md
+
+      verify_signature() {
+        local ref="$1"
+        local name="$2"
+        local count
+
+        run_cosign verify \
+          --key /keys/cosign.pub \
+          --registry-username "$REGISTRY_USER" \
+          --registry-password "$REGISTRY_PASSWORD" \
+          --output json \
+          "$ref" > "cosign-${name}.json"
+
+        count=$(jq 'length' "cosign-${name}.json")
+
+        if [ "$count" -lt 1 ]; then
+          echo "Missing valid signatures for ${name} (${ref})" >&2
+          exit 1
+        fi
+
+        echo "- ${name}: ${count} valid signature(s)" >> attestation-summary.md
+      }
+
+      verify_signature "${BACKEND_IMAGE_REF}" "backend"
+      verify_signature "${FRONTEND_IMAGE_REF}" "frontend"
+      verify_signature "${OPERATOR_IMAGE_REF}" "operator"
+      verify_signature "${ACME_SERVER_IMAGE_REF}" "acme-server"
+  artifacts:
+    when: always
+    paths:
+      - attestation-summary.md
+      - cosign-*.json
+    expire_in: 180 days
+
 publish-release-images:
   stage: release
   rules:
@@ -1334,6 +1645,10 @@ publish-release-images:
   needs:
     - job: cve-scan
       artifacts: true
+    - job: generate-release-sbom
+      artifacts: false
+    - job: verify-release-attestations
+      artifacts: false
     - job: update-version-and-build
       artifacts: false
   before_script:
