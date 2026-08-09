@@ -1147,7 +1147,7 @@ cve-scan:
       # upstream fix) are skipped here — a rebuild cannot resolve them.
       if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
         echo ""
-        echo "Fixable findings detected; attempting active remediation via retry rebuild (fresh base + apt/apk upgrade)..."
+        echo "Fixable findings detected; attempting one active remediation rebuild with fixed-version pins (fresh base + apt/apk upgrade)..."
         derive_backend_python_force_upgrades
         if rebuild_images_once; then
           echo "Retry rebuild completed. Re-scanning images..."
