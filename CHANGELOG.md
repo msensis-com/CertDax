@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.23 — 2026-08-09
+
+### 🏗️ Chores & maintenance
+- ci(cosign): fail fast when encrypted key has no COSIGN_PASSWORD (810f37a6f)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.22...v5.2.23)
+
+---
+
+
 ## v2.8.2 — 2026-05-05
 
 ### 🐛 Fixes
