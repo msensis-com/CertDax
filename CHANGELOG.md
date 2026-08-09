@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.26 — 2026-08-09
+
+### 🏗️ Chores & maintenance
+- ci(cve): auto-apply trivy fixed versions in retry and default report-only gate (635565f0e)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.25...v5.2.26)
+
+---
+
+
 ## v5.2.23 — 2026-08-09
 
 ### 🏗️ Chores & maintenance
