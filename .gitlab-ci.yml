@@ -1130,7 +1130,7 @@ cve-scan:
             | select(.Type == "python-pkg")
             | .Vulnerabilities[]?
             | select((.Severity == "HIGH" or .Severity == "CRITICAL") and ((.FixedVersion // "") != ""))
-            | "\(.PkgName)==\(.FixedVersion)"
+            | ((.PkgName | sub(" \\(METADATA\\)$"; "")) + "==" + .FixedVersion)
           ]
           | unique
           | .[]
@@ -1146,21 +1146,56 @@ cve-scan:
       # First scan pass against the freshly-built tag.
       scan_images reports
 
-      # If *fixable* findings remain, actively remediate: rebuild once with a
-      # fresh base image + apt/apk upgrade, then re-scan. Unfixable CVEs (no
-      # upstream fix) are skipped here — a rebuild cannot resolve them.
+      # If *fixable* findings remain, actively remediate by applying all known
+      # fixed-version pins and rebuilding. We run a small number of passes
+      # because applying one set of upgrades can expose additional fixable
+      # dependencies in the next scan output. This is pass-based remediation,
+      # not one rebuild per CVE.
       if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
         echo ""
-        echo "Fixable findings detected; attempting one active remediation rebuild with fixed-version pins (fresh base + apt/apk upgrade)..."
-        derive_backend_python_force_upgrades
-        if rebuild_images_once; then
-          echo "Retry rebuild completed. Re-scanning images..."
-          IMAGES=("${RETRY_IMAGES[@]}")
-          rm -rf reports
-          scan_images reports
-        else
-          echo "Retry rebuild failed (or no newer base available). Continuing with initial scan results."
-        fi
+        echo "Fixable findings detected; attempting active remediation with fixed-version pins (fresh base + apt/apk upgrade)..."
+
+        MAX_PASSES="${CVE_REMEDIATION_MAX_PASSES:-3}"
+        case "$MAX_PASSES" in ''|*[!0-9]*) echo "CVE_REMEDIATION_MAX_PASSES must be an integer" >&2; MAX_PASSES=3 ;; esac
+        [ "$MAX_PASSES" -ge 1 ] || MAX_PASSES=1
+        [ "$MAX_PASSES" -le 5 ] || MAX_PASSES=5
+
+        pass=1
+        prev_fix_total=$((TOTAL_FIX_CRIT + TOTAL_FIX_HIGH))
+
+        while [ "$pass" -le "$MAX_PASSES" ] && [ "$prev_fix_total" -gt 0 ]; do
+          echo "--- remediation pass ${pass}/${MAX_PASSES} ---"
+          derive_backend_python_force_upgrades
+
+          if [ -z "${BACKEND_PY_FORCE_UPGRADES:-}" ]; then
+            echo "No fixed-version pins produced for backend; stopping remediation loop."
+            break
+          fi
+
+          if rebuild_images_once; then
+            echo "Remediation rebuild pass ${pass} completed. Re-scanning images..."
+            IMAGES=("${RETRY_IMAGES[@]}")
+            rm -rf reports
+            scan_images reports
+          else
+            echo "Remediation rebuild pass ${pass} failed (or no newer base available). Stopping loop."
+            break
+          fi
+
+          current_fix_total=$((TOTAL_FIX_CRIT + TOTAL_FIX_HIGH))
+          if [ "$current_fix_total" -eq 0 ]; then
+            echo "All fixable HIGH/CRITICAL findings cleared after pass ${pass}."
+            break
+          fi
+
+          if [ "$current_fix_total" -ge "$prev_fix_total" ]; then
+            echo "Fixable findings did not improve after pass ${pass} (${prev_fix_total} -> ${current_fix_total}); stopping loop."
+            break
+          fi
+
+          prev_fix_total="$current_fix_total"
+          pass=$((pass + 1))
+        done
       fi
 
       # Export which image sources were scanned so publication promotes the
