@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.27 — 2026-08-09
+
+### 🏗️ Chores & maintenance
+- ci(cve): single retry rebuild with eager fixed-version pin upgrades (a4a64f4fd)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.26...v5.2.27)
+
+---
+
+
 ## v5.2.26 — 2026-08-09
 
 ### 🏗️ Chores & maintenance
