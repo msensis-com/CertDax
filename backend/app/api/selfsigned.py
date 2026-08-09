@@ -778,6 +778,7 @@ def renew_self_signed(
         ca_record = db.query(SelfSignedCertificate).filter(
             SelfSignedCertificate.id == cert.signed_by_ca_id,
             SelfSignedCertificate.is_ca == True,  # noqa: E712
+            SelfSignedCertificate.group_id.in_(visible_group_ids(db, user, "self_signed")),
         ).first()
         if not ca_record or not ca_record.certificate_pem or not ca_record.private_key_pem_encrypted:
             raise HTTPException(status_code=400, detail="CA certificate no longer available for re-signing")

@@ -22,6 +22,7 @@ import {
   ScrollText,
   Sun,
   Moon,
+  AlertTriangle,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
@@ -68,7 +69,12 @@ export default function Layout() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
-  const [updateInfo, setUpdateInfo] = useState<{ latest: string; release_url: string } | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<{
+    latest: string;
+    release_url: string;
+    security_patch_recommended?: boolean;
+    security_notice?: string;
+  } | null>(null);
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -78,7 +84,14 @@ export default function Layout() {
     }).catch(() => {});
     fetch('/version').then(r => r.json()).then(d => setAppVersion(d.version)).catch(() => {});
     fetch('/version/check').then(r => r.json()).then(d => {
-      if (d.update_available) setUpdateInfo({ latest: d.latest, release_url: d.release_url });
+      if (d.update_available) {
+        setUpdateInfo({
+          latest: d.latest,
+          release_url: d.release_url,
+          security_patch_recommended: !!d.security_patch_recommended,
+          security_notice: d.security_notice || '',
+        });
+      }
     }).catch(() => {});
   }, []);
 
@@ -107,7 +120,12 @@ export default function Layout() {
               .then(res => res.json())
               .then(d => {
                 if (d.update_available) {
-                  setUpdateInfo({ latest: d.latest, release_url: d.release_url });
+                  setUpdateInfo({
+                    latest: d.latest,
+                    release_url: d.release_url,
+                    security_patch_recommended: !!d.security_patch_recommended,
+                    security_notice: d.security_notice || '',
+                  });
                 } else {
                   setUpdateInfo(null);
                 }
@@ -282,6 +300,23 @@ export default function Layout() {
             )}
           </div>
           {updateInfo && (
+            <>
+            {updateInfo.security_patch_recommended && (
+              <a
+                href={updateInfo.release_url || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mb-1.5 flex items-start gap-2 px-4 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
+                title="Security update recommended. Service remains operational, but patching soon is advised."
+                aria-label="Security update recommended"
+              >
+                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 text-rose-400 shrink-0" />
+                <span className="text-xs text-rose-400 leading-tight">
+                  <span className="font-semibold block">{updateInfo.security_notice || 'Security update recommended'}</span>
+                  <span className="text-rose-300/90">Service remains operational. Please patch soon.</span>
+                </span>
+              </a>
+            )}
             <a
               href={updateInfo.release_url || '#'}
               target="_blank"
@@ -291,6 +326,7 @@ export default function Layout() {
               <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
               <span className="text-xs text-amber-400 font-medium">v{updateInfo.latest} available</span>
             </a>
+            </>
           )}
         </div>
 

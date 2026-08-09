@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, visible_group_ids
@@ -97,12 +98,21 @@ async def dry_run_certificate(
 
     # Pre-validate and gather all DB data before entering the generator
     domains = [d.strip() for d in req.domains if d.strip()]
-    ca = db.query(CertificateAuthority).filter(CertificateAuthority.id == req.ca_id).first()
+    ca = db.query(CertificateAuthority).filter(
+        CertificateAuthority.id == req.ca_id,
+        or_(
+            CertificateAuthority.group_id.in_(visible_group_ids(db, user, "providers")),
+            CertificateAuthority.group_id.is_(None),
+        ),
+    ).first()
 
     dns_prov = None
     dns_creds = None
     if req.challenge_type == "dns-01" and req.dns_provider_id:
-        dns_prov = db.query(DnsProviderModel).filter(DnsProviderModel.id == req.dns_provider_id).first()
+        dns_prov = db.query(DnsProviderModel).filter(
+            DnsProviderModel.id == req.dns_provider_id,
+            DnsProviderModel.group_id.in_(visible_group_ids(db, user, "providers")),
+        ).first()
         if dns_prov and dns_prov.credentials_encrypted:
             raw = secret_store.read_provider_credentials(dns_prov.id)
             if raw:
@@ -830,7 +840,13 @@ def request_certificate(
 ):
     ca = (
         db.query(CertificateAuthority)
-        .filter(CertificateAuthority.id == req.ca_id)
+        .filter(
+            CertificateAuthority.id == req.ca_id,
+            or_(
+                CertificateAuthority.group_id.in_(visible_group_ids(db, user, "providers")),
+                CertificateAuthority.group_id.is_(None),
+            ),
+        )
         .first()
     )
     if not ca:
@@ -871,12 +887,29 @@ def request_certificate(
     if req.custom_oids:
         custom_oids_json = json.dumps([o.model_dump() for o in req.custom_oids])
 
+    # Validate DNS provider belongs to the caller's group(s)
+    if req.dns_provider_id:
+        from app.models.provider import DnsProvider
+        dns_provider = (
+            db.query(DnsProvider)
+            .filter(
+                DnsProvider.id == req.dns_provider_id,
+                DnsProvider.group_id.in_(visible_group_ids(db, user, "providers")),
+            )
+            .first()
+        )
+        if not dns_provider:
+            raise HTTPException(status_code=400, detail="DNS provider not found")
+
     # Validate target if provided
     target = None
     if req.target_id:
         target = (
             db.query(DeploymentTarget)
-            .filter(DeploymentTarget.id == req.target_id)
+            .filter(
+                DeploymentTarget.id == req.target_id,
+                DeploymentTarget.group_id.in_(visible_group_ids(db, user, "agents")),
+            )
             .first()
         )
         if not target:
@@ -1223,7 +1256,7 @@ def download_pem(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    cert = db.query(Certificate).filter(Certificate.id == cert_id).first()
+    cert = db.query(Certificate).filter(Certificate.id == cert_id, Certificate.group_id.in_(visible_group_ids(db, user, "certificates"))).first()
     if not cert or not cert.certificate_pem:
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
 
@@ -1287,7 +1320,7 @@ def download_pfx(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    cert = db.query(Certificate).filter(Certificate.id == cert_id).first()
+    cert = db.query(Certificate).filter(Certificate.id == cert_id, Certificate.group_id.in_(visible_group_ids(db, user, "certificates"))).first()
     if not cert or not cert.certificate_pem:
         raise HTTPException(status_code=404, detail="Certificate not found or not yet issued")
     if not cert.private_key_pem_encrypted:

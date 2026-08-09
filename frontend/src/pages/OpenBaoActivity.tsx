@@ -54,6 +54,18 @@ interface SummaryResponse {
 
 const PAGE_SIZE = 50;
 
+// The OpenBao activity view is scoped to a rolling window (matching the
+// "Last 24h" heading and the summary chip counters). Both the list and
+// the PDF export are bounded by this so the table can never show events
+// older than the window even though the backend retains ~30 days.
+const WINDOW_HOURS = 24;
+
+// UTC ISO instant marking the start of the rolling window. Computed at
+// call time so it always tracks "now minus WINDOW_HOURS".
+function windowFromIso(): string {
+  return new Date(Date.now() - WINDOW_HOURS * 60 * 60 * 1000).toISOString();
+}
+
 function categoryClass(cat: string): string {
   return CATEGORY_META.find((c) => c.key === cat)?.cls ?? 'bg-slate-100 text-slate-700';
 }
@@ -88,6 +100,8 @@ export default function OpenBaoActivity() {
 
   const buildExportParams = (): Record<string, string> => {
     const params: Record<string, string> = {};
+    // Scope the export to the same rolling window as the on-screen list.
+    params.from = windowFromIso();
     if (category) params.category = category;
     if (search) params.search = search;
     if (successFilter) params.success = successFilter;
@@ -161,13 +175,16 @@ export default function OpenBaoActivity() {
       const params: Record<string, string | number> = {
         limit: PAGE_SIZE,
         offset: page * PAGE_SIZE,
+        // Only show events within the rolling window so the table
+        // matches the "Last 24h" heading and summary chips.
+        from: windowFromIso(),
       };
       if (category) params.category = category;
       if (search) params.search = search;
       if (successFilter) params.success = successFilter;
       const [list, summ] = await Promise.all([
         api.get<ListResponse>('/openbao-events', { params }),
-        api.get<SummaryResponse>('/openbao-events/summary', { params: { hours: 24 } }),
+        api.get<SummaryResponse>('/openbao-events/summary', { params: { hours: WINDOW_HOURS } }),
       ]);
       setItems(list.data.items);
       setTotal(list.data.total);

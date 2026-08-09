@@ -556,7 +556,7 @@ def _default_templates() -> dict[str, dict]:
             ),
         },
         "operator_outdated": {
-            "subject": "Kubernetes Operator '{{operator_name}}' requires an update",
+            "subject": "Kubernetes Operator '{{operator_name}}' should be updated",
             "body_html": (
                 '<p>Your Kubernetes Operator <strong>{{operator_name}}</strong> is running a version '
                 'that is at least one major version behind the current CertDax release.</p>'
@@ -566,11 +566,11 @@ def _default_templates() -> dict[str, dict]:
                 '  <tr style="background: #f8fafc;"><td style="padding: 8px 0; color: #64748b;">Current CertDax version</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{current_version}}</td></tr>'
                 '</table>'
-                '<p>Please update your Kubernetes Operator to maintain compatibility with CertDax.</p>'
+                '<p>Your environment remains operational, but updating soon is recommended to maintain compatibility and receive security fixes.</p>'
             ),
         },
         "new_version_available": {
-            "subject": "CertDax {{latest_version}} is available",
+            "subject": "CertDax {{latest_version}} is available (update recommended)",
             "body_html": (
                 '<p>A new version of <strong>CertDax</strong> is available.</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
@@ -580,7 +580,7 @@ def _default_templates() -> dict[str, dict]:
                 '  <td style="padding: 8px 0; font-weight: 600;">{{latest_version}}</td></tr>'
                 '</table>'
                 '<p><a href="{{release_url}}">View release</a></p>'
-                '<p>Update your CertDax installation to get the latest features and security fixes.</p>'
+                '<p>Your environment remains operational. Updating soon is recommended to receive the latest features and security fixes.</p>'
             ),
         },
         "deployment_succeeded": {

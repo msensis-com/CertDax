@@ -425,6 +425,20 @@ def create_deployment(
     if not op:
         raise HTTPException(status_code=404, detail="Operator not found")
 
+    # Validate the referenced certificate belongs to the caller's group(s).
+    if data.certificate_type == "selfsigned":
+        ref_cert = db.query(SelfSignedCertificate).filter(
+            SelfSignedCertificate.id == data.certificate_id,
+            SelfSignedCertificate.group_id.in_(visible_group_ids(db, user, "self_signed")),
+        ).first()
+    else:
+        ref_cert = db.query(Certificate).filter(
+            Certificate.id == data.certificate_id,
+            Certificate.group_id.in_(visible_group_ids(db, user, "certificates")),
+        ).first()
+    if not ref_cert:
+        raise HTTPException(status_code=404, detail="Certificate not found")
+
     dep = K8sDeployment(
         operator_id=operator_id,
         certificate_id=data.certificate_id,
