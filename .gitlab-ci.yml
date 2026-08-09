@@ -1466,6 +1466,12 @@ validate-cosign-keys:
         printf '%s' "$COSIGN_PRIVATE_KEY" > "$TMP_DIR/cosign.key"
       fi
 
+      if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$TMP_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
+        echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
+        echo "Set COSIGN_PASSWORD as a protected CI variable, or use an unencrypted key." >&2
+        exit 1
+      fi
+
       if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
         printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$TMP_DIR/cosign.pub"
       else
@@ -1530,6 +1536,13 @@ sign-release-images:
       else
         printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
       fi
+
+      if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$KEY_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
+        echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
+        echo "Set COSIGN_PASSWORD as a protected CI variable, or use an unencrypted key." >&2
+        exit 1
+      fi
+
       chmod 600 "$KEY_DIR/cosign.key"
 
       run_cosign() {
