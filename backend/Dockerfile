@@ -49,6 +49,7 @@ RUN apt-get update && \
 COPY backend/requirements.txt .
 RUN pip install --upgrade pip --root-user-action=ignore && \
     pip install --no-cache-dir --root-user-action=ignore -r requirements.txt && \
+    pip install --no-cache-dir --root-user-action=ignore --upgrade setuptools && \
     apt-get purge -y --auto-remove libpq-dev gcc libc6-dev linux-libc-dev && \
     rm -rf /var/lib/apt/lists/*
 
