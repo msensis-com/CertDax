@@ -47,9 +47,14 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt .
+ARG BACKEND_PY_FORCE_UPGRADES=""
 RUN pip install --upgrade pip --root-user-action=ignore && \
     pip install --no-cache-dir --root-user-action=ignore -r requirements.txt && \
     pip install --no-cache-dir --root-user-action=ignore --upgrade setuptools && \
+        if [ -n "$BACKEND_PY_FORCE_UPGRADES" ]; then \
+            echo "Applying forced Python security upgrades: $BACKEND_PY_FORCE_UPGRADES"; \
+            pip install --no-cache-dir --root-user-action=ignore --upgrade $BACKEND_PY_FORCE_UPGRADES; \
+        fi && \
     apt-get purge -y --auto-remove libpq-dev gcc libc6-dev linux-libc-dev && \
     rm -rf /var/lib/apt/lists/*
 
