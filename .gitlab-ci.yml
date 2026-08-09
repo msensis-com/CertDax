@@ -1724,6 +1724,148 @@ publish-release-images:
         --tag "${ACME_SERVER_IMAGE}:latest" \
         "${APPROVED_ACME_SOURCE}"
 
+# Sign and verify the *published* release references (both :vX.Y.Z and
+# :latest) after promotion. This guarantees users can validate the exact
+# digests they pull from the public release tags.
+sign-and-verify-published-release-images:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  needs:
+    - job: publish-release-images
+      artifacts: false
+  before_script:
+    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+    - docker buildx rm release-sign 2>/dev/null || true
+    - docker buildx create --use --name release-sign --driver docker-container
+    - docker buildx inspect --bootstrap
+  script:
+    - |
+      set -eu
+
+      if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
+        COSIGN_KEY_B64_MODE="true"
+      elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
+        COSIGN_KEY_B64_MODE="false"
+      else
+        echo "Set COSIGN_PRIVATE_KEY_B64 (recommended, masked) or COSIGN_PRIVATE_KEY." >&2
+        exit 1
+      fi
+
+      if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
+        COSIGN_PUB_B64_MODE="true"
+      elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
+        COSIGN_PUB_B64_MODE="false"
+      else
+        echo "Set COSIGN_PUBLIC_KEY_B64 (recommended, masked) or COSIGN_PUBLIC_KEY." >&2
+        exit 1
+      fi
+
+      for t in docker jq mktemp base64 awk grep; do
+        command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+      done
+
+      COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+      KEY_DIR=$(mktemp -d)
+      trap 'rm -rf "$KEY_DIR"' EXIT
+
+      if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
+        printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$KEY_DIR/cosign.key"
+      else
+        printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
+      fi
+
+      if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
+        printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$KEY_DIR/cosign.pub"
+      else
+        printf '%s' "$COSIGN_PUBLIC_KEY" > "$KEY_DIR/cosign.pub"
+      fi
+
+      if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$KEY_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
+        echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
+        exit 1
+      fi
+
+      chmod 600 "$KEY_DIR/cosign.key" "$KEY_DIR/cosign.pub"
+
+      run_cosign() {
+        docker run --rm \
+          --user 0:0 \
+          -v "$KEY_DIR:/keys:ro" \
+          -e COSIGN_YES=true \
+          -e COSIGN_PASSWORD \
+          "$COSIGN_IMAGE" "$@"
+      }
+
+      get_digest() {
+        local ref="$1"
+        docker buildx imagetools inspect "$ref" | awk '/^Digest:/ {print $2; exit}'
+      }
+
+      : > published-signature-summary.md
+      echo "# Published Signature Verification" >> published-signature-summary.md
+      echo "" >> published-signature-summary.md
+      echo "- Release tag: ${CI_COMMIT_TAG}" >> published-signature-summary.md
+      echo "" >> published-signature-summary.md
+
+      REFS_FILE=$(mktemp)
+      {
+        echo "backend|${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+        echo "backend-latest|${BACKEND_IMAGE}:latest"
+        echo "frontend|${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+        echo "frontend-latest|${FRONTEND_IMAGE}:latest"
+        echo "operator|${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+        echo "operator-latest|${OPERATOR_IMAGE}:latest"
+        echo "acme-server|${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+        echo "acme-server-latest|${ACME_SERVER_IMAGE}:latest"
+      } > "$REFS_FILE"
+
+      DIGEST_REFS=$(mktemp)
+      while IFS='|' read -r name src_ref; do
+        [ -n "$src_ref" ] || continue
+        digest=$(get_digest "$src_ref")
+        [ -n "$digest" ] || { echo "Missing digest for $src_ref" >&2; exit 1; }
+        ref_repo=${src_ref%%:*}
+        digest_ref="${ref_repo}@${digest}"
+        echo "${name}|${src_ref}|${digest_ref}" >> "$DIGEST_REFS"
+      done < "$REFS_FILE"
+
+      UNIQUE_DIGEST_REFS=$(mktemp)
+      awk -F'|' '!seen[$3]++ {print $3}' "$DIGEST_REFS" > "$UNIQUE_DIGEST_REFS"
+
+      while IFS= read -r digest_ref; do
+        [ -n "$digest_ref" ] || continue
+        echo "Signing published digest: ${digest_ref}"
+        run_cosign sign \
+          --key /keys/cosign.key \
+          --registry-username "$REGISTRY_USER" \
+          --registry-password "$REGISTRY_PASSWORD" \
+          "$digest_ref"
+      done < "$UNIQUE_DIGEST_REFS"
+
+      while IFS='|' read -r name src_ref digest_ref; do
+        [ -n "$digest_ref" ] || continue
+        run_cosign verify \
+          --key /keys/cosign.pub \
+          --registry-username "$REGISTRY_USER" \
+          --registry-password "$REGISTRY_PASSWORD" \
+          --output json \
+          "$digest_ref" > "cosign-published-${name}.json"
+
+        count=$(jq 'length' "cosign-published-${name}.json")
+        if [ "$count" -lt 1 ]; then
+          echo "Missing valid signatures for ${name} (${digest_ref})" >&2
+          exit 1
+        fi
+        echo "- ${name}: ${src_ref} -> ${digest_ref} (${count} valid signature(s))" >> published-signature-summary.md
+      done < "$DIGEST_REFS"
+  artifacts:
+    when: always
+    paths:
+      - published-signature-summary.md
+      - cosign-published-*.json
+    expire_in: 180 days
+
 # Nightly patch check: scan the currently published `latest` images for
 # fixable HIGH/CRITICAL CVEs. This job is intentionally non-blocking:
 # release/build flow remains green, while findings are surfaced via logs
@@ -1999,6 +2141,8 @@ publish-release-metadata:
   needs:
     - job: publish-release-images
       artifacts: false
+    - job: sign-and-verify-published-release-images
+      artifacts: false
   before_script:
     - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
     - docker buildx rm release-metadata 2>/dev/null || true
@@ -2159,6 +2303,8 @@ create-release:
     - if: $CI_COMMIT_TAG
   needs:
     - job: publish-release-images
+      artifacts: false
+    - job: sign-and-verify-published-release-images
       artifacts: false
   before_script:
     # Required tools (git, curl, jq) must be preinstalled on the runner host.
