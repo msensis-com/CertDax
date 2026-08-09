@@ -1,5 +1,20 @@
 # Changelog
 
+## v5.2.28 — 2026-08-09
+
+### 🔧 Other changes
+- security(vex): mark non-fixable perl-base CVEs as not_affected with rationale (9f35b3def)
+
+### 🏗️ Chores & maintenance
+- ci(cve): apply fixed-version pins in iterative remediation passes (d3c7bf5dc)
+- ci(queue): disable wait-for-pipeline-turn by default (a615c5a06)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.27...v5.2.28)
+
+---
+
+
 ## v5.2.27 — 2026-08-09
 
 ### 🏗️ Chores & maintenance
