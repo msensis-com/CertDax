@@ -7,14 +7,16 @@ stages:
   - release
   - cleanup
 
-# Global pipeline queue gate. Most pipelines enter this stage first and
-# wait until older running pipelines in this project are done.
+# Optional pipeline queue gate. Enable only when strict pipeline
+# serialization is desired (for example on heavily shared runners).
+# By default this job is disabled to avoid unnecessary waiting.
 # NOTE: we intentionally do not wait on older *pending* pipelines because
 # that can deadlock on single-runner setups (newer queue job occupies the
 # runner while waiting for an older pending pipeline that cannot start).
 # Nightly CVE schedule checks are exempt so alerting is not delayed by
 # long-running release pipelines.
 # Optional variables:
+#   PIPELINE_QUEUE_GATE=true  (default: disabled)
 #   PIPELINE_QUEUE_POLL_SECONDS=20  (minimum 5)
 #   PIPELINE_QUEUE_TIMEOUT_SECONDS=28800  (8 hours)
 wait-for-pipeline-turn:
@@ -22,7 +24,9 @@ wait-for-pipeline-turn:
   rules:
     - if: $NIGHTLY_CVE_PATCH_CHECK == "true"
       when: never
-    - when: on_success
+    - if: $PIPELINE_QUEUE_GATE == "true"
+      when: on_success
+    - when: never
   script:
     - |
       set -eu
