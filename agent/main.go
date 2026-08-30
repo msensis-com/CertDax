@@ -1116,16 +1116,12 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 
 	log.Printf("[INFO] Removal %d: removed %d certificate files from %s", deploymentID, removed, deployPath)
 
-	// Execute the dedicated post-remove script when configured. For
-	// backwards compatibility with older agents/backends, fall back to the
-	// legacy post_deploy_script field if post_remove_script is empty.
-	removeScript := info.PostRemoveScript
-	if removeScript == "" {
-		removeScript = info.PostDeployScript
-	}
-	if removeScript != "" {
+	// Execute the dedicated post-remove script when configured.
+	// We intentionally do not fall back to post_deploy_script here:
+	// a blank post_remove_script must mean "do not run anything".
+	if info.PostRemoveScript != "" {
 		log.Printf("[INFO] Removal %d: running post-remove script", deploymentID)
-		if err := runScript("Removal", deploymentID, removeScript); err != nil {
+		if err := runScript("Removal", deploymentID, info.PostRemoveScript); err != nil {
 			log.Printf("[WARN] Removal %d: post-remove script failed: %v (files already removed)", deploymentID, err)
 		} else {
 			log.Printf("[INFO] Removal %d: post-remove script completed", deploymentID)
