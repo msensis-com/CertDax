@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.31 — 2026-08-30
+
+### 🐛 Fixes
+- fix: stop fallback from triggering post_deploy on remove (771c05ece)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.30...v5.2.31)
+
+---
+
+
 ## v5.2.30 — 2026-08-30
 
 ### ✨ Features
