@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.30 — 2026-08-30
+
+### ✨ Features
+- feat: add post-remove script support for agents (5734dd88b)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.29...v5.2.30)
+
+---
+
+
 ## v5.2.29 — 2026-08-30
 
 ### 🐛 Fixes
