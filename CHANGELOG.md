@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.29 — 2026-08-30
+
+### 🐛 Fixes
+- fix: order private key last in combined PEM bundles (64b0a2e60)
+
+---
+[Full changelog](https://gitlab.certdax.com/certdax/certdax/-/compare/v5.2.28...v5.2.29)
+
+---
+
+
 ## v5.2.28 — 2026-08-09
 
 ### 🔧 Other changes
