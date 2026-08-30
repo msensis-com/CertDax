@@ -384,6 +384,7 @@ def agent_get_certificate(
             "reload_command": target.reload_command,
             "pre_deploy_script": target.pre_deploy_script,
             "post_deploy_script": target.post_deploy_script,
+            "post_remove_script": target.post_remove_script,
             "deploy_format": deploy_format,
             "pfx_data": "",
             "is_ca": ss_cert.is_ca,
@@ -445,6 +446,7 @@ def agent_get_certificate(
         "reload_command": target.reload_command,
         "pre_deploy_script": target.pre_deploy_script,
         "post_deploy_script": target.post_deploy_script,
+        "post_remove_script": target.post_remove_script,
         "deploy_format": deploy_format,
         "pfx_data": "",
         "is_ca": False,
@@ -523,6 +525,7 @@ def agent_get_removal_info(
         "reload_command": target.reload_command,
         "pre_deploy_script": target.pre_deploy_script,
         "post_deploy_script": target.post_deploy_script,
+        "post_remove_script": target.post_remove_script,
         "deploy_format": deployment.deploy_format or "crt",
     }
 

@@ -325,18 +325,19 @@ type Deployment struct {
 
 // CertificateData is the response from the certificate download endpoint.
 type CertificateData struct {
-	CommonName       string `json:"common_name"`
-	CertificatePEM   string `json:"certificate_pem"`
-	PrivateKeyPEM    string `json:"private_key_pem"`
-	ChainPEM         string `json:"chain_pem"`
-	FullchainPEM     string `json:"fullchain_pem"`
-	DeployPath       string `json:"deploy_path"`
-	ReloadCommand    string `json:"reload_command"`
-	PreDeployScript  string `json:"pre_deploy_script"`
-	PostDeployScript string `json:"post_deploy_script"`
-	DeployFormat     string `json:"deploy_format"`
-	PFXData          string `json:"pfx_data"`
-	IsCA             bool   `json:"is_ca"`
+	CommonName        string `json:"common_name"`
+	CertificatePEM    string `json:"certificate_pem"`
+	PrivateKeyPEM     string `json:"private_key_pem"`
+	ChainPEM          string `json:"chain_pem"`
+	FullchainPEM      string `json:"fullchain_pem"`
+	DeployPath        string `json:"deploy_path"`
+	ReloadCommand     string `json:"reload_command"`
+	PreDeployScript   string `json:"pre_deploy_script"`
+	PostDeployScript  string `json:"post_deploy_script"`
+	PostRemoveScript  string `json:"post_remove_script"`
+	DeployFormat      string `json:"deploy_format"`
+	PFXData           string `json:"pfx_data"`
+	IsCA              bool   `json:"is_ca"`
 }
 
 // Agent is the main deploy agent.
@@ -1016,6 +1017,7 @@ type RemovalData struct {
 	ReloadCommand    string `json:"reload_command"`
 	PreDeployScript  string `json:"pre_deploy_script"`
 	PostDeployScript string `json:"post_deploy_script"`
+	PostRemoveScript string `json:"post_remove_script"`
 	DeployFormat     string `json:"deploy_format"`
 }
 
@@ -1114,13 +1116,19 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 
 	log.Printf("[INFO] Removal %d: removed %d certificate files from %s", deploymentID, removed, deployPath)
 
-	// Execute post-deploy script (after removal)
-	if info.PostDeployScript != "" {
-		log.Printf("[INFO] Removal %d: running post-deploy script", deploymentID)
-		if err := runScript("Removal", deploymentID, info.PostDeployScript); err != nil {
-			log.Printf("[WARN] Removal %d: post-deploy script failed: %v (files already removed)", deploymentID, err)
+	// Execute the dedicated post-remove script when configured. For
+	// backwards compatibility with older agents/backends, fall back to the
+	// legacy post_deploy_script field if post_remove_script is empty.
+	removeScript := info.PostRemoveScript
+	if removeScript == "" {
+		removeScript = info.PostDeployScript
+	}
+	if removeScript != "" {
+		log.Printf("[INFO] Removal %d: running post-remove script", deploymentID)
+		if err := runScript("Removal", deploymentID, removeScript); err != nil {
+			log.Printf("[WARN] Removal %d: post-remove script failed: %v (files already removed)", deploymentID, err)
 		} else {
-			log.Printf("[INFO] Removal %d: post-deploy script completed", deploymentID)
+			log.Printf("[INFO] Removal %d: post-remove script completed", deploymentID)
 		}
 	}
 

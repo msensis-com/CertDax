@@ -42,6 +42,7 @@ class DeploymentTarget(Base):
     reload_command: Mapped[str | None] = mapped_column(String(500), nullable=True)
     pre_deploy_script: Mapped[str | None] = mapped_column(Text, nullable=True)
     post_deploy_script: Mapped[str | None] = mapped_column(Text, nullable=True)
+    post_remove_script: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="offline")
     last_seen: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

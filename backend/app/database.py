@@ -127,6 +127,7 @@ def _migrate_db():
             ("agent_ip", "VARCHAR(45)"),
             ("pre_deploy_script", "TEXT"),
             ("post_deploy_script", "TEXT"),
+            ("post_remove_script", "TEXT"),
             ("os_type", "VARCHAR(10) DEFAULT 'linux'"),
             ("recent_logs", "TEXT"),
             ("protected", "BOOLEAN NOT NULL DEFAULT FALSE"),

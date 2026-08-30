@@ -90,6 +90,7 @@ export default function Agents() {
   const [reloadCommand, setReloadCommand] = useState('');
   const [preDeployScript, setPreDeployScript] = useState('');
   const [postDeployScript, setPostDeployScript] = useState('');
+  const [postRemoveScript, setPostRemoveScript] = useState('');
 
   const fetchAgents = async () => {
     const { data } = await api.get('/agents');
@@ -136,6 +137,7 @@ export default function Agents() {
       reload_command: reloadCommand || null,
       pre_deploy_script: preDeployScript || null,
       post_deploy_script: postDeployScript || null,
+      post_remove_script: postRemoveScript || null,
     });
     setShowAddForm(false);
     setShowInstallModal({
@@ -153,6 +155,7 @@ export default function Agents() {
     setReloadCommand('');
     setPreDeployScript('');
     setPostDeployScript('');
+    setPostRemoveScript('');
     fetchAgents();
   };
 
