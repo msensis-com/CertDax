@@ -1295,10 +1295,11 @@ def download_pem(
         if not cert.private_key_pem_encrypted:
             raise HTTPException(status_code=404, detail="Private key not available")
         key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)
-        chain = cert.chain_pem or ""
-        parts = [key_pem.strip(), cert.certificate_pem.strip()]
-        if chain.strip():
-            parts.append(chain.strip())
+        chain = (cert.chain_pem or "").strip()
+        parts = [cert.certificate_pem.strip()]
+        if chain:
+            parts.append(chain)
+        parts.append(key_pem.strip())
         content = "\n".join(parts) + "\n"
         filename = f"{safe_name}_combined.pem"
     else:
