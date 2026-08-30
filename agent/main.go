@@ -833,10 +833,13 @@ func (a *Agent) deployCertificate(deploymentID int) {
 		}
 
 	case "pem":
-		// Combined PEM: key + cert + chain in one file
-		parts := []string{certData.PrivateKeyPEM, certData.CertificatePEM}
+		// Combined PEM: certificate, optional chain, then private key at the end.
+		parts := []string{certData.CertificatePEM}
 		if certData.ChainPEM != "" {
 			parts = append(parts, certData.ChainPEM)
+		}
+		if certData.PrivateKeyPEM != "" {
+			parts = append(parts, certData.PrivateKeyPEM)
 		}
 		combined := strings.Join(parts, "\n")
 		path := filepath.Join(deployPath, name+".pem")

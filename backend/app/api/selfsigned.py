@@ -1013,7 +1013,16 @@ def download_self_signed_pem(
     elif file_type == "combined":
         assert cert.private_key_pem_encrypted is not None
         key_pem = secret_store.decrypt_private_key(cert.private_key_pem_encrypted)  # type: ignore[arg-type]
-        content = key_pem + "\n" + cert.certificate_pem
+        chain_pem = ""
+        if cert.signed_by_ca_id:
+            ca = db.query(SelfSignedCertificate).filter(SelfSignedCertificate.id == cert.signed_by_ca_id).first()
+            if ca and ca.certificate_pem:
+                chain_pem = ca.certificate_pem.strip()
+        parts = [cert.certificate_pem.strip()]
+        if chain_pem:
+            parts.append(chain_pem)
+        parts.append(key_pem.strip())
+        content = "\n".join(parts) + "\n"
         filename = f"{safe_name}-combined.pem"
     elif file_type == "chain":
         if not cert.signed_by_ca_id:
