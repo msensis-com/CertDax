@@ -76,6 +76,7 @@ export default function AgentDetailPage() {
   const [editReloadCommand, setEditReloadCommand] = useState('');
   const [editPreDeployScript, setEditPreDeployScript] = useState('');
   const [editPostDeployScript, setEditPostDeployScript] = useState('');
+  const [editPostRemoveScript, setEditPostRemoveScript] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
 
   // Live logs modal
@@ -358,6 +359,7 @@ export default function AgentDetailPage() {
     setEditReloadCommand(agent.reload_command || '');
     setEditPreDeployScript(agent.pre_deploy_script || '');
     setEditPostDeployScript(agent.post_deploy_script || '');
+    setEditPostRemoveScript(agent.post_remove_script || '');
     setEditingSettings(true);
   };
 
@@ -369,6 +371,7 @@ export default function AgentDetailPage() {
         reload_command: editReloadCommand,
         pre_deploy_script: editPreDeployScript,
         post_deploy_script: editPostDeployScript,
+        post_remove_script: editPostRemoveScript,
       });
       await fetchAgent();
       setEditingSettings(false);
@@ -735,6 +738,12 @@ export default function AgentDetailPage() {
                 <pre className="bg-white px-3 py-2 rounded text-xs text-slate-900 whitespace-pre-wrap font-mono">{agent.post_deploy_script}</pre>
               </div>
             )}
+            {agent.post_remove_script && (
+              <div className="mt-2">
+                <p className="text-xs font-medium text-slate-500 mb-1">{agent.os_type === 'windows' ? 'Post-remove PowerShell script:' : 'Post-remove script:'}</p>
+                <pre className="bg-white px-3 py-2 rounded text-xs text-slate-900 whitespace-pre-wrap font-mono">{agent.post_remove_script}</pre>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
@@ -785,6 +794,18 @@ export default function AgentDetailPage() {
                 className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none font-mono text-sm"
                 rows={4}
                 placeholder={agent.os_type === 'windows' ? '# PowerShell script executed after deployment\nStart-Service -Name MyApp' : 'Bash script executed after deployment'}
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                {agent.os_type === 'windows' ? 'Post-remove PowerShell script' : 'Post-remove script'}
+              </label>
+              <textarea
+                value={editPostRemoveScript}
+                onChange={(e) => setEditPostRemoveScript(e.target.value)}
+                className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none font-mono text-sm"
+                rows={4}
+                placeholder={agent.os_type === 'windows' ? '# PowerShell script executed after removal\nRemove-Item -Path "C:\\temp\\certs\\*" -Force -ErrorAction SilentlyContinue' : 'Bash script executed after removal'}
               />
             </div>
             <div className="flex justify-end gap-2">

@@ -251,6 +251,7 @@ def create_agent(
         reload_command=req.reload_command,
         pre_deploy_script=req.pre_deploy_script,
         post_deploy_script=req.post_deploy_script,
+        post_remove_script=req.post_remove_script,
         group_id=user.group_id,
     )
     db.add(target)
@@ -565,6 +566,8 @@ def update_agent(
         target.pre_deploy_script = req.pre_deploy_script or None
     if req.post_deploy_script is not None:
         target.post_deploy_script = req.post_deploy_script or None
+    if req.post_remove_script is not None:
+        target.post_remove_script = req.post_remove_script or None
 
     db.commit()
     db.refresh(target)

@@ -10,6 +10,7 @@ class DeploymentTargetCreate(BaseModel):
     reload_command: str | None = None
     pre_deploy_script: str | None = None
     post_deploy_script: str | None = None
+    post_remove_script: str | None = None
 
 
 class DeploymentTargetUpdate(BaseModel):
@@ -19,6 +20,7 @@ class DeploymentTargetUpdate(BaseModel):
     reload_command: str | None = None
     pre_deploy_script: str | None = None
     post_deploy_script: str | None = None
+    post_remove_script: str | None = None
 
 
 class DeploymentTargetResponse(BaseModel):
@@ -29,6 +31,7 @@ class DeploymentTargetResponse(BaseModel):
     reload_command: str | None = None
     pre_deploy_script: str | None = None
     post_deploy_script: str | None = None
+    post_remove_script: str | None = None
     os_type: str = "linux"
     status: str
     last_seen: datetime | None = None

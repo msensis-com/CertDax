@@ -96,6 +96,7 @@ export interface DeploymentTarget {
   reload_command: string | null;
   pre_deploy_script: string | null;
   post_deploy_script: string | null;
+  post_remove_script: string | null;
   status: string;
   last_seen: string | null;
   agent_os: string | null;
