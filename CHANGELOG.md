@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.33 — 2026-09-29
+
+### 🏗️ Chores & maintenance
+- docs: add release + CVE status badges (2230b46)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.32...v5.2.33)
+
+---
+
+
 ## v5.2.32 — 2026-09-29
 
 ### 🏗️ Chores & maintenance
