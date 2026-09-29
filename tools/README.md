@@ -10,7 +10,7 @@ No install — it's a single file with zero dependencies. Drop it on
 your operator workstation or jump host:
 
 ```bash
-sudo curl -fsSL https://gitlab.certdax.com/certdax/certdax/-/raw/develop/tools/certdaxctl.py \
+sudo curl -fsSL https://forgejo.certdax.com/CertDax/CertDax/raw/branch/develop/tools/certdaxctl.py \
     -o /usr/local/bin/certdaxctl
 sudo chmod +x /usr/local/bin/certdaxctl
 ```
