@@ -826,19 +826,20 @@ jobs:
             EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=cve-tracker&state=open&type=issues" \
               | jq -r '.[0].number // empty')
 
+            ISSUE_JSON=$(mktemp)
             if [ -n "$EXISTING" ]; then
-              jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, body:$d}' > /tmp/issue.json
+              jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, body:$d}' > "$ISSUE_JSON"
               api --request PATCH --header "Content-Type: application/json" \
-                --data @/tmp/issue.json \
+                --data @"$ISSUE_JSON" \
                 "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues/${EXISTING}" >/dev/null
               echo "Updated tracker issue #${EXISTING}"
             else
               L1=$(ensure_label_id "cve-tracker" "d73a4a")
               L2=$(ensure_label_id "security" "b60205")
               jq -n --arg t "$TITLE" --arg d "$BODY" --argjson l1 "$L1" --argjson l2 "$L2" \
-                '{title:$t, body:$d, labels:[$l1,$l2]}' > /tmp/issue.json
+                '{title:$t, body:$d, labels:[$l1,$l2]}' > "$ISSUE_JSON"
               NEW_NUM=$(api --request POST --header "Content-Type: application/json" \
-                --data @/tmp/issue.json \
+                --data @"$ISSUE_JSON" \
                 "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues" | jq -r '.number')
               echo "Created tracker issue #${NEW_NUM}"
             fi
@@ -1238,8 +1239,9 @@ jobs:
             echo "helm not found on runner host — installing to \$CI_PROJECT_DIR/.bin"
             mkdir -p "$CI_PROJECT_DIR/.bin"
             HELM_VERSION="${HELM_VERSION:-v3.16.4}"
-            curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C /tmp
-            mv /tmp/linux-amd64/helm "$CI_PROJECT_DIR/.bin/helm"
+            HELM_TMP=$(mktemp -d)
+            curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C "$HELM_TMP"
+            mv "$HELM_TMP/linux-amd64/helm" "$CI_PROJECT_DIR/.bin/helm"
             chmod +x "$CI_PROJECT_DIR/.bin/helm"
           fi
           export PATH="$CI_PROJECT_DIR/.bin:$PATH"
@@ -1252,13 +1254,12 @@ jobs:
           git fetch origin "$RELEASE_TARGET_BRANCH"
           git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
 
-          rm -rf /tmp/charts
-          mkdir -p /tmp/charts
-          helm package helm/certdax -d /tmp/charts
-          helm package kubernetes-operator/helm/certdax-operator -d /tmp/charts
+          CHARTS_DIR=$(mktemp -d)
+          helm package helm/certdax -d "$CHARTS_DIR"
+          helm package kubernetes-operator/helm/certdax-operator -d "$CHARTS_DIR"
 
           # Forgejo Helm registry: POST the packaged chart to the owner's helm channel.
-          for tgz in /tmp/charts/*.tgz; do
+          for tgz in "$CHARTS_DIR"/*.tgz; do
             echo "Uploading $(basename "$tgz") to Forgejo Helm registry..."
             curl --fail --show-error --silent \
               --request POST \
@@ -1583,11 +1584,12 @@ jobs:
           COMMITS=$(git log --no-merges --pretty=format:'%s|%h' "${RANGE}" \
             | grep -viE '^\[?skip ci\]?|\[skip ci\]$' || true)
 
-          : > /tmp/features.txt
-          : > /tmp/fixes.txt
-          : > /tmp/ops.txt
-          : > /tmp/other.txt
-          echo "$COMMITS" > /tmp/commits.txt
+          WORK=$(mktemp -d)
+          : > "$WORK/features.txt"
+          : > "$WORK/fixes.txt"
+          : > "$WORK/ops.txt"
+          : > "$WORK/other.txt"
+          echo "$COMMITS" > "$WORK/commits.txt"
 
           while IFS='|' read -r subject sha; do
             [ -z "${subject:-}" ] && continue
@@ -1595,15 +1597,15 @@ jobs:
             line="- ${subject} (${sha})"
             case "$lower" in
               feat:*|feat\(*|feature:*)
-                echo "$line" >> /tmp/features.txt ;;
+                echo "$line" >> "$WORK/features.txt" ;;
               fix:*|fix\(*|bugfix:*|hotfix:*)
-                echo "$line" >> /tmp/fixes.txt ;;
+                echo "$line" >> "$WORK/fixes.txt" ;;
               chore:*|chore\(*|ci:*|ci\(*|build:*|build\(*|refactor:*|refactor\(*|perf:*|perf\(*|docs:*|docs\(*|style:*|style\(*|test:*|test\(*)
-                echo "$line" >> /tmp/ops.txt ;;
+                echo "$line" >> "$WORK/ops.txt" ;;
               *)
-                echo "$line" >> /tmp/other.txt ;;
+                echo "$line" >> "$WORK/other.txt" ;;
             esac
-          done < /tmp/commits.txt
+          done < "$WORK/commits.txt"
 
           {
             echo "## CertDax ${TAG}"
@@ -1614,30 +1616,30 @@ jobs:
               echo "Initial release notes."
             fi
             echo
-            if [ -s /tmp/features.txt ]; then echo "### ✨ Features"; cat /tmp/features.txt; echo; fi
-            if [ -s /tmp/fixes.txt ]; then echo "### 🐛 Fixes"; cat /tmp/fixes.txt; echo; fi
-            if [ -s /tmp/other.txt ]; then echo "### 🔧 Other changes"; cat /tmp/other.txt; echo; fi
-            if [ -s /tmp/ops.txt ]; then echo "### 🏗️ Chores & maintenance"; cat /tmp/ops.txt; echo; fi
+            if [ -s "$WORK/features.txt" ]; then echo "### ✨ Features"; cat "$WORK/features.txt"; echo; fi
+            if [ -s "$WORK/fixes.txt" ]; then echo "### 🐛 Fixes"; cat "$WORK/fixes.txt"; echo; fi
+            if [ -s "$WORK/other.txt" ]; then echo "### 🔧 Other changes"; cat "$WORK/other.txt"; echo; fi
+            if [ -s "$WORK/ops.txt" ]; then echo "### 🏗️ Chores & maintenance"; cat "$WORK/ops.txt"; echo; fi
             if [ -n "$PREV_TAG" ]; then
               echo "---"
               echo "[Full changelog](${CI_PROJECT_URL}/compare/${PREV_TAG}...${TAG})"
             fi
-          } > /tmp/release_notes.md
+          } > "$WORK/release_notes.md"
 
           echo "--- Generated release notes ---"
-          cat /tmp/release_notes.md
+          cat "$WORK/release_notes.md"
           echo "-------------------------------"
 
           # Forgejo release upsert: create, or update if it already exists.
           api() { curl --silent --show-error --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
 
-          jq -n --arg name "CertDax ${TAG}" --arg tag "${TAG}" --rawfile desc /tmp/release_notes.md \
+          jq -n --arg name "CertDax ${TAG}" --arg tag "${TAG}" --rawfile desc "$WORK/release_notes.md" \
             '{name: $name, tag_name: $tag, body: $desc, draft: false, prerelease: false}' \
-            > /tmp/release_payload.json
+            > "$WORK/release_payload.json"
 
-          HTTP_CODE=$(api --output /tmp/release_response.json --write-out '%{http_code}' \
+          HTTP_CODE=$(api --output "$WORK/release_response.json" --write-out '%{http_code}' \
             --request POST --header "Content-Type: application/json" \
-            --data @/tmp/release_payload.json \
+            --data @"$WORK/release_payload.json" \
             "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/releases")
 
           if [ "$HTTP_CODE" = "201" ]; then
@@ -1646,15 +1648,15 @@ jobs:
             echo "Release ${TAG} already exists — updating description."
             REL_ID=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/releases/tags/${TAG}" | jq -r '.id')
             [ -n "$REL_ID" ] && [ "$REL_ID" != "null" ] || { echo "Could not resolve existing release id for ${TAG}" >&2; exit 1; }
-            jq -n --arg name "CertDax ${TAG}" --rawfile desc /tmp/release_notes.md \
-              '{name: $name, body: $desc}' > /tmp/release_update.json
+            jq -n --arg name "CertDax ${TAG}" --rawfile desc "$WORK/release_notes.md" \
+              '{name: $name, body: $desc}' > "$WORK/release_update.json"
             api --fail --request PATCH --header "Content-Type: application/json" \
-              --data @/tmp/release_update.json \
+              --data @"$WORK/release_update.json" \
               "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/releases/${REL_ID}" >/dev/null
             echo "Updated release ${TAG}."
           else
             echo "Release API returned HTTP ${HTTP_CODE}:"
-            cat /tmp/release_response.json
+            cat "$WORK/release_response.json"
             exit 1
           fi
 
@@ -1667,7 +1669,7 @@ jobs:
           {
             echo "## ${TAG} — ${DATE}"
             echo
-            sed -n '/^### /,$p' /tmp/release_notes.md
+            sed -n '/^### /,$p' "$WORK/release_notes.md"
             echo
             echo "---"
             echo
