@@ -1,0 +1,281 @@
+# CertDax nightly CVE patch check (Forgejo Actions)
+#
+# Converted from the NIGHTLY_CVE_PATCH_CHECK job in .gitlab-ci.yml. Scans the
+# currently published `latest` images for fixable HIGH/CRITICAL CVEs. This job
+# is intentionally non-blocking: findings are surfaced via logs and an upserted
+# Forgejo issue (label: nightly-cve-alert). Optionally, a preflight rebuild is
+# attempted and — only if it clears the fixable findings — a new semver rebuild
+# tag is pushed (which triggers the release workflow).
+#
+# Required repository secrets:
+#   FORGEJO_TOKEN     — Access token with repo + issue + write scope
+#   REGISTRY_USER / REGISTRY_PASSWORD — container registry credentials
+#
+# Runs on the self-hosted "native" (shell) runner (docker + git required).
+
+name: nightly-cve-patch-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      scan_tag:
+        description: Image tag to scan
+        type: string
+        default: latest
+      auto_rebuild:
+        description: Push a rebuild tag if a preflight rebuild clears findings
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 1 * * *'   # every night at 01:00
+
+env:
+  REGISTRY: ghcr.certdax.com
+  BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
+  FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
+  OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
+  ACME_SERVER_IMAGE: ghcr.certdax.com/certdax/certdax/acme-server
+  # GitLab predefined-variable shims
+  CI_PIPELINE_ID: ${{ github.run_id }}
+  CI_PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  CI_PROJECT_PATH: ${{ github.repository }}
+  # Forgejo API / auth
+  FORGEJO_API: ${{ github.server_url }}/api/v1
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+  REPO_OWNER: ${{ github.repository_owner }}
+  # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
+  FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+  REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+  # Inputs (with schedule-safe defaults)
+  CVE_PATCH_SCAN_TAG: ${{ inputs.scan_tag || 'latest' }}
+  AUTO_REBUILD_ON_PATCH: ${{ inputs.auto_rebuild && 'true' || 'false' }}
+
+jobs:
+  nightly-cve-patch-check:
+    runs-on: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: ./.forgejo/actions/install-trivy
+      - name: Registry login
+        run: docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+      - name: Patch check + notify
+        run: |
+          set -eu
+          export PATH="$HOME/.local/bin:$PATH"
+
+          CHECK_TAG="${CVE_PATCH_SCAN_TAG:-latest}"
+          IMAGES=(
+            "${BACKEND_IMAGE}:${CHECK_TAG}"
+            "${FRONTEND_IMAGE}:${CHECK_TAG}"
+            "${OPERATOR_IMAGE}:${CHECK_TAG}"
+            "${ACME_SERVER_IMAGE}:${CHECK_TAG}"
+          )
+
+          REPORT_DIR=patch-check-reports
+          mkdir -p "$REPORT_DIR"
+          TOTAL_FIX_CRIT=0
+          TOTAL_FIX_HIGH=0
+
+          for IMG in "${IMAGES[@]}"; do
+            SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+            echo ""
+            echo "=== Patch check for $IMG ==="
+
+            trivy image \
+              --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+              --format json --output "${REPORT_DIR}/${SHORT}.json" "$IMG"
+
+            trivy image \
+              --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+              --format table --output "${REPORT_DIR}/${SHORT}.txt" "$IMG" || true
+
+            cat "${REPORT_DIR}/${SHORT}.txt"
+
+            FIX_CRIT=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${REPORT_DIR}/${SHORT}.json")
+            FIX_HIGH=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "${REPORT_DIR}/${SHORT}.json")
+
+            echo "${SHORT}: fixable_critical=${FIX_CRIT} fixable_high=${FIX_HIGH}"
+            TOTAL_FIX_CRIT=$((TOTAL_FIX_CRIT + FIX_CRIT))
+            TOTAL_FIX_HIGH=$((TOTAL_FIX_HIGH + FIX_HIGH))
+          done
+
+          echo ""
+          echo "Nightly patch check total: fixable critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH}"
+
+          api() { curl -fsSL --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
+
+          ensure_label_id() {
+            local name="$1" color="$2" id
+            id=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/labels" \
+              | jq -r --arg n "$name" '.[] | select(.name==$n) | .id' | head -n1)
+            if [ -z "$id" ]; then
+              id=$(api --request POST --header "Content-Type: application/json" \
+                --data "$(jq -n --arg n "$name" --arg c "$color" '{name:$n, color:$c}')" \
+                "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/labels" | jq -r '.id')
+            fi
+            printf '%s' "$id"
+          }
+
+          if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+            if [ "${AUTO_REBUILD_ON_PATCH:-false}" = "true" ]; then
+              if [ -z "${FORGEJO_TOKEN:-}" ]; then
+                echo "AUTO_REBUILD_ON_PATCH=true but FORGEJO_TOKEN is missing; cannot push rebuild tag." >&2
+              else
+                if (
+                  set -eu
+                  echo "AUTO_REBUILD_ON_PATCH enabled. Running preflight rebuild + re-scan before creating any tag..."
+
+                  docker buildx rm nightly-precheck 2>/dev/null || true
+                  docker buildx create --use --name nightly-precheck --driver docker-container
+                  docker buildx inspect --bootstrap
+
+                  git fetch origin --tags --prune || true
+                  LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+                  VERSION="${LATEST_TAG#v}"
+                  if [ -z "$VERSION" ] || [ "$VERSION" = "$LATEST_TAG" ]; then
+                    VERSION="0.0.0"
+                  fi
+
+                  CAND_SUFFIX="nightly-precheck-${CI_PIPELINE_ID}"
+                  PRE_BACKEND="certdax-nightly/backend:${CAND_SUFFIX}"
+                  PRE_FRONTEND="certdax-nightly/frontend:${CAND_SUFFIX}"
+                  PRE_OPERATOR="certdax-nightly/operator:${CAND_SUFFIX}"
+                  PRE_ACME="certdax-nightly/acme:${CAND_SUFFIX}"
+
+                  docker buildx build --pull --no-cache --provenance=false --load \
+                    --build-arg AGENT_VERSION=${VERSION} --build-arg APP_VERSION=${VERSION} \
+                    -t "${PRE_BACKEND}" -f backend/Dockerfile .
+
+                  docker buildx build --pull --no-cache --provenance=false --load \
+                    -t "${PRE_FRONTEND}" frontend/
+
+                  docker buildx build --pull --no-cache --provenance=false --load \
+                    --build-arg OPERATOR_VERSION=${VERSION} \
+                    -t "${PRE_OPERATOR}" kubernetes-operator/
+
+                  docker buildx build --pull --no-cache --provenance=false --load \
+                    -t "${PRE_ACME}" certdax-acme-server/
+
+                  PRE_IMAGES=("${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}")
+                  PRE_FIX_CRIT=0
+                  PRE_FIX_HIGH=0
+                  PRE_DIR="patch-check-reports/preflight"
+                  mkdir -p "$PRE_DIR"
+
+                  for IMG in "${PRE_IMAGES[@]}"; do
+                    SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+                    trivy image --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+                      --format json --output "${PRE_DIR}/${SHORT}.json" "$IMG"
+                    C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${PRE_DIR}/${SHORT}.json")
+                    H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")] | length' "${PRE_DIR}/${SHORT}.json")
+                    PRE_FIX_CRIT=$((PRE_FIX_CRIT + C))
+                    PRE_FIX_HIGH=$((PRE_FIX_HIGH + H))
+                  done
+
+                  echo "Preflight rebuild totals: fixable critical=${PRE_FIX_CRIT} high=${PRE_FIX_HIGH}"
+                  if [ "$PRE_FIX_CRIT" -gt 0 ] || [ "$PRE_FIX_HIGH" -gt 0 ]; then
+                    echo "Preflight rebuild did not clear fixable findings. Skipping tag creation."
+                    exit 0
+                  fi
+
+                  echo "Preflight rebuild cleared fixable findings. Creating a new rebuild release tag..."
+                  git config user.email "ci@certdax"
+                  git config user.name "CertDax CI"
+                  git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+                  git fetch origin --tags --prune
+
+                  LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+                  if [ -n "$LATEST" ]; then
+                    MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+                    MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+                    PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+                    NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+                  else
+                    MAJOR=0; MINOR=1; PATCH=0; NEW="v0.1.0"
+                  fi
+
+                  while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
+                    PATCH=$((PATCH + 1))
+                    NEW="v${MAJOR}.${MINOR}.${PATCH}"
+                  done
+
+                  git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
+                  git push origin "$NEW"
+                  echo "Pushed rebuild tag: $NEW"
+                ); then
+                  echo "Auto rebuild tag push completed."
+                else
+                  echo "Auto rebuild tag push failed; continuing without failing pipeline."
+                fi
+              fi
+            fi
+
+            ALERT_MSG="Nightly CVE patch check detected fixable findings: critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}."
+            echo "$ALERT_MSG"
+
+            if [ -n "${FORGEJO_TOKEN:-}" ]; then
+              if (
+                set -eu
+                TITLE="Nightly CVE alert: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable"
+                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Auto rebuild enabled:** %s\n\nThis issue is maintained by `nightly-cve-patch-check` and stays open while nightly findings are detected.' \
+                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}")
+
+                EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=nightly-cve-alert&state=open&type=issues" \
+                  | jq -r '.[0].number // empty')
+
+                if [ -n "$EXISTING" ]; then
+                  jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, body:$d}' > /tmp/nightly-cve-alert.json
+                  api --request PATCH --header "Content-Type: application/json" \
+                    --data @/tmp/nightly-cve-alert.json \
+                    "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues/${EXISTING}" >/dev/null
+                  echo "Updated nightly CVE alert issue #${EXISTING}"
+                else
+                  L1=$(ensure_label_id "nightly-cve-alert" "d73a4a")
+                  L2=$(ensure_label_id "security" "b60205")
+                  jq -n --arg t "$TITLE" --arg d "$BODY" --argjson l1 "$L1" --argjson l2 "$L2" \
+                    '{title:$t, body:$d, labels:[$l1,$l2]}' > /tmp/nightly-cve-alert.json
+                  NEW_NUM=$(api --request POST --header "Content-Type: application/json" \
+                    --data @/tmp/nightly-cve-alert.json \
+                    "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues" | jq -r '.number')
+                  echo "Created nightly CVE alert issue #${NEW_NUM}"
+                fi
+              ); then
+                echo "Nightly CVE issue notification updated."
+              else
+                echo "Nightly CVE issue notification failed; continuing without failing pipeline."
+              fi
+            else
+              echo "FORGEJO_TOKEN not set; cannot upsert nightly-cve-alert issue."
+            fi
+
+            echo "NOTICE: fixable HIGH/CRITICAL CVEs detected. Job remains successful by design."
+          else
+            if [ -n "${FORGEJO_TOKEN:-}" ]; then
+              if (
+                set -eu
+                EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=nightly-cve-alert&state=open&type=issues" \
+                  | jq -r '.[0].number // empty')
+                if [ -n "$EXISTING" ]; then
+                  api --request PATCH --header "Content-Type: application/json" \
+                    --data '{"state":"closed"}' \
+                    "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues/${EXISTING}" >/dev/null
+                  echo "Closed nightly CVE alert issue #${EXISTING} (no fixable findings)."
+                fi
+              ); then
+                :
+              else
+                echo "Closing nightly CVE alert issue failed; continuing without failing pipeline."
+              fi
+            fi
+            echo "No fixable HIGH/CRITICAL CVEs found on the published latest images."
+          fi
+      - name: Upload patch-check reports
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: patch-check-reports
+          path: patch-check-reports/

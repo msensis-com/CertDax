@@ -1,0 +1,377 @@
+# CertDax scheduled maintenance (Forgejo Actions)
+#
+# Converted from the schedule-gated jobs in .gitlab-ci.yml. In GitLab these were
+# individual pipeline schedules toggled by variables (UPDATE_GO_DEPS=true, ...).
+# Here each task can be run manually via the "Run workflow" button (checkboxes)
+# or automatically on its own cron entry. A job only runs when its manual input
+# is set OR its dedicated cron string fired.
+#
+# Required repository secrets:
+#   FORGEJO_TOKEN     — Access token with repo (write) + package scope
+#   REGISTRY_USER / REGISTRY_PASSWORD — container registry credentials
+#   DOCKERHUB_USER / DOCKERHUB_TOKEN  — (optional) Docker Hub credentials
+#
+# Runs on the self-hosted "native" (shell) runner. go/python3/npm/docker/helm
+# must be available on the runner host (Go and helm are auto-installed).
+
+name: maintenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      update_go_deps:
+        description: Update Go module dependencies (weekly CVE patch round)
+        type: boolean
+        default: false
+      update_python_deps:
+        description: Update backend Python (pip) dependencies
+        type: boolean
+        default: false
+      update_node_deps:
+        description: Update frontend Node (npm) dependencies
+        type: boolean
+        default: false
+      npm_aggressive_update:
+        description: Use npm-check-updates for Node deps (major bumps)
+        type: boolean
+        default: false
+      prune_helm_charts:
+        description: Prune old Helm chart versions from the registry
+        type: boolean
+        default: false
+      rebuild_images:
+        description: Bump patch version + push a rebuild tag (CVE base refresh)
+        type: boolean
+        default: false
+      mirror_base_images:
+        description: Mirror upstream base images into the internal registry
+        type: boolean
+        default: false
+  schedule:
+    # Weekly maintenance window (Monday). Adjust to taste.
+    - cron: '0 1 * * 1'    # rebuild-images
+    - cron: '0 2 * * 1'    # prune-helm-charts
+    - cron: '0 3 * * 1'    # update-go-dependencies
+    - cron: '30 3 * * 1'   # mirror-base-images
+    - cron: '0 4 * * 1'    # update-python-dependencies
+    - cron: '0 5 * * 1'    # update-node-dependencies
+
+env:
+  RELEASE_TARGET_BRANCH: main
+  REGISTRY: ghcr.certdax.com
+  # GitLab predefined-variable shims
+  CI_PROJECT_DIR: ${{ github.workspace }}
+  CI_PROJECT_PATH: ${{ github.repository }}
+  CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  # Forgejo API / auth
+  FORGEJO_API: ${{ github.server_url }}/api/v1
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+  REPO_OWNER: ${{ github.repository_owner }}
+  # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
+  FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+  REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+  DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Update Go module dependencies in every Go module and bump each Dockerfile's
+  # golang:X.Y-alpine pin. govulncheck gates the commit.
+  # ---------------------------------------------------------------------------
+  update-go-dependencies:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_go_deps) || github.event.schedule == '0 3 * * 1' }}
+    runs-on: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.forgejo/actions/install-go
+      - name: Update Go deps + govulncheck
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+
+          MODULES="kubernetes-operator agent certdax-acme-server"
+          CHANGED=""
+          for MOD in $MODULES; do
+            echo "=== Updating $MOD ==="
+            ( cd "$MOD" && go get -u ./... && go mod tidy )
+            ( cd "$MOD" && "$HOME/go/bin/govulncheck" ./... )
+            if [ -f "$MOD/Dockerfile" ]; then
+              GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
+              sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" "$MOD/Dockerfile"
+              echo "$MOD/Dockerfile pinned to golang:${GO_MM}-alpine"
+            fi
+            if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" ${MOD:+"$MOD/Dockerfile"} 2>/dev/null; then
+              CHANGED="$CHANGED $MOD"
+            fi
+          done
+          if [ -z "$CHANGED" ]; then
+            echo "No Go dependency updates available across any module."
+          else
+            git add $(for M in $CHANGED; do echo "$M/go.mod" "$M/go.sum"; [ -f "$M/Dockerfile" ] && echo "$M/Dockerfile"; done)
+            git commit -m "chore(go): weekly dependency + builder bump for$CHANGED [skip ci]"
+            git push origin "$CI_DEFAULT_BRANCH"
+            echo "Dependency updates committed and pushed for:$CHANGED"
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Update backend Python (pip) dependencies.
+  # ---------------------------------------------------------------------------
+  update-python-dependencies:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_python_deps) || github.event.schedule == '0 4 * * 1' }}
+    runs-on: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Update Python deps
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+
+          command -v python3 >/dev/null || { echo "python3 not installed on runner"; exit 1; }
+          cd backend
+          python3 -m venv .venv-update
+          # shellcheck disable=SC1091
+          . .venv-update/bin/activate
+          pip install --quiet --upgrade pip pip-tools
+          if head -n5 requirements.txt | grep -q 'pip-compile'; then
+            if [ -f requirements.in ]; then
+              pip-compile --upgrade --quiet --output-file requirements.txt requirements.in
+            else
+              pip-compile --upgrade --quiet requirements.txt
+            fi
+          else
+            pip install --quiet --upgrade -r requirements.txt
+            pip freeze --exclude pip --exclude pip-tools --exclude setuptools --exclude wheel \
+              | sort -f > requirements.txt.new
+            mv requirements.txt.new requirements.txt
+          fi
+          deactivate
+          rm -rf .venv-update
+          cd ..
+
+          if git diff --quiet backend/requirements.txt; then
+            echo "No Python dependency updates available."
+          else
+            git add backend/requirements.txt
+            git commit -m "chore(backend): update Python dependencies [skip ci]"
+            git push origin "$CI_DEFAULT_BRANCH"
+            echo "Python dependency updates committed and pushed."
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Update frontend Node (npm) dependencies.
+  # ---------------------------------------------------------------------------
+  update-node-dependencies:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_node_deps) || github.event.schedule == '0 5 * * 1' }}
+    runs-on: native
+    env:
+      NPM_AGGRESSIVE_UPDATE: ${{ inputs.npm_aggressive_update && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Update Node deps
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+
+          command -v npm >/dev/null || { echo "npm not installed on runner"; exit 1; }
+          cd frontend
+          if [ "${NPM_AGGRESSIVE_UPDATE:-false}" = "true" ]; then
+            npx -y npm-check-updates -u
+            npm install --no-audit --no-fund
+          else
+            npm update --no-audit --no-fund
+          fi
+          npm audit --omit=dev || true
+          cd ..
+
+          if git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
+            echo "No Node dependency updates available."
+          else
+            git add frontend/package.json frontend/package-lock.json 2>/dev/null || git add frontend/package.json
+            git commit -m "chore(frontend): update Node dependencies [skip ci]"
+            git push origin "$CI_DEFAULT_BRANCH"
+            echo "Node dependency updates committed and pushed."
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Prune old Helm chart versions from the Forgejo Helm registry, retaining a
+  # rollback window (default 40 newest versions per chart).
+  # ---------------------------------------------------------------------------
+  prune-helm-charts:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.prune_helm_charts) || github.event.schedule == '0 2 * * 1' }}
+    runs-on: native
+    env:
+      HELM_RETAIN_VERSIONS: "40"
+    steps:
+      - name: Prune Helm packages
+        run: |
+          set -eu
+
+          for t in curl jq sort awk; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t"; exit 1; }
+          done
+
+          if [ -z "${FORGEJO_TOKEN:-}" ]; then
+            echo "FORGEJO_TOKEN is required to delete package versions." >&2
+            exit 1
+          fi
+
+          RETAIN="${HELM_RETAIN_VERSIONS:-40}"
+          case "$RETAIN" in
+            ''|*[!0-9]*) echo "HELM_RETAIN_VERSIONS must be a positive integer" >&2; exit 1 ;;
+          esac
+          [ "$RETAIN" -ge 1 ] || { echo "HELM_RETAIN_VERSIONS must be >= 1" >&2; exit 1; }
+
+          api() { curl --silent --show-error --fail --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
+
+          TMP=$(mktemp)
+          page=1
+          while :; do
+            RESP=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=helm&page=${page}&limit=100")
+            COUNT=$(printf '%s' "$RESP" | jq 'length')
+            if [ "$COUNT" -eq 0 ]; then break; fi
+            printf '%s\n' "$RESP" \
+              | jq -r '.[] | [.name, .version, .created_at] | @tsv' >> "$TMP"
+            if [ "$COUNT" -lt 100 ]; then break; fi
+            page=$((page + 1))
+          done
+
+          if [ ! -s "$TMP" ]; then
+            echo "No Helm packages found; nothing to prune."
+            rm -f "$TMP"
+            exit 0
+          fi
+
+          TOTAL_DELETED=0
+          CHARTS=$(cut -f1 "$TMP" | sort -u)
+
+          for CHART in $CHARTS; do
+            echo ""
+            echo "=== Evaluating chart: ${CHART} ==="
+
+            CANDIDATES=$(awk -F'\t' -v c="$CHART" '$1 == c {print $2}' "$TMP" \
+              | sort -V \
+              | awk -v keep="$RETAIN" '
+                  { rows[NR] = $0 }
+                  END {
+                    limit = NR - keep
+                    if (limit > 0) { for (i = 1; i <= limit; i++) print rows[i] }
+                  }')
+
+            if [ -z "$CANDIDATES" ]; then
+              echo "Keeping all versions (count <= ${RETAIN})."
+              continue
+            fi
+
+            while IFS= read -r VERSION; do
+              [ -n "$VERSION" ] || continue
+              echo "Deleting ${CHART} ${VERSION}"
+              api --request DELETE \
+                "${FORGEJO_API}/packages/${REPO_OWNER}/helm/${CHART}/${VERSION}" >/dev/null
+              TOTAL_DELETED=$((TOTAL_DELETED + 1))
+            done <<< "$CANDIDATES"
+          done
+
+          rm -f "$TMP"
+          echo ""
+          echo "Prune complete. Deleted package versions: ${TOTAL_DELETED}"
+
+  # ---------------------------------------------------------------------------
+  # Bump the patch version and push a new release tag. The tag pipeline rebuilds
+  # with --pull, refreshing base layers and picking up upstream OS patches.
+  # ---------------------------------------------------------------------------
+  rebuild-images:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.rebuild_images) || github.event.schedule == '0 1 * * 1' }}
+    runs-on: native
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Push rebuild tag
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin --tags --prune
+          git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
+
+          LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$LATEST" ]; then
+            echo "No existing semver tags found — aborting."
+            exit 1
+          fi
+          echo "Latest tag: $LATEST"
+
+          MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+          MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+          PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+          NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+          echo "New tag: $NEW"
+
+          git tag -a "$NEW" -m "Scheduled rebuild for CVE patches"
+          git push origin "$NEW"
+          echo "Pushed $NEW — the release workflow will rebuild images with --pull."
+
+  # ---------------------------------------------------------------------------
+  # Mirror upstream base images into the internal registry (avoids Docker Hub
+  # anonymous pull rate limits during CI builds).
+  # ---------------------------------------------------------------------------
+  mirror-base-images:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mirror_base_images) || github.event.schedule == '30 3 * * 1' }}
+    runs-on: native
+    steps:
+      - name: Mirror base images
+        run: |
+          set -eu
+
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+          fi
+
+          MIRRORS=(
+            "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.24-alpine"
+            "docker.io/library/golang:1.26-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.26-alpine"
+            "docker.io/library/node:24-alpine|ghcr.certdax.com/certdax/certdax/library/node:24-alpine"
+            "docker.io/library/python:3.13-slim|ghcr.certdax.com/certdax/certdax/library/python:3.13-slim"
+            "docker.io/library/nginx:alpine|ghcr.certdax.com/certdax/certdax/library/nginx:alpine"
+            "gcr.io/distroless/static:nonroot|ghcr.certdax.com/certdax/certdax/distroless/static:nonroot"
+          )
+
+          FAIL=0
+          for ENTRY in "${MIRRORS[@]}"; do
+            SRC="${ENTRY%%|*}"
+            DST="${ENTRY##*|}"
+            echo ""
+            echo "=== Mirroring $SRC -> $DST ==="
+            if docker buildx imagetools create --tag "$DST" "$SRC"; then
+              echo "OK"
+            else
+              echo "FAILED to mirror $SRC"
+              FAIL=1
+            fi
+          done
+
+          [ $FAIL -eq 0 ] || exit 1
