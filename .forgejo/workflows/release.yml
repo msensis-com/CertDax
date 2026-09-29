@@ -1,0 +1,1768 @@
+# CertDax release pipeline (Forgejo Actions)
+#
+# Converted from .gitlab-ci.yml. Triggers when you push a semver tag (vX.Y.Z).
+# 1. Enforces that the tag originates from the release source branch
+# 2. Fast-forwards / merges the tagged commit into the default branch
+# 3. Updates version numbers, builds & pushes multi-arch images
+# 4. Scans for CVEs, generates SBOMs, signs & verifies with cosign
+# 5. Promotes candidate images to the release tags, publishes Helm charts,
+#    metadata, CVE report, and creates a Forgejo release
+# 6. Cleans up temporary candidate/retry image tags
+#
+# Required repository secrets (Settings -> Actions -> Secrets):
+#   FORGEJO_TOKEN     — Access token with repo (write) + package + issue scope
+#   REGISTRY_USER     — Username for the container registry (ghcr.certdax.com)
+#   REGISTRY_PASSWORD — Password/token for the container registry
+#   DOCKERHUB_USER    — (optional) Docker Hub user to lift the pull rate limit
+#   DOCKERHUB_TOKEN   — (optional) Docker Hub token
+#   COSIGN_PRIVATE_KEY_B64 / COSIGN_PUBLIC_KEY_B64 — base64 cosign keypair
+#   COSIGN_PASSWORD   — (optional) passphrase for an encrypted cosign key
+#
+# NOTE: jobs run on a self-hosted "native" (shell) runner. Docker, git, curl,
+# jq, yq and helm must be available on the runner host (helm is auto-installed
+# to the workspace if missing). The `concurrency` group below replaces the old
+# GitLab pipeline-queue gate — release runs are serialized per ref.
+
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+env:
+  # --- Release policy -------------------------------------------------------
+  RELEASE_TARGET_BRANCH: main
+  RELEASE_SOURCE_BRANCH: develop
+  # true  => fail the scan job if fixable HIGH/CRITICAL CVEs remain
+  # false => report-only mode (default; release continues)
+  CVE_FIXABLE_GATE: "false"
+  # --- Registry / image coordinates -----------------------------------------
+  REGISTRY: ghcr.certdax.com
+  BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
+  FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
+  OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
+  ACME_SERVER_IMAGE: ghcr.certdax.com/certdax/certdax/acme-server
+  # --- GitLab predefined-variable shims (Forgejo equivalents) ---------------
+  CI_COMMIT_TAG: ${{ github.ref_name }}
+  CI_COMMIT_SHA: ${{ github.sha }}
+  CI_PIPELINE_ID: ${{ github.run_id }}
+  CI_PROJECT_DIR: ${{ github.workspace }}
+  CI_PROJECT_PATH: ${{ github.repository }}
+  CI_PROJECT_URL: ${{ github.server_url }}/${{ github.repository }}
+  CI_PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # --- Forgejo API / auth ---------------------------------------------------
+  FORGEJO_API: ${{ github.server_url }}/api/v1
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+  REPO_OWNER: ${{ github.repository_owner }}
+
+# NOTE: secrets are NOT referenced in this workflow-level env block. This
+# Forgejo runner does not evaluate ${{ secrets.* }} at workflow scope, so every
+# job that needs credentials defines them in its own job-level env block
+# (FORGEJO_TOKEN comes from the CI_TOKEN secret).
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Enforce release discipline: tags must originate from the release source
+  # branch (default: develop).
+  # ---------------------------------------------------------------------------
+  enforce-tag-source-branch:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Verify tag ancestry
+        run: |
+          set -eu
+
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin --prune
+
+          SOURCE_BRANCH="${RELEASE_SOURCE_BRANCH:-develop}"
+          TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+
+          if ! git show-ref --verify --quiet "refs/remotes/origin/${SOURCE_BRANCH}"; then
+            echo "Release source branch origin/${SOURCE_BRANCH} not found." >&2
+            exit 1
+          fi
+
+          if git merge-base --is-ancestor "$TAG_SHA" "origin/${SOURCE_BRANCH}"; then
+            echo "Tag ${CI_COMMIT_TAG} is based on ${SOURCE_BRANCH}."
+          else
+            echo "Tag ${CI_COMMIT_TAG} is NOT based on ${SOURCE_BRANCH}." >&2
+            echo "Tag SHA: ${TAG_SHA}" >&2
+            echo "Create tags from ${SOURCE_BRANCH} only (or set RELEASE_SOURCE_BRANCH explicitly)." >&2
+            exit 1
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Fast-forward (or merge) the tagged commit into the default branch before
+  # the release is built.
+  # ---------------------------------------------------------------------------
+  sync-to-default-branch:
+    runs-on: host
+    needs: enforce-tag-source-branch
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Sync tag into default branch
+        run: |
+          set -eu
+
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin --tags --prune --force
+
+          # Resolve the commit the tag points to (CI checks out a detached HEAD).
+          TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+          DEFAULT="$RELEASE_TARGET_BRANCH"
+
+          git fetch origin "$DEFAULT" --prune
+          git checkout -B "$DEFAULT" "origin/$DEFAULT"
+
+          if git merge-base --is-ancestor "$TAG_SHA" "HEAD"; then
+            echo "Tag ${CI_COMMIT_TAG} (${TAG_SHA}) is already contained in ${DEFAULT}; nothing to do."
+            exit 0
+          fi
+
+          if git merge-base --is-ancestor "HEAD" "$TAG_SHA"; then
+            echo "Fast-forwarding ${DEFAULT} to ${CI_COMMIT_TAG}."
+            git merge --ff-only "$TAG_SHA"
+            git push origin "$DEFAULT"
+          else
+            echo "Merging ${CI_COMMIT_TAG} into ${DEFAULT} (non-fast-forward)."
+            if git merge --no-ff "$TAG_SHA" -m "Merge tag ${CI_COMMIT_TAG} into ${DEFAULT} [skip ci]"; then
+              git push origin "$DEFAULT"
+            else
+              echo "Non-fast-forward merge produced conflicts; skipping automatic ${DEFAULT} sync for this tag pipeline."
+              echo "Manual follow-up merge from develop into ${DEFAULT} is required."
+              git merge --abort || true
+              exit 0
+            fi
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Update version numbers, build & push all candidate images (multi-arch),
+  # bump Helm chart versions, and export immutable image references.
+  # ---------------------------------------------------------------------------
+  update-version-and-build:
+    runs-on: host
+    needs: sync-to-default-branch
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    outputs:
+      backend_ref: ${{ steps.build.outputs.backend_ref }}
+      frontend_ref: ${{ steps.build.outputs.frontend_ref }}
+      operator_ref: ${{ steps.build.outputs.operator_ref }}
+      acme_ref: ${{ steps.build.outputs.acme_ref }}
+      candidate_tag: ${{ steps.build.outputs.candidate_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Prepare git + registry + buildx
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          # Always trust origin as the source of truth — persistent shell
+          # runners keep workdir state between jobs.
+          git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
+
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+          fi
+
+          docker run --privileged --rm tonistiigi/binfmt --install all
+          docker buildx rm multiarch 2>/dev/null || true
+          docker buildx create --use --name multiarch --driver docker-container
+          docker buildx inspect --bootstrap
+
+      - name: Build, push, and export image refs
+        id: build
+        run: |
+          set -eu
+
+          # Guard: release tags are immutable.
+          CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
+          BUILD_DATE_UTC=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
+            if docker buildx imagetools inspect "${IMG}:${CI_COMMIT_TAG}" >/dev/null 2>&1; then
+              echo "Refusing to overwrite existing release image: ${IMG}:${CI_COMMIT_TAG}" >&2
+              echo "Create a new semver tag for a rebuild (release tags are immutable)." >&2
+              exit 1
+            fi
+          done
+          echo "Using candidate tag: ${CANDIDATE_TAG}"
+
+          # Auto-bump Helm chart `version:` (patch) when chart contents changed.
+          git fetch --tags --prune --quiet --force
+          PREV_TAG=$(git describe --tags --abbrev=0 "${CI_COMMIT_TAG}^" 2>/dev/null || true)
+
+          bump_chart_version() {
+            local chart_yaml="$1"
+            local chart_dir
+            chart_dir="$(dirname "$chart_yaml")"
+            local current
+            current=$(yq e '.version' "$chart_yaml")
+
+            if [ -z "$PREV_TAG" ]; then
+              echo "[$chart_dir] no previous tag — keeping version $current"
+              return 0
+            fi
+
+            if git diff --quiet "${PREV_TAG}..HEAD" -- "$chart_dir"; then
+              echo "[$chart_dir] unchanged since ${PREV_TAG} — keeping version $current"
+              return 0
+            fi
+
+            local major minor patch new
+            major="${current%%.*}"
+            local rest="${current#*.}"
+            minor="${rest%%.*}"
+            patch="${rest#*.}"
+            patch=$((patch + 1))
+            new="${major}.${minor}.${patch}"
+            echo "[$chart_dir] changes detected since ${PREV_TAG}: $current -> $new"
+            yq e -i ".version = \"${new}\"" "$chart_yaml"
+          }
+
+          bump_chart_version helm/certdax/Chart.yaml
+          bump_chart_version kubernetes-operator/helm/certdax-operator/Chart.yaml
+
+          # Track the release tag in appVersion.
+          yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
+          yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" helm/certdax/Chart.yaml
+
+          VERSION="${CI_COMMIT_TAG#v}"
+
+          docker buildx build \
+            --pull \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=false \
+            --push \
+            --metadata-file backend-image-metadata.json \
+            --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
+            --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
+            --build-arg AGENT_VERSION=${VERSION} \
+            --build-arg APP_VERSION=${VERSION} \
+            --label org.opencontainers.image.title=certdax-backend \
+            --label org.opencontainers.image.version=${VERSION} \
+            --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+            --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+            --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+            --label org.opencontainers.image.url=${CI_PROJECT_URL} \
+            -t "${BACKEND_IMAGE}:${CANDIDATE_TAG}" \
+            -f backend/Dockerfile . &
+          BACKEND_PID=$!
+
+          docker buildx build \
+            --pull \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=false \
+            --push \
+            --metadata-file frontend-image-metadata.json \
+            --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
+            --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
+            --label org.opencontainers.image.title=certdax-frontend \
+            --label org.opencontainers.image.version=${VERSION} \
+            --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+            --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+            --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+            --label org.opencontainers.image.url=${CI_PROJECT_URL} \
+            -t "${FRONTEND_IMAGE}:${CANDIDATE_TAG}" \
+            frontend/ &
+          FRONTEND_PID=$!
+
+          docker buildx build \
+            --pull \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=false \
+            --push \
+            --metadata-file operator-image-metadata.json \
+            --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
+            --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
+            --build-arg OPERATOR_VERSION=${VERSION} \
+            --label org.opencontainers.image.title=certdax-operator \
+            --label org.opencontainers.image.version=${VERSION} \
+            --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+            --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+            --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+            --label org.opencontainers.image.url=${CI_PROJECT_URL} \
+            -t "${OPERATOR_IMAGE}:${CANDIDATE_TAG}" \
+            kubernetes-operator/ &
+          OPERATOR_PID=$!
+
+          docker buildx build \
+            --pull \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=false \
+            --push \
+            --metadata-file acme-image-metadata.json \
+            --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
+            --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
+            --label org.opencontainers.image.title=certdax-acme-server \
+            --label org.opencontainers.image.version=${VERSION} \
+            --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
+            --label org.opencontainers.image.created=${BUILD_DATE_UTC} \
+            --label org.opencontainers.image.source=${CI_PROJECT_URL} \
+            --label org.opencontainers.image.url=${CI_PROJECT_URL} \
+            -t "${ACME_SERVER_IMAGE}:${CANDIDATE_TAG}" \
+            certdax-acme-server/ &
+          ACME_PID=$!
+
+          FAIL=0
+          wait $BACKEND_PID  || { echo "Backend build failed";  FAIL=1; }
+          wait $FRONTEND_PID || { echo "Frontend build failed"; FAIL=1; }
+          wait $OPERATOR_PID || { echo "Operator build failed"; FAIL=1; }
+          wait $ACME_PID     || { echo "ACME-server build failed"; FAIL=1; }
+          [ $FAIL -eq 0 ] || exit 1
+
+          extract_digest() {
+            jq -r '."containerimage.digest" // .containerimage.digest // empty' "$1"
+          }
+          BACKEND_DIGEST=$(extract_digest backend-image-metadata.json)
+          FRONTEND_DIGEST=$(extract_digest frontend-image-metadata.json)
+          OPERATOR_DIGEST=$(extract_digest operator-image-metadata.json)
+          ACME_DIGEST=$(extract_digest acme-image-metadata.json)
+
+          for D in "$BACKEND_DIGEST" "$FRONTEND_DIGEST" "$OPERATOR_DIGEST" "$ACME_DIGEST"; do
+            [ -n "$D" ] || { echo "Missing image digest in build metadata"; exit 1; }
+          done
+
+          # Export immutable image references for downstream jobs (job outputs
+          # replace the GitLab dotenv artifact).
+          {
+            echo "backend_ref=${BACKEND_IMAGE}@${BACKEND_DIGEST}"
+            echo "frontend_ref=${FRONTEND_IMAGE}@${FRONTEND_DIGEST}"
+            echo "operator_ref=${OPERATOR_IMAGE}@${OPERATOR_DIGEST}"
+            echo "acme_ref=${ACME_SERVER_IMAGE}@${ACME_DIGEST}"
+            echo "candidate_tag=${CANDIDATE_TAG}"
+          } >> "$GITHUB_OUTPUT"
+
+          # Commit updated version files back to default branch.
+          git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
+          if git diff --staged --quiet; then
+            echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
+          else
+            git commit -m "Set version to ${CI_COMMIT_TAG} [skip ci]"
+            for attempt in 1 2 3 4 5; do
+              if git push origin "$RELEASE_TARGET_BRANCH"; then
+                break
+              fi
+              echo "Push rejected (attempt $attempt); rebasing on latest origin/$RELEASE_TARGET_BRANCH and retrying..."
+              git fetch origin "$RELEASE_TARGET_BRANCH"
+              git rebase "origin/$RELEASE_TARGET_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+              if [ "$attempt" = "5" ]; then
+                echo "Failed to push version bump after 5 attempts." >&2
+                exit 1
+              fi
+              sleep 3
+            done
+          fi
+
+      - name: Upload build metadata
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: image-metadata
+          path: |
+            backend-image-metadata.json
+            frontend-image-metadata.json
+            operator-image-metadata.json
+            acme-image-metadata.json
+
+  # ---------------------------------------------------------------------------
+  # Scan candidate images for CVEs, actively remediate fixable findings, and
+  # publish a status badge + HTML report. Report-only by default.
+  # ---------------------------------------------------------------------------
+  cve-scan:
+    runs-on: host
+    needs: update-version-and-build
+    env:
+      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
+      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
+      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
+      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    outputs:
+      approved_backend: ${{ steps.scan.outputs.approved_backend }}
+      approved_frontend: ${{ steps.scan.outputs.approved_frontend }}
+      approved_operator: ${{ steps.scan.outputs.approved_operator }}
+      approved_acme: ${{ steps.scan.outputs.approved_acme }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.forgejo/actions/install-trivy
+      - name: Registry login + buildx
+        run: |
+          docker login -u "$REGISTRY_USER" -p "$REGISTRY_PASSWORD" "$REGISTRY"
+          if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+          fi
+          docker run --privileged --rm tonistiigi/binfmt --install all
+          docker buildx rm cve-rebuild 2>/dev/null || true
+          docker buildx create --use --name cve-rebuild --driver docker-container
+          docker buildx inspect --bootstrap
+      - name: Scan, remediate, and report
+        id: scan
+        run: |
+          set -eu
+          export PATH="$HOME/.local/bin:$PATH"
+
+          VEX_FILE="${CI_PROJECT_DIR:-.}/.vex/certdax.openvex.json"
+          VEX_ARGS=""
+          if [ -f "$VEX_FILE" ]; then
+            VEX_ARGS="--vex $VEX_FILE --show-suppressed"
+            echo "Using VEX document: $VEX_FILE"
+          fi
+
+          if [ -n "${BACKEND_IMAGE_REF:-}" ] && [ -n "${FRONTEND_IMAGE_REF:-}" ] \
+             && [ -n "${OPERATOR_IMAGE_REF:-}" ] && [ -n "${ACME_SERVER_IMAGE_REF:-}" ]; then
+            IMAGES=(
+              "${BACKEND_IMAGE_REF}"
+              "${FRONTEND_IMAGE_REF}"
+              "${OPERATOR_IMAGE_REF}"
+              "${ACME_SERVER_IMAGE_REF}"
+            )
+          else
+            IMAGES=(
+              "${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+              "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+              "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+              "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+            )
+          fi
+
+          scan_images() {
+            local reports_dir="$1"
+            mkdir -p "$reports_dir"
+            TOTAL_CRIT=0
+            TOTAL_HIGH=0
+            TOTAL_FIX_CRIT=0
+            TOTAL_FIX_HIGH=0
+            PER_IMAGE=""
+
+            for IMG in "${IMAGES[@]}"; do
+              SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+              DISPLAY_IMG=$(printf '%s' "$IMG" | sed -E 's/-cve-retry-[0-9]+//')
+              echo ""
+              echo "=== Scanning $IMG ==="
+              trivy image \
+                --severity HIGH,CRITICAL \
+                --no-progress \
+                $VEX_ARGS \
+                --format json \
+                --output "${reports_dir}/${SHORT}.json" \
+                "$IMG"
+
+              trivy image \
+                --severity HIGH,CRITICAL \
+                --no-progress \
+                $VEX_ARGS \
+                --format table \
+                --output "${reports_dir}/${SHORT}.txt" \
+                "$IMG" || true
+              cat "${reports_dir}/${SHORT}.txt"
+
+              C=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' "${reports_dir}/${SHORT}.json")
+              H=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' "${reports_dir}/${SHORT}.json")
+              CF=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL") | select((.FixedVersion // "") != "")] | length' "${reports_dir}/${SHORT}.json")
+              HF=$(jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")     | select((.FixedVersion // "") != "")] | length' "${reports_dir}/${SHORT}.json")
+              echo "${SHORT}: critical=${C} high=${H} (fixable: critical=${CF} high=${HF})"
+              TOTAL_CRIT=$((TOTAL_CRIT + C))
+              TOTAL_HIGH=$((TOTAL_HIGH + H))
+              TOTAL_FIX_CRIT=$((TOTAL_FIX_CRIT + CF))
+              TOTAL_FIX_HIGH=$((TOTAL_FIX_HIGH + HF))
+              PER_IMAGE="${PER_IMAGE}${DISPLAY_IMG}|${C}|${H}|${SHORT}"$'\n'
+            done
+
+            echo ""
+            echo "TOTAL critical=${TOTAL_CRIT} high=${TOTAL_HIGH} (fixable: critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH})"
+          }
+
+          rebuild_images_once() {
+            local version
+            version="${CI_COMMIT_TAG#v}"
+            RETRY_SUFFIX="${CI_COMMIT_TAG}-cve-retry-${CI_PIPELINE_ID}"
+            BACKEND_RETRY_REF="${BACKEND_IMAGE}:${RETRY_SUFFIX}"
+            FRONTEND_RETRY_REF="${FRONTEND_IMAGE}:${RETRY_SUFFIX}"
+            OPERATOR_RETRY_REF="${OPERATOR_IMAGE}:${RETRY_SUFFIX}"
+            ACME_RETRY_REF="${ACME_SERVER_IMAGE}:${RETRY_SUFFIX}"
+
+            echo "Refreshing upstream Alpine-related tags before retry build..."
+            docker pull docker.io/library/alpine:latest || true
+            docker pull docker.io/library/nginx:alpine || true
+            docker pull docker.io/library/node:24-alpine || true
+
+            docker buildx build \
+              --pull --no-cache \
+              --platform linux/amd64,linux/arm64 \
+              --provenance=false --push \
+              --build-arg AGENT_VERSION=${version} \
+              --build-arg APP_VERSION=${version} \
+              --build-arg BACKEND_PY_FORCE_UPGRADES="${BACKEND_PY_FORCE_UPGRADES:-}" \
+              -t "${BACKEND_RETRY_REF}" \
+              -f backend/Dockerfile .
+
+            docker buildx build \
+              --pull --no-cache \
+              --platform linux/amd64,linux/arm64 \
+              --provenance=false --push \
+              -t "${FRONTEND_RETRY_REF}" \
+              frontend/
+
+            docker buildx build \
+              --pull --no-cache \
+              --platform linux/amd64,linux/arm64 \
+              --provenance=false --push \
+              --build-arg OPERATOR_VERSION=${version} \
+              -t "${OPERATOR_RETRY_REF}" \
+              kubernetes-operator/
+
+            docker buildx build \
+              --pull --no-cache \
+              --platform linux/amd64,linux/arm64 \
+              --provenance=false --push \
+              -t "${ACME_RETRY_REF}" \
+              certdax-acme-server/
+
+            RETRY_IMAGES=(
+              "${BACKEND_RETRY_REF}"
+              "${FRONTEND_RETRY_REF}"
+              "${OPERATOR_RETRY_REF}"
+              "${ACME_RETRY_REF}"
+            )
+          }
+
+          derive_backend_python_force_upgrades() {
+            local backend_report
+            backend_report=$(ls reports/backend*.json 2>/dev/null | head -n1 || true)
+            BACKEND_PY_FORCE_UPGRADES=""
+
+            if [ -z "$backend_report" ]; then
+              echo "No backend Trivy report found for targeted Python upgrade pass."
+              return 0
+            fi
+
+            BACKEND_PY_FORCE_UPGRADES=$(jq -r '
+              [ .Results[]?
+                | select(.Type == "python-pkg")
+                | .Vulnerabilities[]?
+                | select((.Severity == "HIGH" or .Severity == "CRITICAL") and ((.FixedVersion // "") != ""))
+                | ((.PkgName | sub(" \\(METADATA\\)$"; "")) + "==" + .FixedVersion)
+              ]
+              | unique
+              | .[]
+            ' "$backend_report" | paste -sd' ' -)
+
+            if [ -n "$BACKEND_PY_FORCE_UPGRADES" ]; then
+              echo "Targeted backend Python upgrades for retry: $BACKEND_PY_FORCE_UPGRADES"
+            else
+              echo "No fixable backend python-pkg upgrades detected for targeted retry."
+            fi
+          }
+
+          scan_images reports
+
+          if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+            echo ""
+            echo "Fixable findings detected; attempting active remediation with fixed-version pins (fresh base + apt/apk upgrade)..."
+
+            MAX_PASSES="${CVE_REMEDIATION_MAX_PASSES:-3}"
+            case "$MAX_PASSES" in ''|*[!0-9]*) echo "CVE_REMEDIATION_MAX_PASSES must be an integer" >&2; MAX_PASSES=3 ;; esac
+            [ "$MAX_PASSES" -ge 1 ] || MAX_PASSES=1
+            [ "$MAX_PASSES" -le 5 ] || MAX_PASSES=5
+
+            pass=1
+            prev_fix_total=$((TOTAL_FIX_CRIT + TOTAL_FIX_HIGH))
+
+            while [ "$pass" -le "$MAX_PASSES" ] && [ "$prev_fix_total" -gt 0 ]; do
+              echo "--- remediation pass ${pass}/${MAX_PASSES} ---"
+              derive_backend_python_force_upgrades
+
+              if [ -z "${BACKEND_PY_FORCE_UPGRADES:-}" ]; then
+                echo "No fixed-version pins produced for backend; stopping remediation loop."
+                break
+              fi
+
+              if rebuild_images_once; then
+                echo "Remediation rebuild pass ${pass} completed. Re-scanning images..."
+                IMAGES=("${RETRY_IMAGES[@]}")
+                rm -rf reports
+                scan_images reports
+              else
+                echo "Remediation rebuild pass ${pass} failed (or no newer base available). Stopping loop."
+                break
+              fi
+
+              current_fix_total=$((TOTAL_FIX_CRIT + TOTAL_FIX_HIGH))
+              if [ "$current_fix_total" -eq 0 ]; then
+                echo "All fixable HIGH/CRITICAL findings cleared after pass ${pass}."
+                break
+              fi
+
+              if [ "$current_fix_total" -ge "$prev_fix_total" ]; then
+                echo "Fixable findings did not improve after pass ${pass} (${prev_fix_total} -> ${current_fix_total}); stopping loop."
+                break
+              fi
+
+              prev_fix_total="$current_fix_total"
+              pass=$((pass + 1))
+            done
+          fi
+
+          # Approve the scanned image sources for publication (job outputs).
+          {
+            echo "approved_backend=${IMAGES[0]}"
+            echo "approved_frontend=${IMAGES[1]}"
+            echo "approved_operator=${IMAGES[2]}"
+            echo "approved_acme=${IMAGES[3]}"
+          } >> "$GITHUB_OUTPUT"
+
+          if   [ "$TOTAL_CRIT" -gt 0 ]; then COLOR=red; ROW_COLOR="#dc3545"
+          elif [ "$TOTAL_HIGH" -gt 0 ]; then COLOR=orange; ROW_COLOR="#fd7e14"
+          else                                COLOR=brightgreen; ROW_COLOR="#28a745"
+          fi
+
+          MSG="${TOTAL_CRIT}%20critical%20%2F%20${TOTAL_HIGH}%20high"
+          curl -fsSL "https://img.shields.io/badge/CVEs-${MSG}-${COLOR}.svg" -o cve-badge.svg
+          echo "Generated cve-badge.svg (color=${COLOR})"
+
+          SCAN_DATE=$(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          {
+            cat <<HTMLHEAD
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <title>CertDax CVE report — ${CI_COMMIT_TAG}</title>
+            <style>
+              body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                     max-width: 1100px; margin: 2em auto; padding: 0 1em; color: #222; }
+              h1 { border-bottom: 3px solid ${ROW_COLOR}; padding-bottom: .3em; }
+              .meta { color: #666; font-size: .9em; margin-bottom: 1.5em; }
+              .summary { display: inline-block; padding: .5em 1em; border-radius: 6px;
+                         background: ${ROW_COLOR}; color: white; font-weight: 600; }
+              table { border-collapse: collapse; width: 100%; margin: 1em 0; }
+              th, td { border: 1px solid #ddd; padding: .5em .75em; text-align: left; }
+              th { background: #f5f5f5; }
+              .crit { color: #dc3545; font-weight: 600; }
+              .high { color: #fd7e14; font-weight: 600; }
+              .ok { color: #28a745; font-weight: 600; }
+              details { margin: 1em 0; border: 1px solid #ddd; border-radius: 4px; padding: .5em 1em; }
+              details summary { cursor: pointer; font-weight: 600; }
+              details table { font-size: .9em; }
+              details td code { background: #f5f5f5; padding: 1px 4px; border-radius: 3px;
+                                font-size: .85em; }
+              pre { background: #1e1e1e; color: #eee; padding: 1em; overflow-x: auto;
+                    border-radius: 4px; font-size: .85em; line-height: 1.4; }
+              a { color: #0366d6; }
+              .footer { margin-top: 3em; font-size: .85em; color: #888;
+                        border-top: 1px solid #eee; padding-top: 1em; }
+            </style>
+          </head>
+          <body>
+            <h1>CertDax CVE report</h1>
+            <div class="meta">
+              Tag: <strong>${CI_COMMIT_TAG}</strong> &middot;
+              Pipeline: <a href="${CI_PIPELINE_URL}">#${CI_PIPELINE_ID}</a> &middot;
+              Scanned: ${SCAN_DATE}
+            </div>
+            <p class="summary">Total: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high</p>
+            <h2>Per-image summary</h2>
+            <table>
+              <tr><th>Image</th><th>Critical</th><th>High</th></tr>
+          HTMLHEAD
+
+            printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
+              [ -z "$img" ] && continue
+              if [ "$c" -gt 0 ]; then C_CLASS=crit; else C_CLASS=ok; fi
+              if [ "$h" -gt 0 ]; then H_CLASS=high; else H_CLASS=ok; fi
+              printf '    <tr><td><code>%s</code></td><td class="%s">%s</td><td class="%s">%s</td></tr>\n' \
+                "$img" "$C_CLASS" "$c" "$H_CLASS" "$h"
+            done
+
+            echo "  </table>"
+            echo "  <h2>Detailed findings</h2>"
+
+            printf '%s' "$PER_IMAGE" | while IFS='|' read -r img c h short; do
+              [ -z "$img" ] && continue
+              OPEN_ATTR=""
+              if [ "$c" -gt 0 ] || [ "$h" -gt 0 ]; then OPEN_ATTR=" open"; fi
+              echo "  <details${OPEN_ATTR}>"
+              printf '    <summary>%s &mdash; <span class="crit">%s critical</span> / <span class="high">%s high</span></summary>\n' \
+                "$img" "$c" "$h"
+
+              if [ "$c" -eq 0 ] && [ "$h" -eq 0 ]; then
+                echo "    <p class=\"ok\">No HIGH or CRITICAL fixed vulnerabilities found.</p>"
+              else
+                echo "    <table>"
+                echo "      <tr>"
+                echo "        <th>Severity</th>"
+                echo "        <th>CVE</th>"
+                echo "        <th>Package</th>"
+                echo "        <th>Installed</th>"
+                echo "        <th>Fixed in</th>"
+                echo "        <th>Title</th>"
+                echo "      </tr>"
+                jq -r '
+                  [ .Results[]?.Vulnerabilities[]?
+                    | select(.Severity == "CRITICAL" or .Severity == "HIGH")
+                    | {
+                        sev: .Severity,
+                        id:  .VulnerabilityID,
+                        pkg: .PkgName,
+                        ver: (.InstalledVersion // ""),
+                        fix: (.FixedVersion // ""),
+                        url: (.PrimaryURL // ""),
+                        title: ((.Title // .Description // "") | gsub("[\r\n]+"; " ") | .[0:160])
+                      }
+                  ]
+                  | unique_by([.id, .pkg, .ver])
+                  | sort_by((if .sev == "CRITICAL" then 0 else 1 end), .pkg, .id)
+                  | .[]
+                  | "\(.sev)\t\(.id)\t\(.url)\t\(.pkg)\t\(.ver)\t\(.fix)\t\(.title)"
+                ' "reports/${short}.json" \
+                | awk -F'\t' '
+                    function esc(s) {
+                      gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s);
+                      return s;
+                    }
+                    {
+                      sev = $1; id = $2; url = $3; pkg = $4; ver = $5; fix = $6; title = $7;
+                      cls = (sev == "CRITICAL") ? "crit" : "high";
+                      printf "          <tr>\n";
+                      printf "            <td class=\"%s\">%s</td>\n", cls, esc(sev);
+                      if (url != "") {
+                        printf "            <td><a href=\"%s\" target=\"_blank\" rel=\"noopener\"><code>%s</code></a></td>\n", esc(url), esc(id);
+                      } else {
+                        printf "            <td><code>%s</code></td>\n", esc(id);
+                      }
+                      printf "            <td><code>%s</code></td>\n", esc(pkg);
+                      printf "            <td><code>%s</code></td>\n", esc(ver);
+                      printf "            <td><code>%s</code></td>\n", esc(fix);
+                      printf "            <td>%s</td>\n", esc(title);
+                      printf "          </tr>\n";
+                    }
+                  '
+                echo "        </table>"
+              fi
+              echo "  </details>"
+            done
+
+            cat <<HTMLFOOT
+            <div class="footer">
+              Generated by Trivy &middot;
+              Scope: HIGH and CRITICAL severity.<br>
+              Raw JSON/text reports are attached as job artifacts.
+            </div>
+          </body>
+          </html>
+          HTMLFOOT
+          } > cve-report.html
+
+          echo "Generated cve-report.html"
+
+          # ---------------------------------------------------------------
+          # Upsert a tracking issue via the Forgejo API when findings remain.
+          # ---------------------------------------------------------------
+          api() { curl -fsSL --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
+
+          ensure_label_id() {
+            # $1=name $2=color(hex without #). Prints the label id.
+            local name="$1" color="$2" id
+            id=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/labels" \
+              | jq -r --arg n "$name" '.[] | select(.name==$n) | .id' | head -n1)
+            if [ -z "$id" ]; then
+              id=$(api --request POST --header "Content-Type: application/json" \
+                --data "$(jq -n --arg n "$name" --arg c "$color" '{name:$n, color:$c}')" \
+                "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/labels" | jq -r '.id')
+            fi
+            printf '%s' "$id"
+          }
+
+          if [ -z "${FORGEJO_TOKEN:-}" ]; then
+            echo "FORGEJO_TOKEN not set — skipping CVE issue management."
+          elif [ "$TOTAL_CRIT" -eq 0 ] && [ "$TOTAL_HIGH" -eq 0 ]; then
+            EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=cve-tracker&state=open&type=issues" \
+              | jq -r '.[0].number // empty')
+            if [ -n "$EXISTING" ]; then
+              api --request PATCH --header "Content-Type: application/json" \
+                --data '{"state":"closed"}' \
+                "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues/${EXISTING}" >/dev/null
+              echo "Closed tracker issue #${EXISTING} — no findings."
+            fi
+          else
+            REPORT_URL="https://cve.certdax.com/"
+            TITLE="CVE tracker: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high"
+            BODY=$(printf '## CVE scan summary — %s\n\n- **Tag scanned:** %s\n- **Pipeline:** %s\n- **Critical:** %s\n- **High:** %s\n\n[Full report](%s)\n\nThis issue is automatically updated by the `cve-scan` job. It will be closed when no HIGH or CRITICAL findings remain.' \
+              "$SCAN_DATE" "$CI_COMMIT_TAG" "$CI_PIPELINE_URL" "$TOTAL_CRIT" "$TOTAL_HIGH" "$REPORT_URL")
+
+            EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=cve-tracker&state=open&type=issues" \
+              | jq -r '.[0].number // empty')
+
+            if [ -n "$EXISTING" ]; then
+              jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, body:$d}' > /tmp/issue.json
+              api --request PATCH --header "Content-Type: application/json" \
+                --data @/tmp/issue.json \
+                "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues/${EXISTING}" >/dev/null
+              echo "Updated tracker issue #${EXISTING}"
+            else
+              L1=$(ensure_label_id "cve-tracker" "d73a4a")
+              L2=$(ensure_label_id "security" "b60205")
+              jq -n --arg t "$TITLE" --arg d "$BODY" --argjson l1 "$L1" --argjson l2 "$L2" \
+                '{title:$t, body:$d, labels:[$l1,$l2]}' > /tmp/issue.json
+              NEW_NUM=$(api --request POST --header "Content-Type: application/json" \
+                --data @/tmp/issue.json \
+                "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues" | jq -r '.number')
+              echo "Created tracker issue #${NEW_NUM}"
+            fi
+          fi
+
+          case "${CVE_FIXABLE_GATE:-false}" in
+            true|TRUE|1|yes|YES)
+              if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+                echo "Blocking release: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable CVE(s) remain after remediation." >&2
+                exit 1
+              fi
+              ;;
+            *)
+              if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
+                echo "Report-only mode: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable CVE(s) remain after remediation."
+              fi
+              ;;
+          esac
+
+          if [ "$TOTAL_CRIT" -gt 0 ] || [ "$TOTAL_HIGH" -gt 0 ]; then
+            echo "Note: ${TOTAL_CRIT} critical / ${TOTAL_HIGH} high total findings reported (including unfixable)."
+          else
+            echo "No HIGH/CRITICAL CVEs after VEX suppression. Release proceeding."
+          fi
+
+      - name: Upload CVE badge + report
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: cve-report
+          path: |
+            cve-badge.svg
+            cve-report.html
+            reports/
+
+  # ---------------------------------------------------------------------------
+  # Generate CycloneDX SBOM artifacts for all candidate release images.
+  # ---------------------------------------------------------------------------
+  generate-release-sbom:
+    runs-on: host
+    needs: update-version-and-build
+    env:
+      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
+      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
+      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
+      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.forgejo/actions/install-trivy
+      - name: Registry login
+        run: echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+      - name: Generate SBOMs
+        run: |
+          set -eu
+          export PATH="$HOME/.local/bin:$PATH"
+
+          mkdir -p sbom
+          : > sbom/.keep
+
+          resolve_ref() {
+            local explicit_ref="$1" image_repo="$2"
+            if [ -n "$explicit_ref" ]; then
+              printf '%s' "$explicit_ref"
+            else
+              printf '%s:%s' "$image_repo" "$CI_COMMIT_TAG"
+            fi
+          }
+
+          BACKEND_REF=$(resolve_ref "${BACKEND_IMAGE_REF:-}" "${BACKEND_IMAGE}")
+          FRONTEND_REF=$(resolve_ref "${FRONTEND_IMAGE_REF:-}" "${FRONTEND_IMAGE}")
+          OPERATOR_REF=$(resolve_ref "${OPERATOR_IMAGE_REF:-}" "${OPERATOR_IMAGE}")
+          ACME_REF=$(resolve_ref "${ACME_SERVER_IMAGE_REF:-}" "${ACME_SERVER_IMAGE}")
+
+          trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
+          trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
+          trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
+          trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
+      - name: Upload SBOMs
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: sbom
+          path: sbom/
+
+  # ---------------------------------------------------------------------------
+  # Cosign key preflight: decode + sign-blob + verify-blob smoke test.
+  # ---------------------------------------------------------------------------
+  validate-cosign-keys:
+    runs-on: host
+    env:
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+    steps:
+      - name: Cosign preflight
+        run: |
+          set -eu
+
+          for t in docker mktemp base64; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+          done
+
+          if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
+            COSIGN_KEY_B64_MODE="true"
+          elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
+            COSIGN_KEY_B64_MODE="false"
+          else
+            echo "Missing cosign private key variable." >&2
+            echo "Set COSIGN_PRIVATE_KEY_B64 (recommended) or COSIGN_PRIVATE_KEY." >&2
+            exit 1
+          fi
+
+          if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
+            COSIGN_PUB_B64_MODE="true"
+          elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
+            COSIGN_PUB_B64_MODE="false"
+          else
+            echo "Missing cosign public key variable." >&2
+            echo "Set COSIGN_PUBLIC_KEY_B64 (recommended) or COSIGN_PUBLIC_KEY." >&2
+            exit 1
+          fi
+
+          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
+            printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/cosign.key"
+          else
+            printf '%s' "$COSIGN_PRIVATE_KEY" > "$TMP_DIR/cosign.key"
+          fi
+
+          if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$TMP_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
+            echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
+            exit 1
+          fi
+
+          if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
+            printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$TMP_DIR/cosign.pub"
+          else
+            printf '%s' "$COSIGN_PUBLIC_KEY" > "$TMP_DIR/cosign.pub"
+          fi
+
+          chmod 600 "$TMP_DIR/cosign.key" "$TMP_DIR/cosign.pub"
+          printf 'certdax-cosign-key-smoke-test\n' > "$TMP_DIR/payload.txt"
+
+          docker run --rm --user 0:0 -v "$TMP_DIR:/work" -e COSIGN_PASSWORD \
+            "$COSIGN_IMAGE" sign-blob --yes --key /work/cosign.key \
+              --output-signature /work/payload.sig /work/payload.txt >/dev/null
+
+          docker run --rm --user 0:0 -v "$TMP_DIR:/work" \
+            "$COSIGN_IMAGE" verify-blob --key /work/cosign.pub \
+              --signature /work/payload.sig /work/payload.txt >/dev/null
+
+          echo "Cosign key preflight passed (decode + sign-blob + verify-blob)."
+
+  # ---------------------------------------------------------------------------
+  # Sign candidate images with cosign.
+  # ---------------------------------------------------------------------------
+  sign-release-images:
+    runs-on: host
+    needs: [validate-cosign-keys, update-version-and-build]
+    env:
+      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
+      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
+      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
+      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+    steps:
+      - name: Sign candidate images
+        run: |
+          set -eu
+
+          if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
+            COSIGN_KEY_B64_MODE="true"
+          elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
+            COSIGN_KEY_B64_MODE="false"
+          else
+            echo "Set COSIGN_PRIVATE_KEY_B64 (recommended) or COSIGN_PRIVATE_KEY." >&2
+            exit 1
+          fi
+
+          for t in docker jq mktemp base64; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+          done
+
+          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+          KEY_DIR=$(mktemp -d)
+          trap 'rm -rf "$KEY_DIR"' EXIT
+
+          if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
+            printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$KEY_DIR/cosign.key"
+          else
+            printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
+          fi
+
+          if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$KEY_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
+            echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
+            exit 1
+          fi
+
+          chmod 600 "$KEY_DIR/cosign.key"
+
+          run_cosign() {
+            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" \
+              -e COSIGN_YES=true -e COSIGN_PASSWORD "$COSIGN_IMAGE" "$@"
+          }
+
+          sign_image() {
+            local ref="$1" name="$2"
+            echo "Signing ${name}: ${ref}"
+            run_cosign sign --key /keys/cosign.key \
+              --registry-username "$REGISTRY_USER" \
+              --registry-password "$REGISTRY_PASSWORD" \
+              "$ref"
+          }
+
+          sign_image "${BACKEND_IMAGE_REF}" "backend"
+          sign_image "${FRONTEND_IMAGE_REF}" "frontend"
+          sign_image "${OPERATOR_IMAGE_REF}" "operator"
+          sign_image "${ACME_SERVER_IMAGE_REF}" "acme-server"
+
+  # ---------------------------------------------------------------------------
+  # Verify the candidate image signatures.
+  # ---------------------------------------------------------------------------
+  verify-release-attestations:
+    runs-on: host
+    needs: [sign-release-images, update-version-and-build]
+    env:
+      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
+      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
+      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
+      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+    steps:
+      - name: Verify candidate signatures
+        run: |
+          set -eu
+
+          for t in docker jq mktemp base64; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+          done
+
+          if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
+            COSIGN_PUB_B64_MODE="true"
+          elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
+            COSIGN_PUB_B64_MODE="false"
+          else
+            echo "Set COSIGN_PUBLIC_KEY_B64 (recommended) or COSIGN_PUBLIC_KEY." >&2
+            exit 1
+          fi
+
+          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+          KEY_DIR=$(mktemp -d)
+          trap 'rm -rf "$KEY_DIR"' EXIT
+
+          if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
+            printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$KEY_DIR/cosign.pub"
+          else
+            printf '%s' "$COSIGN_PUBLIC_KEY" > "$KEY_DIR/cosign.pub"
+          fi
+          chmod 600 "$KEY_DIR/cosign.pub"
+
+          run_cosign() {
+            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" "$COSIGN_IMAGE" "$@"
+          }
+
+          : > attestation-summary.md
+          echo "# Signature Verification" >> attestation-summary.md
+          echo "" >> attestation-summary.md
+
+          verify_signature() {
+            local ref="$1" name="$2" count
+            run_cosign verify --key /keys/cosign.pub \
+              --registry-username "$REGISTRY_USER" \
+              --registry-password "$REGISTRY_PASSWORD" \
+              --output json "$ref" > "cosign-${name}.json"
+            count=$(jq 'length' "cosign-${name}.json")
+            if [ "$count" -lt 1 ]; then
+              echo "Missing valid signatures for ${name} (${ref})" >&2
+              exit 1
+            fi
+            echo "- ${name}: ${count} valid signature(s)" >> attestation-summary.md
+          }
+
+          verify_signature "${BACKEND_IMAGE_REF}" "backend"
+          verify_signature "${FRONTEND_IMAGE_REF}" "frontend"
+          verify_signature "${OPERATOR_IMAGE_REF}" "operator"
+          verify_signature "${ACME_SERVER_IMAGE_REF}" "acme-server"
+      - name: Upload attestation summary
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: attestation-summary
+          path: |
+            attestation-summary.md
+            cosign-*.json
+
+  # ---------------------------------------------------------------------------
+  # Promote approved candidate images to the release tags (:vX.Y.Z + :latest).
+  # ---------------------------------------------------------------------------
+  publish-release-images:
+    runs-on: host
+    needs: [cve-scan, generate-release-sbom, verify-release-attestations, update-version-and-build]
+    env:
+      APPROVED_BACKEND_SOURCE: ${{ needs.cve-scan.outputs.approved_backend }}
+      APPROVED_FRONTEND_SOURCE: ${{ needs.cve-scan.outputs.approved_frontend }}
+      APPROVED_OPERATOR_SOURCE: ${{ needs.cve-scan.outputs.approved_operator }}
+      APPROVED_ACME_SOURCE: ${{ needs.cve-scan.outputs.approved_acme }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    steps:
+      - name: Registry login + buildx
+        run: |
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          docker buildx rm publish-release 2>/dev/null || true
+          docker buildx create --use --name publish-release --driver docker-container
+          docker buildx inspect --bootstrap
+      - name: Promote images
+        run: |
+          set -eu
+
+          for V in APPROVED_BACKEND_SOURCE APPROVED_FRONTEND_SOURCE APPROVED_OPERATOR_SOURCE APPROVED_ACME_SOURCE; do
+            eval "val=\${$V:-}"
+            [ -n "$val" ] || { echo "Missing required scan output variable: $V" >&2; exit 1; }
+          done
+
+          ensure_release_tag_free() {
+            local repo="$1"
+            if docker buildx imagetools inspect "${repo}:${CI_COMMIT_TAG}" >/dev/null 2>&1; then
+              echo "Refusing to overwrite existing release image: ${repo}:${CI_COMMIT_TAG}" >&2
+              exit 1
+            fi
+          }
+
+          ensure_release_tag_free "$BACKEND_IMAGE"
+          ensure_release_tag_free "$FRONTEND_IMAGE"
+          ensure_release_tag_free "$OPERATOR_IMAGE"
+          ensure_release_tag_free "$ACME_SERVER_IMAGE"
+
+          docker buildx imagetools create \
+            --tag "${BACKEND_IMAGE}:${CI_COMMIT_TAG}" \
+            --tag "${BACKEND_IMAGE}:latest" \
+            "${APPROVED_BACKEND_SOURCE}"
+
+          docker buildx imagetools create \
+            --tag "${FRONTEND_IMAGE}:${CI_COMMIT_TAG}" \
+            --tag "${FRONTEND_IMAGE}:latest" \
+            "${APPROVED_FRONTEND_SOURCE}"
+
+          docker buildx imagetools create \
+            --tag "${OPERATOR_IMAGE}:${CI_COMMIT_TAG}" \
+            --tag "${OPERATOR_IMAGE}:latest" \
+            "${APPROVED_OPERATOR_SOURCE}"
+
+          docker buildx imagetools create \
+            --tag "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
+            --tag "${ACME_SERVER_IMAGE}:latest" \
+            "${APPROVED_ACME_SOURCE}"
+
+  # ---------------------------------------------------------------------------
+  # Package both Helm charts and upload them to the Forgejo Helm registry.
+  # ---------------------------------------------------------------------------
+  publish-helm-charts:
+    runs-on: host
+    needs: [publish-release-images, update-version-and-build]
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Package + publish charts
+        run: |
+          set -eu
+
+          for t in curl git; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t — install it on the runner host"; exit 1; }
+          done
+          if ! command -v helm >/dev/null 2>&1; then
+            echo "helm not found on runner host — installing to \$CI_PROJECT_DIR/.bin"
+            mkdir -p "$CI_PROJECT_DIR/.bin"
+            HELM_VERSION="${HELM_VERSION:-v3.16.4}"
+            curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz -C /tmp
+            mv /tmp/linux-amd64/helm "$CI_PROJECT_DIR/.bin/helm"
+            chmod +x "$CI_PROJECT_DIR/.bin/helm"
+          fi
+          export PATH="$CI_PROJECT_DIR/.bin:$PATH"
+          helm version --short
+
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          # update-version-and-build pushed the auto-bumped chart version + appVersion.
+          git fetch origin "$RELEASE_TARGET_BRANCH"
+          git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
+
+          rm -rf /tmp/charts
+          mkdir -p /tmp/charts
+          helm package helm/certdax -d /tmp/charts
+          helm package kubernetes-operator/helm/certdax-operator -d /tmp/charts
+
+          # Forgejo Helm registry: POST the packaged chart to the owner's helm channel.
+          for tgz in /tmp/charts/*.tgz; do
+            echo "Uploading $(basename "$tgz") to Forgejo Helm registry..."
+            curl --fail --show-error --silent \
+              --request POST \
+              --user "certdax-ci:${FORGEJO_TOKEN}" \
+              --form "chart=@${tgz}" \
+              "${FORGEJO_SERVER_URL}/api/packages/${REPO_OWNER}/helm/api/charts"
+            echo
+          done
+
+  # ---------------------------------------------------------------------------
+  # Sign and verify the *published* release references (:vX.Y.Z + :latest).
+  # ---------------------------------------------------------------------------
+  sign-and-verify-published-release-images:
+    runs-on: host
+    needs: publish-release-images
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+    steps:
+      - name: Registry login + buildx
+        run: |
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          docker buildx rm release-sign 2>/dev/null || true
+          docker buildx create --use --name release-sign --driver docker-container
+          docker buildx inspect --bootstrap
+      - name: Sign + verify published digests
+        run: |
+          set -eu
+
+          if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
+            COSIGN_KEY_B64_MODE="true"
+          elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
+            COSIGN_KEY_B64_MODE="false"
+          else
+            echo "Set COSIGN_PRIVATE_KEY_B64 (recommended) or COSIGN_PRIVATE_KEY." >&2
+            exit 1
+          fi
+
+          if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
+            COSIGN_PUB_B64_MODE="true"
+          elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
+            COSIGN_PUB_B64_MODE="false"
+          else
+            echo "Set COSIGN_PUBLIC_KEY_B64 (recommended) or COSIGN_PUBLIC_KEY." >&2
+            exit 1
+          fi
+
+          for t in docker jq mktemp base64 awk grep; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+          done
+
+          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
+          KEY_DIR=$(mktemp -d)
+          trap 'rm -rf "$KEY_DIR"' EXIT
+
+          if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
+            printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$KEY_DIR/cosign.key"
+          else
+            printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
+          fi
+
+          if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
+            printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$KEY_DIR/cosign.pub"
+          else
+            printf '%s' "$COSIGN_PUBLIC_KEY" > "$KEY_DIR/cosign.pub"
+          fi
+
+          if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$KEY_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
+            echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
+            exit 1
+          fi
+
+          chmod 600 "$KEY_DIR/cosign.key" "$KEY_DIR/cosign.pub"
+
+          run_cosign() {
+            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" \
+              -e COSIGN_YES=true -e COSIGN_PASSWORD "$COSIGN_IMAGE" "$@"
+          }
+
+          get_digest() {
+            docker buildx imagetools inspect "$1" | awk '/^Digest:/ {print $2; exit}'
+          }
+
+          : > published-signature-summary.md
+          echo "# Published Signature Verification" >> published-signature-summary.md
+          echo "" >> published-signature-summary.md
+          echo "- Release tag: ${CI_COMMIT_TAG}" >> published-signature-summary.md
+          echo "" >> published-signature-summary.md
+
+          REFS_FILE=$(mktemp)
+          {
+            echo "backend|${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+            echo "backend-latest|${BACKEND_IMAGE}:latest"
+            echo "frontend|${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+            echo "frontend-latest|${FRONTEND_IMAGE}:latest"
+            echo "operator|${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+            echo "operator-latest|${OPERATOR_IMAGE}:latest"
+            echo "acme-server|${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+            echo "acme-server-latest|${ACME_SERVER_IMAGE}:latest"
+          } > "$REFS_FILE"
+
+          DIGEST_REFS=$(mktemp)
+          while IFS='|' read -r name src_ref; do
+            [ -n "$src_ref" ] || continue
+            digest=$(get_digest "$src_ref")
+            [ -n "$digest" ] || { echo "Missing digest for $src_ref" >&2; exit 1; }
+            ref_repo=${src_ref%%:*}
+            digest_ref="${ref_repo}@${digest}"
+            echo "${name}|${src_ref}|${digest_ref}" >> "$DIGEST_REFS"
+          done < "$REFS_FILE"
+
+          UNIQUE_DIGEST_REFS=$(mktemp)
+          awk -F'|' '!seen[$3]++ {print $3}' "$DIGEST_REFS" > "$UNIQUE_DIGEST_REFS"
+
+          while IFS= read -r digest_ref; do
+            [ -n "$digest_ref" ] || continue
+            echo "Signing published digest: ${digest_ref}"
+            run_cosign sign --key /keys/cosign.key \
+              --registry-username "$REGISTRY_USER" \
+              --registry-password "$REGISTRY_PASSWORD" \
+              "$digest_ref"
+          done < "$UNIQUE_DIGEST_REFS"
+
+          while IFS='|' read -r name src_ref digest_ref; do
+            [ -n "$digest_ref" ] || continue
+            run_cosign verify --key /keys/cosign.pub \
+              --registry-username "$REGISTRY_USER" \
+              --registry-password "$REGISTRY_PASSWORD" \
+              --output json "$digest_ref" > "cosign-published-${name}.json"
+
+            count=$(jq 'length' "cosign-published-${name}.json")
+            if [ "$count" -lt 1 ]; then
+              echo "Missing valid signatures for ${name} (${digest_ref})" >&2
+              exit 1
+            fi
+            echo "- ${name}: ${src_ref} -> ${digest_ref} (${count} valid signature(s))" >> published-signature-summary.md
+          done < "$DIGEST_REFS"
+      - name: Upload published signature summary
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: published-signature-summary
+          path: |
+            published-signature-summary.md
+            cosign-published-*.json
+
+  # ---------------------------------------------------------------------------
+  # Publish machine + human-readable release metadata (digests, refs, context).
+  # ---------------------------------------------------------------------------
+  publish-release-metadata:
+    runs-on: host
+    needs: [publish-release-images, sign-and-verify-published-release-images]
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    steps:
+      - name: Registry login + buildx
+        run: |
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          docker buildx rm release-metadata 2>/dev/null || true
+          docker buildx create --use --name release-metadata --driver docker-container
+          docker buildx inspect --bootstrap
+      - name: Emit release metadata
+        run: |
+          set -eu
+
+          RELEASED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          get_digest() { docker buildx imagetools inspect "$1" | awk '/^Digest:/ {print $2; exit}'; }
+
+          BACKEND_TAG_REF="${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
+          FRONTEND_TAG_REF="${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
+          OPERATOR_TAG_REF="${OPERATOR_IMAGE}:${CI_COMMIT_TAG}"
+          ACME_TAG_REF="${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}"
+
+          BACKEND_LATEST_REF="${BACKEND_IMAGE}:latest"
+          FRONTEND_LATEST_REF="${FRONTEND_IMAGE}:latest"
+          OPERATOR_LATEST_REF="${OPERATOR_IMAGE}:latest"
+          ACME_LATEST_REF="${ACME_SERVER_IMAGE}:latest"
+
+          BACKEND_TAG_DIGEST=$(get_digest "$BACKEND_TAG_REF")
+          FRONTEND_TAG_DIGEST=$(get_digest "$FRONTEND_TAG_REF")
+          OPERATOR_TAG_DIGEST=$(get_digest "$OPERATOR_TAG_REF")
+          ACME_TAG_DIGEST=$(get_digest "$ACME_TAG_REF")
+
+          BACKEND_LATEST_DIGEST=$(get_digest "$BACKEND_LATEST_REF")
+          FRONTEND_LATEST_DIGEST=$(get_digest "$FRONTEND_LATEST_REF")
+          OPERATOR_LATEST_DIGEST=$(get_digest "$OPERATOR_LATEST_REF")
+          ACME_LATEST_DIGEST=$(get_digest "$ACME_LATEST_REF")
+
+          cat > release-image-metadata.json <<EOF
+          {
+            "project": "${CI_PROJECT_PATH}",
+            "release_tag": "${CI_COMMIT_TAG}",
+            "commit_sha": "${CI_COMMIT_SHA}",
+            "pipeline_id": "${CI_PIPELINE_ID}",
+            "pipeline_url": "${CI_PIPELINE_URL}",
+            "released_at_utc": "${RELEASED_AT}",
+            "images": [
+              { "name": "backend", "tag_ref": "${BACKEND_TAG_REF}", "tag_digest": "${BACKEND_TAG_DIGEST}", "latest_ref": "${BACKEND_LATEST_REF}", "latest_digest": "${BACKEND_LATEST_DIGEST}" },
+              { "name": "frontend", "tag_ref": "${FRONTEND_TAG_REF}", "tag_digest": "${FRONTEND_TAG_DIGEST}", "latest_ref": "${FRONTEND_LATEST_REF}", "latest_digest": "${FRONTEND_LATEST_DIGEST}" },
+              { "name": "operator", "tag_ref": "${OPERATOR_TAG_REF}", "tag_digest": "${OPERATOR_TAG_DIGEST}", "latest_ref": "${OPERATOR_LATEST_REF}", "latest_digest": "${OPERATOR_LATEST_DIGEST}" },
+              { "name": "acme-server", "tag_ref": "${ACME_TAG_REF}", "tag_digest": "${ACME_TAG_DIGEST}", "latest_ref": "${ACME_LATEST_REF}", "latest_digest": "${ACME_LATEST_DIGEST}" }
+            ]
+          }
+          EOF
+
+          cat > release-image-metadata.md <<EOF
+          # Release Image Metadata
+
+          - Project: ${CI_PROJECT_PATH}
+          - Release tag: ${CI_COMMIT_TAG}
+          - Commit: ${CI_COMMIT_SHA}
+          - Pipeline: ${CI_PIPELINE_URL}
+          - Released at (UTC): ${RELEASED_AT}
+
+          | Image | Tag ref | Tag digest | Latest ref | Latest digest |
+          |---|---|---|---|---|
+          | backend | ${BACKEND_TAG_REF} | ${BACKEND_TAG_DIGEST} | ${BACKEND_LATEST_REF} | ${BACKEND_LATEST_DIGEST} |
+          | frontend | ${FRONTEND_TAG_REF} | ${FRONTEND_TAG_DIGEST} | ${FRONTEND_LATEST_REF} | ${FRONTEND_LATEST_DIGEST} |
+          | operator | ${OPERATOR_TAG_REF} | ${OPERATOR_TAG_DIGEST} | ${OPERATOR_LATEST_REF} | ${OPERATOR_LATEST_DIGEST} |
+          | acme-server | ${ACME_TAG_REF} | ${ACME_TAG_DIGEST} | ${ACME_LATEST_REF} | ${ACME_LATEST_DIGEST} |
+          EOF
+      - name: Upload release metadata
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: release-image-metadata
+          path: |
+            release-image-metadata.json
+            release-image-metadata.md
+
+  # ---------------------------------------------------------------------------
+  # Publish the CVE badge + report to the dedicated `cve-report` branch.
+  # ---------------------------------------------------------------------------
+  publish-cve-report:
+    runs-on: host
+    needs: [publish-release-images, cve-scan]
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download CVE report artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: cve-report
+      - name: Publish badge + report to cve-report branch
+        run: |
+          set -eu
+
+          if [ ! -f cve-badge.svg ] || [ ! -f cve-report.html ]; then
+            echo "CVE badge/report artifacts not found — nothing to publish." >&2
+            exit 1
+          fi
+
+          TMP_BADGES=$(mktemp -d)
+          AUTH_REMOTE="https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          if git ls-remote --exit-code --heads "$AUTH_REMOTE" cve-report >/dev/null 2>&1; then
+            git clone --quiet --branch cve-report --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+          else
+            git clone --quiet --depth 1 "$AUTH_REMOTE" "$TMP_BADGES"
+            ( cd "$TMP_BADGES" && git checkout --orphan cve-report && git rm -rf . >/dev/null 2>&1 || true )
+          fi
+          cp cve-badge.svg cve-report.html "$TMP_BADGES/"
+          (
+            cd "$TMP_BADGES"
+            git -c user.email="ci@certdax" -c user.name="CertDax CI" add cve-badge.svg cve-report.html
+            if git -c user.email="ci@certdax" -c user.name="CertDax CI" diff --cached --quiet; then
+              echo "No badge changes to publish."
+            else
+              git -c user.email="ci@certdax" -c user.name="CertDax CI" \
+                commit -m "ci(cve-report): publish CVE badge + report for ${CI_COMMIT_TAG} [skip ci]"
+              git push origin cve-report
+            fi
+          )
+          rm -rf "$TMP_BADGES"
+
+          echo "Badge:  ${FORGEJO_SERVER_URL}/${CI_PROJECT_PATH}/raw/branch/cve-report/cve-badge.svg"
+          echo "Report: ${FORGEJO_SERVER_URL}/${CI_PROJECT_PATH}/raw/branch/cve-report/cve-report.html"
+
+  # ---------------------------------------------------------------------------
+  # Generate release notes, create/update the Forgejo release, and prepend the
+  # notes to CHANGELOG.md on the release target branch.
+  # ---------------------------------------------------------------------------
+  create-release:
+    runs-on: host
+    needs: [publish-release-images, sign-and-verify-published-release-images]
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Create release + changelog
+        run: |
+          set -eu
+
+          for t in git curl jq; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t — install it on the runner host"; exit 1; }
+          done
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch --tags --force --unshallow 2>/dev/null || git fetch --tags --force
+
+          TAG="${CI_COMMIT_TAG}"
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+
+          if [ -n "$PREV_TAG" ]; then
+            RANGE="${PREV_TAG}..${TAG}"
+            echo "Generating release notes for ${RANGE}"
+          else
+            RANGE="${TAG}"
+            echo "No previous tag found; including all commits up to ${TAG}"
+          fi
+
+          COMMITS=$(git log --no-merges --pretty=format:'%s|%h' "${RANGE}" \
+            | grep -viE '^\[?skip ci\]?|\[skip ci\]$' || true)
+
+          : > /tmp/features.txt
+          : > /tmp/fixes.txt
+          : > /tmp/ops.txt
+          : > /tmp/other.txt
+          echo "$COMMITS" > /tmp/commits.txt
+
+          while IFS='|' read -r subject sha; do
+            [ -z "${subject:-}" ] && continue
+            lower=$(echo "$subject" | tr '[:upper:]' '[:lower:]')
+            line="- ${subject} (${sha})"
+            case "$lower" in
+              feat:*|feat\(*|feature:*)
+                echo "$line" >> /tmp/features.txt ;;
+              fix:*|fix\(*|bugfix:*|hotfix:*)
+                echo "$line" >> /tmp/fixes.txt ;;
+              chore:*|chore\(*|ci:*|ci\(*|build:*|build\(*|refactor:*|refactor\(*|perf:*|perf\(*|docs:*|docs\(*|style:*|style\(*|test:*|test\(*)
+                echo "$line" >> /tmp/ops.txt ;;
+              *)
+                echo "$line" >> /tmp/other.txt ;;
+            esac
+          done < /tmp/commits.txt
+
+          {
+            echo "## CertDax ${TAG}"
+            echo
+            if [ -n "$PREV_TAG" ]; then
+              echo "Changes since **${PREV_TAG}**."
+            else
+              echo "Initial release notes."
+            fi
+            echo
+            if [ -s /tmp/features.txt ]; then echo "### ✨ Features"; cat /tmp/features.txt; echo; fi
+            if [ -s /tmp/fixes.txt ]; then echo "### 🐛 Fixes"; cat /tmp/fixes.txt; echo; fi
+            if [ -s /tmp/other.txt ]; then echo "### 🔧 Other changes"; cat /tmp/other.txt; echo; fi
+            if [ -s /tmp/ops.txt ]; then echo "### 🏗️ Chores & maintenance"; cat /tmp/ops.txt; echo; fi
+            if [ -n "$PREV_TAG" ]; then
+              echo "---"
+              echo "[Full changelog](${CI_PROJECT_URL}/compare/${PREV_TAG}...${TAG})"
+            fi
+          } > /tmp/release_notes.md
+
+          echo "--- Generated release notes ---"
+          cat /tmp/release_notes.md
+          echo "-------------------------------"
+
+          # Forgejo release upsert: create, or update if it already exists.
+          api() { curl --silent --show-error --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
+
+          jq -n --arg name "CertDax ${TAG}" --arg tag "${TAG}" --rawfile desc /tmp/release_notes.md \
+            '{name: $name, tag_name: $tag, body: $desc, draft: false, prerelease: false}' \
+            > /tmp/release_payload.json
+
+          HTTP_CODE=$(api --output /tmp/release_response.json --write-out '%{http_code}' \
+            --request POST --header "Content-Type: application/json" \
+            --data @/tmp/release_payload.json \
+            "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/releases")
+
+          if [ "$HTTP_CODE" = "201" ]; then
+            echo "Created release ${TAG}."
+          elif [ "$HTTP_CODE" = "409" ] || [ "$HTTP_CODE" = "422" ]; then
+            echo "Release ${TAG} already exists — updating description."
+            REL_ID=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/releases/tags/${TAG}" | jq -r '.id')
+            [ -n "$REL_ID" ] && [ "$REL_ID" != "null" ] || { echo "Could not resolve existing release id for ${TAG}" >&2; exit 1; }
+            jq -n --arg name "CertDax ${TAG}" --rawfile desc /tmp/release_notes.md \
+              '{name: $name, body: $desc}' > /tmp/release_update.json
+            api --fail --request PATCH --header "Content-Type: application/json" \
+              --data @/tmp/release_update.json \
+              "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/releases/${REL_ID}" >/dev/null
+            echo "Updated release ${TAG}."
+          else
+            echo "Release API returned HTTP ${HTTP_CODE}:"
+            cat /tmp/release_response.json
+            exit 1
+          fi
+
+          # --- Prepend notes to CHANGELOG.md and commit back to target branch ---
+          git fetch origin "$RELEASE_TARGET_BRANCH"
+          git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
+
+          DATE=$(date -u +%Y-%m-%d)
+          NEW_ENTRY=$(mktemp)
+          {
+            echo "## ${TAG} — ${DATE}"
+            echo
+            sed -n '/^### /,$p' /tmp/release_notes.md
+            echo
+            echo "---"
+            echo
+          } > "$NEW_ENTRY"
+
+          if [ -f CHANGELOG.md ]; then
+            if head -n1 CHANGELOG.md | grep -q '^# Changelog'; then
+              { head -n1 CHANGELOG.md; echo; cat "$NEW_ENTRY"; tail -n +2 CHANGELOG.md; } > CHANGELOG.md.new
+              mv CHANGELOG.md.new CHANGELOG.md
+            else
+              { echo "# Changelog"; echo; cat "$NEW_ENTRY"; cat CHANGELOG.md; } > CHANGELOG.md.new
+              mv CHANGELOG.md.new CHANGELOG.md
+            fi
+          else
+            { echo "# Changelog"; echo; cat "$NEW_ENTRY"; } > CHANGELOG.md
+          fi
+
+          git add CHANGELOG.md
+          if git diff --staged --quiet; then
+            echo "CHANGELOG.md unchanged; skipping commit."
+          else
+            git commit -m "docs(changelog): ${TAG} [skip ci]"
+            for attempt in 1 2 3 4 5; do
+              if git push origin "$RELEASE_TARGET_BRANCH"; then
+                break
+              fi
+              echo "Push rejected (attempt $attempt); rebasing on latest origin/$RELEASE_TARGET_BRANCH and retrying..."
+              git fetch origin "$RELEASE_TARGET_BRANCH"
+              git rebase "origin/$RELEASE_TARGET_BRANCH" || { git rebase --abort || true; sleep 3; continue; }
+              if [ "$attempt" = "5" ]; then
+                echo "Failed to push CHANGELOG after 5 attempts." >&2
+                exit 1
+              fi
+              sleep 3
+            done
+          fi
+
+  # ---------------------------------------------------------------------------
+  # Remove temporary candidate/retry image tags. Runs even if earlier jobs fail.
+  # ---------------------------------------------------------------------------
+  cleanup-release-candidates:
+    runs-on: host
+    if: ${{ always() }}
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+    needs:
+      - update-version-and-build
+      - cve-scan
+      - publish-release-images
+      - sign-and-verify-published-release-images
+      - create-release
+    steps:
+      - name: Registry login
+        run: echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+      - name: Delete temporary tags
+        run: |
+          set -eu
+
+          CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
+          RETRY_TAG="${CI_COMMIT_TAG}-cve-retry-${CI_PIPELINE_ID}"
+
+          # Primary deletion path: `imagetools rm` talks to the OCI /v2/ API,
+          # which ghcr.certdax.com proxies to Forgejo — the reliable route here.
+          # The Forgejo package REST API is only a fallback because its route
+          # does not match a container name containing a slash without encoding.
+          api() { curl -fsS --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
+
+          urlenc() { printf '%s' "$1" | sed 's|/|%2F|g'; }
+
+          delete_tag_via_api() {
+            # $1 = image name under owner (e.g. certdax/backend), $2 = tag
+            local pkg="$1" tag="$2"
+            [ -n "${FORGEJO_TOKEN:-}" ] || return 1
+            api --request DELETE \
+              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$pkg")/${tag}" >/dev/null 2>&1
+          }
+
+          remove_if_exists() {
+            local img="$1" tag="$2"
+            local ref="${img}:${tag}"
+            # Strip registry host and the owner segment to get the package name.
+            local no_host="${img#*/}"          # certdax/certdax/backend
+            local pkg="${no_host#*/}"          # certdax/backend
+
+            if ! docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
+              echo "Temporary image tag not present (already absent): $ref"
+              return 0
+            fi
+
+            echo "Deleting temporary image tag: $ref"
+            if docker buildx imagetools rm "$ref" >/dev/null 2>&1; then
+              echo "Deleted with buildx imagetools rm (via /v2/ proxy): $ref"
+            elif delete_tag_via_api "$pkg" "$tag"; then
+              echo "Deleted via Forgejo package API: $ref"
+            elif docker manifest rm "$ref" >/dev/null 2>&1; then
+              echo "Cleared local manifest cache only (registry tag may remain): $ref" >&2
+            else
+              echo "WARNING: Could not delete $ref by any method; leaving it in place." >&2
+            fi
+          }
+
+          for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
+            remove_if_exists "$IMG" "$CANDIDATE_TAG"
+            remove_if_exists "$IMG" "$RETRY_TAG"
+          done

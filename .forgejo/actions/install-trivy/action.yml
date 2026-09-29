@@ -1,0 +1,42 @@
+name: Install Trivy
+description: >
+  Install (or update) the latest Trivy release into $HOME/.local/bin for the
+  Forgejo runner shell user. Idempotent. Adds $HOME/.local/bin to $GITHUB_PATH.
+
+runs:
+  using: composite
+  steps:
+    - name: Install / update Trivy
+      shell: bash
+      run: |
+        set -eu
+        mkdir -p "$HOME/.local/bin"
+        TRIVY_BIN="$HOME/.local/bin/trivy"
+
+        case "$(uname -m)" in
+          x86_64|amd64) ARCH=64bit ;;
+          aarch64|arm64) ARCH=ARM64 ;;
+          *) echo "Unsupported arch: $(uname -m)"; exit 1 ;;
+        esac
+
+        RELEASE_JSON=$(curl -fsSL https://api.github.com/repos/aquasecurity/trivy/releases/latest)
+        LATEST=$(printf '%s\n' "$RELEASE_JSON" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -n1)
+        [ -n "$LATEST" ] || { echo "Could not resolve trivy latest tag"; exit 1; }
+
+        INSTALLED=""
+        if [ -x "$TRIVY_BIN" ]; then
+          INSTALLED=$("$TRIVY_BIN" --version 2>/dev/null | head -n1 | awk '{print $2}')
+        fi
+        echo "trivy upstream=$LATEST installed=${INSTALLED:-<none>}"
+
+        if [ "$INSTALLED" != "$LATEST" ]; then
+          TMP=$(mktemp -d)
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${LATEST}/trivy_${LATEST}_Linux-${ARCH}.tar.gz" -o "$TMP/trivy.tgz"
+          tar -C "$TMP" -xzf "$TMP/trivy.tgz" trivy
+          mv "$TMP/trivy" "$TRIVY_BIN"
+          chmod +x "$TRIVY_BIN"
+          rm -rf "$TMP"
+        fi
+
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        "$TRIVY_BIN" --version

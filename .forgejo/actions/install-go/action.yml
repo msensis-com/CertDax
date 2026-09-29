@@ -1,0 +1,50 @@
+name: Install latest Go
+description: >
+  Install (or update) the latest stable Go release into $HOME/.local/go for the
+  Forgejo runner shell user. Idempotent — only downloads when a newer version is
+  available on go.dev. Exports the Go bin dirs onto $GITHUB_PATH and sets
+  GOTOOLCHAIN=auto for subsequent steps.
+
+runs:
+  using: composite
+  steps:
+    - name: Install / update Go
+      shell: bash
+      run: |
+        set -eu
+        GO_ROOT="$HOME/.local/go"
+        mkdir -p "$HOME/.local"
+
+        case "$(uname -m)" in
+          x86_64|amd64) GO_ARCH=amd64 ;;
+          aarch64|arm64) GO_ARCH=arm64 ;;
+          *) echo "Unsupported architecture: $(uname -m)"; exit 1 ;;
+        esac
+
+        LATEST=$(curl -fsSL "https://go.dev/VERSION?m=text" | head -n1)
+        [ -n "$LATEST" ] || { echo "Could not fetch latest Go version"; exit 1; }
+        echo "Latest upstream Go: $LATEST"
+
+        CURRENT=""
+        if [ -x "$GO_ROOT/bin/go" ]; then
+          CURRENT=$("$GO_ROOT/bin/go" version | awk '{print $3}')
+        fi
+        echo "Currently installed: ${CURRENT:-<none>}"
+
+        if [ "$CURRENT" != "$LATEST" ]; then
+          echo "Installing $LATEST into $GO_ROOT ..."
+          TMP=$(mktemp -d)
+          curl -fsSL "https://go.dev/dl/${LATEST}.linux-${GO_ARCH}.tar.gz" -o "$TMP/go.tgz"
+          rm -rf "$GO_ROOT"
+          tar -C "$HOME/.local" -xzf "$TMP/go.tgz"
+          rm -rf "$TMP"
+        else
+          echo "Go is already at the latest version."
+        fi
+
+        # Persist Go on PATH + toolchain policy for every following step.
+        echo "$HOME/.local/go/bin" >> "$GITHUB_PATH"
+        echo "$HOME/go/bin" >> "$GITHUB_PATH"
+        echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
+
+        "$HOME/.local/go/bin/go" version
