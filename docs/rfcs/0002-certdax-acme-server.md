@@ -298,7 +298,7 @@ profile so existing operators are not affected until they opt in):
 services:
   certdax-acme-server:
     profiles: ["internal-acme"]
-    image: registry.gitlab.certdax.com/certdax/certdax/acme-server:${CERTDAX_VERSION:-latest}
+    image: ghcr.certdax.com/certdax/certdax/acme-server:${CERTDAX_VERSION:-latest}
     restart: unless-stopped
     depends_on: [backend]
     environment:
