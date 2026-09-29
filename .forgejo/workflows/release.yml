@@ -1730,50 +1730,41 @@ jobs:
         run: |
           set -eu
 
-          CANDIDATE_TAG="${CI_COMMIT_TAG}-candidate-${CI_PIPELINE_ID}"
-          RETRY_TAG="${CI_COMMIT_TAG}-cve-retry-${CI_PIPELINE_ID}"
-
-          # Primary deletion path: `imagetools rm` talks to the OCI /v2/ API,
-          # which ghcr.certdax.com proxies to Forgejo — the reliable route here.
-          # The Forgejo package REST API is only a fallback because its route
-          # does not match a container name containing a slash without encoding.
+          # Enumerate the owner's container packages and delete every version
+          # that is a temporary candidate/cve-retry tag for this release. This
+          # also sweeps up orphans left by earlier failed pipelines, so the
+          # registry ends with only cache + latest + the release tag (+ the
+          # cosign .sig of the released digest).
           api() { curl -fsS --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
-
           urlenc() { printf '%s' "$1" | sed 's|/|%2F|g'; }
 
-          delete_tag_via_api() {
-            # $1 = image name under owner (e.g. certdax/backend), $2 = tag
-            local pkg="$1" tag="$2"
-            [ -n "${FORGEJO_TOKEN:-}" ] || return 1
-            api --request DELETE \
-              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$pkg")/${tag}" >/dev/null 2>&1
-          }
+          # Escape regex metacharacters (notably the dots) in the release tag.
+          ESCAPED_TAG=$(printf '%s' "$CI_COMMIT_TAG" | sed 's/[].[^$*\\]/\\&/g')
 
-          remove_if_exists() {
-            local img="$1" tag="$2"
-            local ref="${img}:${tag}"
-            # Strip registry host and the owner segment to get the package name.
-            local no_host="${img#*/}"          # certdax/certdax/backend
-            local pkg="${no_host#*/}"          # certdax/backend
+          MATCHES=$(mktemp)
+          page=1
+          while :; do
+            resp=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=container&page=${page}&limit=100" || printf '[]')
+            count=$(printf '%s' "$resp" | jq 'length')
+            [ "$count" -eq 0 ] && break
+            printf '%s' "$resp" | jq -r --arg re "^${ESCAPED_TAG}-(candidate|cve-retry)-[0-9]+$" \
+              '.[] | select(.version | test($re)) | [.name, .version] | @tsv' >> "$MATCHES"
+            [ "$count" -lt 100 ] && break
+            page=$((page + 1))
+          done
 
-            if ! docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
-              echo "Temporary image tag not present (already absent): $ref"
-              return 0
-            fi
+          if [ ! -s "$MATCHES" ]; then
+            echo "No candidate/cve-retry tags found for ${CI_COMMIT_TAG}; nothing to clean."
+            exit 0
+          fi
 
-            echo "Deleting temporary image tag: $ref"
-            if docker buildx imagetools rm "$ref" >/dev/null 2>&1; then
-              echo "Deleted with buildx imagetools rm (via /v2/ proxy): $ref"
-            elif delete_tag_via_api "$pkg" "$tag"; then
-              echo "Deleted via Forgejo package API: $ref"
-            elif docker manifest rm "$ref" >/dev/null 2>&1; then
-              echo "Cleared local manifest cache only (registry tag may remain): $ref" >&2
+          sort -u "$MATCHES" | while IFS="$(printf '\t')" read -r name version; do
+            [ -n "$name" ] || continue
+            echo "Deleting ${name}:${version}"
+            if api --request DELETE \
+              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}" >/dev/null 2>&1; then
+              echo "  deleted"
             else
-              echo "WARNING: Could not delete $ref by any method; leaving it in place." >&2
+              echo "  WARNING: could not delete ${name}:${version}" >&2
             fi
-          }
-
-          for IMG in "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$OPERATOR_IMAGE" "$ACME_SERVER_IMAGE"; do
-            remove_if_exists "$IMG" "$CANDIDATE_TAG"
-            remove_if_exists "$IMG" "$RETRY_TAG"
           done
