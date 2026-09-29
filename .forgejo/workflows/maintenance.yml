@@ -40,7 +40,11 @@ on:
         type: boolean
         default: false
       rebuild_images:
-        description: Bump patch version + push a rebuild tag (CVE base refresh)
+        description: Force a rebuild release (patch bump tag from develop, even with no changes)
+        type: boolean
+        default: false
+      auto_release:
+        description: Auto-release accumulated updates on develop (patch bump if develop advanced)
         type: boolean
         default: false
       mirror_base_images:
@@ -49,12 +53,12 @@ on:
         default: false
   schedule:
     # Weekly maintenance window (Monday). Adjust to taste.
-    - cron: '0 1 * * 1'    # rebuild-images
     - cron: '0 2 * * 1'    # prune-helm-charts
     - cron: '0 3 * * 1'    # update-go-dependencies
     - cron: '30 3 * * 1'   # mirror-base-images
     - cron: '0 4 * * 1'    # update-python-dependencies
     - cron: '0 5 * * 1'    # update-node-dependencies
+    - cron: '0 6 * * 1'    # auto-release (tags develop if it advanced)
 
 env:
   RELEASE_TARGET_BRANCH: main
@@ -306,7 +310,7 @@ jobs:
   # with --pull, refreshing base layers and picking up upstream OS patches.
   # ---------------------------------------------------------------------------
   rebuild-images:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.rebuild_images) || github.event.schedule == '0 1 * * 1' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_images }}
     runs-on: host
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -322,7 +326,7 @@ jobs:
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
           git fetch origin --tags --prune --force
-          git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
 
           LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
           if [ -z "$LATEST" ]; then
@@ -340,6 +344,64 @@ jobs:
           git tag -a "$NEW" -m "Scheduled rebuild for CVE patches"
           git push origin "$NEW"
           echo "Pushed $NEW — the release workflow will rebuild images with --pull."
+
+  # ---------------------------------------------------------------------------
+  # Auto-release: after the weekly dependency updates land on develop, cut a new
+  # patch tag from develop when it has advanced since the last release. This
+  # ships dependency/security updates automatically (e.g. while you are away).
+  # The release pipeline builds with --pull, so base-image OS patches are picked
+  # up too. If develop did not advance, nothing is released.
+  # ---------------------------------------------------------------------------
+  auto-release:
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto_release) || github.event.schedule == '0 6 * * 1' }}
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Cut a patch release if develop advanced
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin --tags --prune --force
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$LATEST" ]; then
+            echo "No existing semver tags; skipping auto-release."
+            exit 0
+          fi
+
+          # Only release when the last tag is reachable from develop, so we never
+          # cut a surprising release from an unrelated history.
+          if ! git merge-base --is-ancestor "$LATEST" HEAD; then
+            echo "Latest tag ${LATEST} is not an ancestor of ${RELEASE_SOURCE_BRANCH}; skipping."
+            exit 0
+          fi
+
+          AHEAD=$(git rev-list --count "${LATEST}..HEAD")
+          if [ "$AHEAD" -eq 0 ]; then
+            echo "${RELEASE_SOURCE_BRANCH} has no new commits since ${LATEST}; nothing to release."
+            exit 0
+          fi
+          echo "${RELEASE_SOURCE_BRANCH} is ${AHEAD} commit(s) ahead of ${LATEST}; cutting a patch release."
+
+          MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+          MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+          PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+          NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+          while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
+            PATCH=$((PATCH + 1)); NEW="v${MAJOR}.${MINOR}.${PATCH}"
+          done
+
+          git tag -a "$NEW" -m "Automated release of accumulated updates on ${RELEASE_SOURCE_BRANCH}"
+          git push origin "$NEW"
+          echo "Pushed ${NEW} — the release pipeline will build, scan, sign and publish."
 
   # ---------------------------------------------------------------------------
   # Mirror upstream base images into the internal registry (avoids Docker Hub
