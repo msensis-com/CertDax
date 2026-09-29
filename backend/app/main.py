@@ -210,7 +210,7 @@ async def check_version():
                 if data:
                     release = data[0]
                     latest_tag = release.get("tag_name", current)
-                    release_url = release.get("_links", {}).get("self", "")
+                    release_url = release.get("html_url", "")
                     latest = latest_tag.lstrip("v")
                     update_available = _version_gt(latest, current)
                     if update_available:
@@ -220,7 +220,7 @@ async def check_version():
                         # clearly nudging operators on likely patch releases.
                         text = " ".join([
                             str(release.get("name", "")),
-                            str(release.get("description", "")),
+                            str(release.get("body", "")),
                             str(latest_tag),
                         ]).lower()
                         security_keywords = (

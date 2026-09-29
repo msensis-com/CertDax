@@ -62,7 +62,9 @@ env:
   # GitLab predefined-variable shims
   CI_PROJECT_DIR: ${{ github.workspace }}
   CI_PROJECT_PATH: ${{ github.repository }}
-  CI_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  # Dependency updates push to the release source branch so they flow into the
+  # next release cut from that branch (releases originate from develop).
+  RELEASE_SOURCE_BRANCH: develop
   # Forgejo API / auth
   FORGEJO_API: ${{ github.server_url }}/api/v1
   FORGEJO_SERVER_URL: ${{ github.server_url }}
@@ -93,7 +95,7 @@ jobs:
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
           git fetch origin
-          git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
 
           go install golang.org/x/vuln/cmd/govulncheck@latest
 
@@ -117,7 +119,7 @@ jobs:
           else
             git add $(for M in $CHANGED; do echo "$M/go.mod" "$M/go.sum"; [ -f "$M/Dockerfile" ] && echo "$M/Dockerfile"; done)
             git commit -m "chore(go): weekly dependency + builder bump for$CHANGED [skip ci]"
-            git push origin "$CI_DEFAULT_BRANCH"
+            git push origin "$RELEASE_SOURCE_BRANCH"
             echo "Dependency updates committed and pushed for:$CHANGED"
           fi
 
@@ -140,7 +142,7 @@ jobs:
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
           git fetch origin
-          git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
 
           command -v python3 >/dev/null || { echo "python3 not installed on runner"; exit 1; }
           cd backend
@@ -169,7 +171,7 @@ jobs:
           else
             git add backend/requirements.txt
             git commit -m "chore(backend): update Python dependencies [skip ci]"
-            git push origin "$CI_DEFAULT_BRANCH"
+            git push origin "$RELEASE_SOURCE_BRANCH"
             echo "Python dependency updates committed and pushed."
           fi
 
@@ -193,7 +195,7 @@ jobs:
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
           git fetch origin
-          git checkout -B "$CI_DEFAULT_BRANCH" "origin/$CI_DEFAULT_BRANCH"
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
 
           command -v npm >/dev/null || { echo "npm not installed on runner"; exit 1; }
           cd frontend
@@ -211,7 +213,7 @@ jobs:
           else
             git add frontend/package.json frontend/package-lock.json 2>/dev/null || git add frontend/package.json
             git commit -m "chore(frontend): update Node dependencies [skip ci]"
-            git push origin "$CI_DEFAULT_BRANCH"
+            git push origin "$RELEASE_SOURCE_BRANCH"
             echo "Node dependency updates committed and pushed."
           fi
 

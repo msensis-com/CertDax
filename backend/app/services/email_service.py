@@ -527,7 +527,7 @@ def notify_new_version_available(current_version: str, latest_version: str, rele
         subject, body_html = _render_template("new_version_available", {
             "current_version": current_version,
             "latest_version": latest_version,
-            "release_url": release_url or "https://gitlab.certdax.com",
+            "release_url": release_url or "https://forgejo.certdax.com/certdax/certdax/releases",
         })
 
         send_email(

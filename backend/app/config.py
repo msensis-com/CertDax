@@ -183,8 +183,8 @@ class Settings(BaseSettings):
     # per FQDN.
     CERTDAX_ACMEDNS_AUTH_ZONE: str = ""
 
-    # Update check — checks the GitLab releases API for newer versions
-    UPDATE_CHECK_URL: str = "https://gitlab.certdax.com/api/v4/projects/certdax%2Fcertdax/releases?per_page=1"
+    # Update check — checks the Forgejo releases API for newer versions
+    UPDATE_CHECK_URL: str = "https://forgejo.certdax.com/api/v1/repos/certdax/certdax/releases?limit=1"
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 

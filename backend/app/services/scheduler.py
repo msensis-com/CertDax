@@ -475,7 +475,7 @@ def check_version_and_notify():
             return
 
         latest_tag = data[0].get("tag_name", current)
-        release_url = data[0].get("_links", {}).get("self", "")
+        release_url = data[0].get("html_url", "")
         latest = latest_tag.lstrip("v")
 
         def _parse(v: str):
