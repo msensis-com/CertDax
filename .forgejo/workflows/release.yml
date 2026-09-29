@@ -1224,6 +1224,8 @@ jobs:
     needs: [publish-release-images, update-version-and-build]
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1263,7 +1265,7 @@ jobs:
             echo "Uploading $(basename "$tgz") to Forgejo Helm registry..."
             curl --fail --show-error --silent \
               --request POST \
-              --user "certdax-ci:${FORGEJO_TOKEN}" \
+              --user "${REGISTRY_USER}:${REGISTRY_PASSWORD}" \
               --form "chart=@${tgz}" \
               "${FORGEJO_SERVER_URL}/api/packages/${REPO_OWNER}/helm/api/charts"
             echo
