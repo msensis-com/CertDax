@@ -67,12 +67,9 @@ env:
   FORGEJO_API: ${{ github.server_url }}/api/v1
   FORGEJO_SERVER_URL: ${{ github.server_url }}
   REPO_OWNER: ${{ github.repository_owner }}
-  # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
-  FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
-  REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-  DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
-  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+# NOTE: secrets are defined per job (this Forgejo runner does not resolve
+# ${{ secrets.* }} in a workflow-level env block). FORGEJO_TOKEN <- CI_TOKEN.
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -82,6 +79,8 @@ jobs:
   update-go-dependencies:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_go_deps) || github.event.schedule == '0 3 * * 1' }}
     runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -128,6 +127,8 @@ jobs:
   update-python-dependencies:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_python_deps) || github.event.schedule == '0 4 * * 1' }}
     runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -179,6 +180,7 @@ jobs:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_node_deps) || github.event.schedule == '0 5 * * 1' }}
     runs-on: host
     env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       NPM_AGGRESSIVE_UPDATE: ${{ inputs.npm_aggressive_update && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
@@ -221,6 +223,7 @@ jobs:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.prune_helm_charts) || github.event.schedule == '0 2 * * 1' }}
     runs-on: host
     env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       HELM_RETAIN_VERSIONS: "40"
     steps:
       - name: Prune Helm packages
@@ -303,6 +306,8 @@ jobs:
   rebuild-images:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.rebuild_images) || github.event.schedule == '0 1 * * 1' }}
     runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -314,7 +319,7 @@ jobs:
           git config user.email "ci@certdax"
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
-          git fetch origin --tags --prune
+          git fetch origin --tags --prune --force
           git checkout -B "$RELEASE_TARGET_BRANCH" "origin/$RELEASE_TARGET_BRANCH"
 
           LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
@@ -341,6 +346,11 @@ jobs:
   mirror-base-images:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mirror_base_images) || github.event.schedule == '30 3 * * 1' }}
     runs-on: host
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - name: Mirror base images
         run: |

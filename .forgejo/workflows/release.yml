@@ -55,16 +55,11 @@ env:
   FORGEJO_API: ${{ github.server_url }}/api/v1
   FORGEJO_SERVER_URL: ${{ github.server_url }}
   REPO_OWNER: ${{ github.repository_owner }}
-  # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
-  FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
-  # --- Registry / signing secrets -------------------------------------------
-  REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-  DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
-  DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-  COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
-  COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
-  COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+
+# NOTE: secrets are NOT referenced in this workflow-level env block. This
+# Forgejo runner does not evaluate ${{ secrets.* }} at workflow scope, so every
+# job that needs credentials defines them in its own job-level env block
+# (FORGEJO_TOKEN comes from the CI_TOKEN secret).
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -73,6 +68,8 @@ jobs:
   # ---------------------------------------------------------------------------
   enforce-tag-source-branch:
     runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,6 +106,8 @@ jobs:
   sync-to-default-branch:
     runs-on: host
     needs: enforce-tag-source-branch
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -121,7 +120,7 @@ jobs:
           git config user.email "ci@certdax"
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
-          git fetch origin --tags --prune
+          git fetch origin --tags --prune --force
 
           # Resolve the commit the tag points to (CI checks out a detached HEAD).
           TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
@@ -158,6 +157,12 @@ jobs:
   update-version-and-build:
     runs-on: host
     needs: sync-to-default-branch
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     outputs:
       backend_ref: ${{ steps.build.outputs.backend_ref }}
       frontend_ref: ${{ steps.build.outputs.frontend_ref }}
@@ -209,7 +214,7 @@ jobs:
           echo "Using candidate tag: ${CANDIDATE_TAG}"
 
           # Auto-bump Helm chart `version:` (patch) when chart contents changed.
-          git fetch --tags --prune --quiet
+          git fetch --tags --prune --quiet --force
           PREV_TAG=$(git describe --tags --abbrev=0 "${CI_COMMIT_TAG}^" 2>/dev/null || true)
 
           bump_chart_version() {
@@ -397,6 +402,11 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     outputs:
       approved_backend: ${{ steps.scan.outputs.approved_backend }}
       approved_frontend: ${{ steps.scan.outputs.approved_frontend }}
@@ -872,6 +882,8 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.forgejo/actions/install-trivy
@@ -915,6 +927,10 @@ jobs:
   # ---------------------------------------------------------------------------
   validate-cosign-keys:
     runs-on: host
+    env:
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
     steps:
       - name: Cosign preflight
         run: |
@@ -989,6 +1005,11 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
     steps:
       - name: Sign candidate images
         run: |
@@ -1054,6 +1075,11 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
     steps:
       - name: Verify candidate signatures
         run: |
@@ -1129,6 +1155,8 @@ jobs:
       APPROVED_FRONTEND_SOURCE: ${{ needs.cve-scan.outputs.approved_frontend }}
       APPROVED_OPERATOR_SOURCE: ${{ needs.cve-scan.outputs.approved_operator }}
       APPROVED_ACME_SOURCE: ${{ needs.cve-scan.outputs.approved_acme }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
       - name: Registry login + buildx
         run: |
@@ -1184,6 +1212,8 @@ jobs:
   publish-helm-charts:
     runs-on: host
     needs: [publish-release-images, update-version-and-build]
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1235,6 +1265,12 @@ jobs:
   sign-and-verify-published-release-images:
     runs-on: host
     needs: publish-release-images
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
+      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
     steps:
       - name: Registry login + buildx
         run: |
@@ -1369,6 +1405,9 @@ jobs:
   publish-release-metadata:
     runs-on: host
     needs: [publish-release-images, sign-and-verify-published-release-images]
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
       - name: Registry login + buildx
         run: |
@@ -1451,6 +1490,8 @@ jobs:
   publish-cve-report:
     runs-on: host
     needs: [publish-release-images, cve-scan]
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1500,6 +1541,8 @@ jobs:
   create-release:
     runs-on: host
     needs: [publish-release-images, sign-and-verify-published-release-images]
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1515,7 +1558,7 @@ jobs:
           git config user.email "ci@certdax"
           git config user.name "CertDax CI"
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
-          git fetch --tags --unshallow 2>/dev/null || git fetch --tags
+          git fetch --tags --force --unshallow 2>/dev/null || git fetch --tags --force
 
           TAG="${CI_COMMIT_TAG}"
           PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
@@ -1659,6 +1702,10 @@ jobs:
   cleanup-release-candidates:
     runs-on: host
     if: ${{ always() }}
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     needs:
       - update-version-and-build
       - cve-scan

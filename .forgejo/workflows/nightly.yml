@@ -43,10 +43,6 @@ env:
   FORGEJO_API: ${{ github.server_url }}/api/v1
   FORGEJO_SERVER_URL: ${{ github.server_url }}
   REPO_OWNER: ${{ github.repository_owner }}
-  # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
-  FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
-  REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-  REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
   # Inputs (with schedule-safe defaults)
   CVE_PATCH_SCAN_TAG: ${{ inputs.scan_tag || 'latest' }}
   AUTO_REBUILD_ON_PATCH: ${{ inputs.auto_rebuild && 'true' || 'false' }}
@@ -54,6 +50,11 @@ env:
 jobs:
   nightly-cve-patch-check:
     runs-on: host
+    env:
+      # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,7 +134,7 @@ jobs:
                   docker buildx create --use --name nightly-precheck --driver docker-container
                   docker buildx inspect --bootstrap
 
-                  git fetch origin --tags --prune || true
+                  git fetch origin --tags --prune --force || true
                   LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
                   VERSION="${LATEST_TAG#v}"
                   if [ -z "$VERSION" ] || [ "$VERSION" = "$LATEST_TAG" ]; then
@@ -186,7 +187,7 @@ jobs:
                   git config user.email "ci@certdax"
                   git config user.name "CertDax CI"
                   git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
-                  git fetch origin --tags --prune
+                  git fetch origin --tags --prune --force
 
                   LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
                   if [ -n "$LATEST" ]; then
