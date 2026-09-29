@@ -1,0 +1,10 @@
+name: ping
+on:
+  push:
+    branches: [develop]
+
+jobs:
+  ping:
+    runs-on: host
+    steps:
+      - run: echo "pong from $(hostname) at $(date -u)"
