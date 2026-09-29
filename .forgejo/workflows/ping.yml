@@ -8,3 +8,16 @@ jobs:
     runs-on: host
     steps:
       - run: echo "pong from $(hostname) at $(date -u)"
+
+  secret-check:
+    runs-on: host
+    env:
+      TEST_COSIGN: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
+      TEST_TOKEN: ${{ secrets.CI_TOKEN }}
+      TEST_REG_USER: ${{ secrets.REGISTRY_USER }}
+    steps:
+      - name: Report secret lengths (values never printed)
+        run: |
+          echo "COSIGN_PRIVATE_KEY_B64 length: ${#TEST_COSIGN}"
+          echo "CI_TOKEN length:              ${#TEST_TOKEN}"
+          echo "REGISTRY_USER length:         ${#TEST_REG_USER}"
