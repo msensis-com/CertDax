@@ -1,5 +1,25 @@
 # Changelog
 
+## v5.2.32 — 2026-09-29
+
+### 🏗️ Chores & maintenance
+- ci(forgejo): cleanup all candidate/cve-retry tags via package API (5bd118c)
+- ci(forgejo): use mktemp for temp files (avoid stale /tmp permission clashes) (e9698df)
+- ci(forgejo): scan/sbom/sign/verify by candidate tag (registry lacks digest resolution) (7a59cba)
+- ci: remove secret-length diagnostic (9fd1cf9)
+- ci: add secret-length diagnostic to ping (f47dbf0)
+- ci(forgejo): move secrets to job-level env; force tag fetches (9332a51)
+- ci(forgejo): drop workflow-level concurrency gate (eef1dca)
+- ci: add minimal ping workflow to test host runner (6b7ad24)
+- ci(forgejo): use host runner label (5cfde96)
+- ci: add Forgejo Actions workflows (converted from GitLab CI) (6e5d4de)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.31...v5.2.32)
+
+---
+
+
 ## v5.2.31 — 2026-08-30
 
 ### 🐛 Fixes
