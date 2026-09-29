@@ -402,6 +402,7 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
@@ -438,13 +439,15 @@ jobs:
             echo "Using VEX document: $VEX_FILE"
           fi
 
-          if [ -n "${BACKEND_IMAGE_REF:-}" ] && [ -n "${FRONTEND_IMAGE_REF:-}" ] \
-             && [ -n "${OPERATOR_IMAGE_REF:-}" ] && [ -n "${ACME_SERVER_IMAGE_REF:-}" ]; then
+          # Scan by candidate tag: the Forgejo registry does not resolve the
+          # buildx-reported index digest via /v2/.../manifests/<digest>, but the
+          # freshly pushed candidate tag always resolves.
+          if [ -n "${CANDIDATE_TAG:-}" ]; then
             IMAGES=(
-              "${BACKEND_IMAGE_REF}"
-              "${FRONTEND_IMAGE_REF}"
-              "${OPERATOR_IMAGE_REF}"
-              "${ACME_SERVER_IMAGE_REF}"
+              "${BACKEND_IMAGE}:${CANDIDATE_TAG}"
+              "${FRONTEND_IMAGE}:${CANDIDATE_TAG}"
+              "${OPERATOR_IMAGE}:${CANDIDATE_TAG}"
+              "${ACME_SERVER_IMAGE}:${CANDIDATE_TAG}"
             )
           else
             IMAGES=(
@@ -882,6 +885,7 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
@@ -906,10 +910,11 @@ jobs:
             fi
           }
 
-          BACKEND_REF=$(resolve_ref "${BACKEND_IMAGE_REF:-}" "${BACKEND_IMAGE}")
-          FRONTEND_REF=$(resolve_ref "${FRONTEND_IMAGE_REF:-}" "${FRONTEND_IMAGE}")
-          OPERATOR_REF=$(resolve_ref "${OPERATOR_IMAGE_REF:-}" "${OPERATOR_IMAGE}")
-          ACME_REF=$(resolve_ref "${ACME_SERVER_IMAGE_REF:-}" "${ACME_SERVER_IMAGE}")
+          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
+          BACKEND_REF="${BACKEND_IMAGE}:${TAG}"
+          FRONTEND_REF="${FRONTEND_IMAGE}:${TAG}"
+          OPERATOR_REF="${OPERATOR_IMAGE}:${TAG}"
+          ACME_REF="${ACME_SERVER_IMAGE}:${TAG}"
 
           trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
           trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
@@ -1005,6 +1010,7 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
       COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
@@ -1059,10 +1065,11 @@ jobs:
               "$ref"
           }
 
-          sign_image "${BACKEND_IMAGE_REF}" "backend"
-          sign_image "${FRONTEND_IMAGE_REF}" "frontend"
-          sign_image "${OPERATOR_IMAGE_REF}" "operator"
-          sign_image "${ACME_SERVER_IMAGE_REF}" "acme-server"
+          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
+          sign_image "${BACKEND_IMAGE}:${TAG}" "backend"
+          sign_image "${FRONTEND_IMAGE}:${TAG}" "frontend"
+          sign_image "${OPERATOR_IMAGE}:${TAG}" "operator"
+          sign_image "${ACME_SERVER_IMAGE}:${TAG}" "acme-server"
 
   # ---------------------------------------------------------------------------
   # Verify the candidate image signatures.
@@ -1075,6 +1082,7 @@ jobs:
       FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
       OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
       ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
+      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
       COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
@@ -1131,10 +1139,11 @@ jobs:
             echo "- ${name}: ${count} valid signature(s)" >> attestation-summary.md
           }
 
-          verify_signature "${BACKEND_IMAGE_REF}" "backend"
-          verify_signature "${FRONTEND_IMAGE_REF}" "frontend"
-          verify_signature "${OPERATOR_IMAGE_REF}" "operator"
-          verify_signature "${ACME_SERVER_IMAGE_REF}" "acme-server"
+          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
+          verify_signature "${BACKEND_IMAGE}:${TAG}" "backend"
+          verify_signature "${FRONTEND_IMAGE}:${TAG}" "frontend"
+          verify_signature "${OPERATOR_IMAGE}:${TAG}" "operator"
+          verify_signature "${ACME_SERVER_IMAGE}:${TAG}" "acme-server"
       - name: Upload attestation summary
         if: always()
         uses: actions/upload-artifact@v3
