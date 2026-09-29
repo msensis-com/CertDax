@@ -81,7 +81,7 @@ jobs:
   # ---------------------------------------------------------------------------
   update-go-dependencies:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_go_deps) || github.event.schedule == '0 3 * * 1' }}
-    runs-on: native
+    runs-on: host
     steps:
       - uses: actions/checkout@v4
         with:
@@ -127,7 +127,7 @@ jobs:
   # ---------------------------------------------------------------------------
   update-python-dependencies:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_python_deps) || github.event.schedule == '0 4 * * 1' }}
-    runs-on: native
+    runs-on: host
     steps:
       - uses: actions/checkout@v4
         with:
@@ -177,7 +177,7 @@ jobs:
   # ---------------------------------------------------------------------------
   update-node-dependencies:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_node_deps) || github.event.schedule == '0 5 * * 1' }}
-    runs-on: native
+    runs-on: host
     env:
       NPM_AGGRESSIVE_UPDATE: ${{ inputs.npm_aggressive_update && 'true' || 'false' }}
     steps:
@@ -219,7 +219,7 @@ jobs:
   # ---------------------------------------------------------------------------
   prune-helm-charts:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.prune_helm_charts) || github.event.schedule == '0 2 * * 1' }}
-    runs-on: native
+    runs-on: host
     env:
       HELM_RETAIN_VERSIONS: "40"
     steps:
@@ -302,7 +302,7 @@ jobs:
   # ---------------------------------------------------------------------------
   rebuild-images:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.rebuild_images) || github.event.schedule == '0 1 * * 1' }}
-    runs-on: native
+    runs-on: host
     steps:
       - uses: actions/checkout@v4
         with:
@@ -340,7 +340,7 @@ jobs:
   # ---------------------------------------------------------------------------
   mirror-base-images:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mirror_base_images) || github.event.schedule == '30 3 * * 1' }}
-    runs-on: native
+    runs-on: host
     steps:
       - name: Mirror base images
         run: |

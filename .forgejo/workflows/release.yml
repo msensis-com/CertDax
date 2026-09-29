@@ -76,7 +76,7 @@ jobs:
   # branch (default: develop).
   # ---------------------------------------------------------------------------
   enforce-tag-source-branch:
-    runs-on: native
+    runs-on: host
     steps:
       - uses: actions/checkout@v4
         with:
@@ -111,7 +111,7 @@ jobs:
   # the release is built.
   # ---------------------------------------------------------------------------
   sync-to-default-branch:
-    runs-on: native
+    runs-on: host
     needs: enforce-tag-source-branch
     steps:
       - uses: actions/checkout@v4
@@ -160,7 +160,7 @@ jobs:
   # bump Helm chart versions, and export immutable image references.
   # ---------------------------------------------------------------------------
   update-version-and-build:
-    runs-on: native
+    runs-on: host
     needs: sync-to-default-branch
     outputs:
       backend_ref: ${{ steps.build.outputs.backend_ref }}
@@ -394,7 +394,7 @@ jobs:
   # publish a status badge + HTML report. Report-only by default.
   # ---------------------------------------------------------------------------
   cve-scan:
-    runs-on: native
+    runs-on: host
     needs: update-version-and-build
     env:
       BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
@@ -869,7 +869,7 @@ jobs:
   # Generate CycloneDX SBOM artifacts for all candidate release images.
   # ---------------------------------------------------------------------------
   generate-release-sbom:
-    runs-on: native
+    runs-on: host
     needs: update-version-and-build
     env:
       BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
@@ -918,7 +918,7 @@ jobs:
   # Cosign key preflight: decode + sign-blob + verify-blob smoke test.
   # ---------------------------------------------------------------------------
   validate-cosign-keys:
-    runs-on: native
+    runs-on: host
     steps:
       - name: Cosign preflight
         run: |
@@ -986,7 +986,7 @@ jobs:
   # Sign candidate images with cosign.
   # ---------------------------------------------------------------------------
   sign-release-images:
-    runs-on: native
+    runs-on: host
     needs: [validate-cosign-keys, update-version-and-build]
     env:
       BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
@@ -1051,7 +1051,7 @@ jobs:
   # Verify the candidate image signatures.
   # ---------------------------------------------------------------------------
   verify-release-attestations:
-    runs-on: native
+    runs-on: host
     needs: [sign-release-images, update-version-and-build]
     env:
       BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
@@ -1126,7 +1126,7 @@ jobs:
   # Promote approved candidate images to the release tags (:vX.Y.Z + :latest).
   # ---------------------------------------------------------------------------
   publish-release-images:
-    runs-on: native
+    runs-on: host
     needs: [cve-scan, generate-release-sbom, verify-release-attestations, update-version-and-build]
     env:
       APPROVED_BACKEND_SOURCE: ${{ needs.cve-scan.outputs.approved_backend }}
@@ -1186,7 +1186,7 @@ jobs:
   # Package both Helm charts and upload them to the Forgejo Helm registry.
   # ---------------------------------------------------------------------------
   publish-helm-charts:
-    runs-on: native
+    runs-on: host
     needs: [publish-release-images, update-version-and-build]
     steps:
       - uses: actions/checkout@v4
@@ -1237,7 +1237,7 @@ jobs:
   # Sign and verify the *published* release references (:vX.Y.Z + :latest).
   # ---------------------------------------------------------------------------
   sign-and-verify-published-release-images:
-    runs-on: native
+    runs-on: host
     needs: publish-release-images
     steps:
       - name: Registry login + buildx
@@ -1371,7 +1371,7 @@ jobs:
   # Publish machine + human-readable release metadata (digests, refs, context).
   # ---------------------------------------------------------------------------
   publish-release-metadata:
-    runs-on: native
+    runs-on: host
     needs: [publish-release-images, sign-and-verify-published-release-images]
     steps:
       - name: Registry login + buildx
@@ -1453,7 +1453,7 @@ jobs:
   # Publish the CVE badge + report to the dedicated `cve-report` branch.
   # ---------------------------------------------------------------------------
   publish-cve-report:
-    runs-on: native
+    runs-on: host
     needs: [publish-release-images, cve-scan]
     steps:
       - uses: actions/checkout@v4
@@ -1502,7 +1502,7 @@ jobs:
   # notes to CHANGELOG.md on the release target branch.
   # ---------------------------------------------------------------------------
   create-release:
-    runs-on: native
+    runs-on: host
     needs: [publish-release-images, sign-and-verify-published-release-images]
     steps:
       - uses: actions/checkout@v4
@@ -1661,7 +1661,7 @@ jobs:
   # Remove temporary candidate/retry image tags. Runs even if earlier jobs fail.
   # ---------------------------------------------------------------------------
   cleanup-release-candidates:
-    runs-on: native
+    runs-on: host
     if: ${{ always() }}
     needs:
       - update-version-and-build

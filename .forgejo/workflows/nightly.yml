@@ -53,7 +53,7 @@ env:
 
 jobs:
   nightly-cve-patch-check:
-    runs-on: native
+    runs-on: host
     steps:
       - uses: actions/checkout@v4
         with:
