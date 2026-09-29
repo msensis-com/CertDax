@@ -1,5 +1,22 @@
 # Changelog
 
+## v5.2.34 — 2026-09-29
+
+### ✨ Features
+- feat(backend): point update-check at Forgejo releases API (b08b53d)
+
+### 🏗️ Chores & maintenance
+- docs: replace remaining GitLab URLs with Forgejo/registry equivalents (bdade27)
+- ci(forgejo): remove temporary ping test workflow (2e5eaf5)
+- ci(forgejo): add auto-release job for hands-off weekly update releases (63fcc31)
+- ci(forgejo): dependency updates target develop (release source branch) (0bcc78f)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.33...v5.2.34)
+
+---
+
+
 ## v5.2.33 — 2026-09-29
 
 ### 🏗️ Chores & maintenance
