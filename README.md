@@ -1,5 +1,8 @@
 # CertDax — SSL Certificate Management Dashboard
 
+[![Release](https://forgejo.certdax.com/CertDax/CertDax/actions/workflows/release.yml/badge.svg)](https://forgejo.certdax.com/CertDax/CertDax/actions?workflow=release.yml)
+[![CVE status](https://cve.certdax.com/cve-badge.svg)](https://cve.certdax.com/)
+
 A complete SSL certificate management platform with web dashboard, ACME integration, CA signing, deploy agents, and automated renewal.
 
 ![CertDax Dashboard](docs/dashboard.png)
