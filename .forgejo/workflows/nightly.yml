@@ -228,19 +228,20 @@ jobs:
                 EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=nightly-cve-alert&state=open&type=issues" \
                   | jq -r '.[0].number // empty')
 
+                ALERT_JSON=$(mktemp)
                 if [ -n "$EXISTING" ]; then
-                  jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, body:$d}' > /tmp/nightly-cve-alert.json
+                  jq -n --arg t "$TITLE" --arg d "$BODY" '{title:$t, body:$d}' > "$ALERT_JSON"
                   api --request PATCH --header "Content-Type: application/json" \
-                    --data @/tmp/nightly-cve-alert.json \
+                    --data @"$ALERT_JSON" \
                     "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues/${EXISTING}" >/dev/null
                   echo "Updated nightly CVE alert issue #${EXISTING}"
                 else
                   L1=$(ensure_label_id "nightly-cve-alert" "d73a4a")
                   L2=$(ensure_label_id "security" "b60205")
                   jq -n --arg t "$TITLE" --arg d "$BODY" --argjson l1 "$L1" --argjson l2 "$L2" \
-                    '{title:$t, body:$d, labels:[$l1,$l2]}' > /tmp/nightly-cve-alert.json
+                    '{title:$t, body:$d, labels:[$l1,$l2]}' > "$ALERT_JSON"
                   NEW_NUM=$(api --request POST --header "Content-Type: application/json" \
-                    --data @/tmp/nightly-cve-alert.json \
+                    --data @"$ALERT_JSON" \
                     "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues" | jq -r '.number')
                   echo "Created nightly CVE alert issue #${NEW_NUM}"
                 fi
