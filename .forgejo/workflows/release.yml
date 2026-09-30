@@ -4,9 +4,10 @@
 # 1. Enforces that the tag originates from the release source branch
 # 2. Fast-forwards / merges the tagged commit into the default branch
 # 3. Updates version numbers, builds & pushes multi-arch images
-# 4. Scans for CVEs, generates SBOMs, signs & verifies with cosign
-# 5. Promotes candidate images to the release tags, publishes Helm charts,
-#    metadata, CVE report, and creates a Forgejo release
+# 4. Scans for CVEs and generates SBOMs
+# 5. Promotes candidate images to the release tags, signs & verifies the
+#    promoted images with cosign, publishes Helm charts, metadata, CVE
+#    report, and creates a Forgejo release
 # 6. Cleans up temporary candidate/retry image tags
 #
 # Required repository secrets (Settings -> Actions -> Secrets):
@@ -1001,165 +1002,11 @@ jobs:
           echo "Cosign key preflight passed (decode + sign-blob + verify-blob)."
 
   # ---------------------------------------------------------------------------
-  # Sign candidate images with cosign.
-  # ---------------------------------------------------------------------------
-  sign-release-images:
-    runs-on: host
-    needs: [validate-cosign-keys, update-version-and-build]
-    env:
-      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
-      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
-      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
-      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
-      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
-      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
-      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-    steps:
-      - name: Sign candidate images
-        run: |
-          set -eu
-
-          if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
-            COSIGN_KEY_B64_MODE="true"
-          elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
-            COSIGN_KEY_B64_MODE="false"
-          else
-            echo "Set COSIGN_PRIVATE_KEY_B64 (recommended) or COSIGN_PRIVATE_KEY." >&2
-            exit 1
-          fi
-
-          for t in docker jq mktemp base64; do
-            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
-          done
-
-          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
-          KEY_DIR=$(mktemp -d)
-          trap 'rm -rf "$KEY_DIR"' EXIT
-
-          if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
-            printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$KEY_DIR/cosign.key"
-          else
-            printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
-          fi
-
-          if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$KEY_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
-            echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
-            exit 1
-          fi
-
-          chmod 600 "$KEY_DIR/cosign.key"
-
-          run_cosign() {
-            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" \
-              -e COSIGN_YES=true -e COSIGN_PASSWORD "$COSIGN_IMAGE" "$@"
-          }
-
-          sign_image() {
-            local ref="$1" name="$2"
-            echo "Signing ${name}: ${ref}"
-            run_cosign sign --key /keys/cosign.key \
-              --registry-username "$REGISTRY_USER" \
-              --registry-password "$REGISTRY_PASSWORD" \
-              "$ref"
-          }
-
-          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
-          sign_image "${BACKEND_IMAGE}:${TAG}" "backend"
-          sign_image "${FRONTEND_IMAGE}:${TAG}" "frontend"
-          sign_image "${OPERATOR_IMAGE}:${TAG}" "operator"
-          sign_image "${ACME_SERVER_IMAGE}:${TAG}" "acme-server"
-
-  # ---------------------------------------------------------------------------
-  # Verify the candidate image signatures.
-  # ---------------------------------------------------------------------------
-  verify-release-attestations:
-    runs-on: host
-    needs: [sign-release-images, update-version-and-build]
-    env:
-      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
-      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
-      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
-      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
-      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
-      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
-      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-    steps:
-      - name: Verify candidate signatures
-        run: |
-          set -eu
-
-          for t in docker jq mktemp base64; do
-            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
-          done
-
-          if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
-            COSIGN_PUB_B64_MODE="true"
-          elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
-            COSIGN_PUB_B64_MODE="false"
-          else
-            echo "Set COSIGN_PUBLIC_KEY_B64 (recommended) or COSIGN_PUBLIC_KEY." >&2
-            exit 1
-          fi
-
-          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
-          KEY_DIR=$(mktemp -d)
-          trap 'rm -rf "$KEY_DIR"' EXIT
-
-          if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
-            printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$KEY_DIR/cosign.pub"
-          else
-            printf '%s' "$COSIGN_PUBLIC_KEY" > "$KEY_DIR/cosign.pub"
-          fi
-          chmod 600 "$KEY_DIR/cosign.pub"
-
-          run_cosign() {
-            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" "$COSIGN_IMAGE" "$@"
-          }
-
-          : > attestation-summary.md
-          echo "# Signature Verification" >> attestation-summary.md
-          echo "" >> attestation-summary.md
-
-          verify_signature() {
-            local ref="$1" name="$2" count
-            run_cosign verify --key /keys/cosign.pub \
-              --registry-username "$REGISTRY_USER" \
-              --registry-password "$REGISTRY_PASSWORD" \
-              --output json "$ref" > "cosign-${name}.json"
-            count=$(jq 'length' "cosign-${name}.json")
-            if [ "$count" -lt 1 ]; then
-              echo "Missing valid signatures for ${name} (${ref})" >&2
-              exit 1
-            fi
-            echo "- ${name}: ${count} valid signature(s)" >> attestation-summary.md
-          }
-
-          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
-          verify_signature "${BACKEND_IMAGE}:${TAG}" "backend"
-          verify_signature "${FRONTEND_IMAGE}:${TAG}" "frontend"
-          verify_signature "${OPERATOR_IMAGE}:${TAG}" "operator"
-          verify_signature "${ACME_SERVER_IMAGE}:${TAG}" "acme-server"
-      - name: Upload attestation summary
-        if: always()
-        uses: actions/upload-artifact@v3
-        with:
-          name: attestation-summary
-          path: |
-            attestation-summary.md
-            cosign-*.json
-
-  # ---------------------------------------------------------------------------
   # Promote approved candidate images to the release tags (:vX.Y.Z + :latest).
   # ---------------------------------------------------------------------------
   publish-release-images:
     runs-on: host
-    needs: [cve-scan, generate-release-sbom, verify-release-attestations, update-version-and-build]
+    needs: [cve-scan, generate-release-sbom, validate-cosign-keys, update-version-and-build]
     env:
       APPROVED_BACKEND_SOURCE: ${{ needs.cve-scan.outputs.approved_backend }}
       APPROVED_FRONTEND_SOURCE: ${{ needs.cve-scan.outputs.approved_frontend }}
