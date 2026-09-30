@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.40 — 2026-09-30
+
+### 🏗️ Chores & maintenance
+- ci(forgejo): remediate fixable OS CVEs and bound the loop (dd19127)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.39...v5.2.40)
+
+---
+
+
 ## v5.2.39 — 2026-09-30
 
 ### 🐛 Fixes
