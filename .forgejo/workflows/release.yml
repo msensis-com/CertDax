@@ -575,7 +575,14 @@ jobs:
                 | select(.Type == "python-pkg")
                 | .Vulnerabilities[]?
                 | select((.Severity == "HIGH" or .Severity == "CRITICAL") and ((.FixedVersion // "") != ""))
-                | ((.PkgName | sub(" \\(METADATA\\)$"; "")) + "==" + .FixedVersion)
+                | (.PkgName | sub(" \\(METADATA\\)$"; "")) as $pkg
+                # setuptools bundles wheel/jaraco.context under _vendor/; pinning
+                # them is futile (vendored copy stays) and pinning setuptools to
+                # the minimum fix downgrades it. The Dockerfile upgrades
+                # setuptools to latest separately, which fixes those bundles.
+                | select((($pkg | ascii_downcase)) as $p
+                    | ($p != "setuptools" and $p != "wheel" and $p != "jaraco.context"))
+                | ($pkg + "==" + .FixedVersion)
               ]
               | unique
               | .[]

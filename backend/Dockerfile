@@ -48,13 +48,15 @@ RUN apt-get update && \
 
 COPY backend/requirements.txt .
 ARG BACKEND_PY_FORCE_UPGRADES=""
+# setuptools is upgraded LAST so its vendored wheel/jaraco.context bundles keep
+# fixed versions and are not downgraded by a pinned force-upgrade.
 RUN pip install --upgrade pip --root-user-action=ignore && \
     pip install --no-cache-dir --root-user-action=ignore -r requirements.txt && \
-    pip install --no-cache-dir --root-user-action=ignore --upgrade setuptools && \
         if [ -n "$BACKEND_PY_FORCE_UPGRADES" ]; then \
             echo "Applying forced Python security upgrades: $BACKEND_PY_FORCE_UPGRADES"; \
             pip install --no-cache-dir --root-user-action=ignore --upgrade --upgrade-strategy eager $BACKEND_PY_FORCE_UPGRADES; \
         fi && \
+    pip install --no-cache-dir --root-user-action=ignore --upgrade setuptools && \
     apt-get purge -y --auto-remove libpq-dev gcc libc6-dev linux-libc-dev && \
     rm -rf /var/lib/apt/lists/*
 
