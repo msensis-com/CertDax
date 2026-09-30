@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.38 — 2026-09-30
+
+### 🐛 Fixes
+- fix(backend): drop pip from runtime image to clear pip-vendored CVEs (b67c555)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.37...v5.2.38)
+
+---
+
+
 ## v5.2.37 — 2026-09-30
 
 ### 🐛 Fixes
