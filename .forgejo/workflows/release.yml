@@ -4,9 +4,10 @@
 # 1. Enforces that the tag originates from the release source branch
 # 2. Fast-forwards / merges the tagged commit into the default branch
 # 3. Updates version numbers, builds & pushes multi-arch images
-# 4. Scans for CVEs, generates SBOMs, signs & verifies with cosign
-# 5. Promotes candidate images to the release tags, publishes Helm charts,
-#    metadata, CVE report, and creates a Forgejo release
+# 4. Scans for CVEs and generates SBOMs
+# 5. Promotes candidate images to the release tags, signs & verifies the
+#    promoted images with cosign, publishes Helm charts, metadata, CVE
+#    report, and creates a Forgejo release
 # 6. Cleans up temporary candidate/retry image tags
 #
 # Required repository secrets (Settings -> Actions -> Secrets):
@@ -1001,165 +1002,11 @@ jobs:
           echo "Cosign key preflight passed (decode + sign-blob + verify-blob)."
 
   # ---------------------------------------------------------------------------
-  # Sign candidate images with cosign.
-  # ---------------------------------------------------------------------------
-  sign-release-images:
-    runs-on: host
-    needs: [validate-cosign-keys, update-version-and-build]
-    env:
-      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
-      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
-      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
-      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
-      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
-      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
-      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-    steps:
-      - name: Sign candidate images
-        run: |
-          set -eu
-
-          if [ -n "${COSIGN_PRIVATE_KEY_B64:-}" ]; then
-            COSIGN_KEY_B64_MODE="true"
-          elif [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
-            COSIGN_KEY_B64_MODE="false"
-          else
-            echo "Set COSIGN_PRIVATE_KEY_B64 (recommended) or COSIGN_PRIVATE_KEY." >&2
-            exit 1
-          fi
-
-          for t in docker jq mktemp base64; do
-            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
-          done
-
-          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
-          KEY_DIR=$(mktemp -d)
-          trap 'rm -rf "$KEY_DIR"' EXIT
-
-          if [ "$COSIGN_KEY_B64_MODE" = "true" ]; then
-            printf '%s' "$COSIGN_PRIVATE_KEY_B64" | base64 -d > "$KEY_DIR/cosign.key"
-          else
-            printf '%s' "$COSIGN_PRIVATE_KEY" > "$KEY_DIR/cosign.key"
-          fi
-
-          if grep -q "ENCRYPTED SIGSTORE PRIVATE KEY" "$KEY_DIR/cosign.key" && [ -z "${COSIGN_PASSWORD:-}" ]; then
-            echo "COSIGN_PASSWORD is required for encrypted cosign keys in CI." >&2
-            exit 1
-          fi
-
-          chmod 600 "$KEY_DIR/cosign.key"
-
-          run_cosign() {
-            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" \
-              -e COSIGN_YES=true -e COSIGN_PASSWORD "$COSIGN_IMAGE" "$@"
-          }
-
-          sign_image() {
-            local ref="$1" name="$2"
-            echo "Signing ${name}: ${ref}"
-            run_cosign sign --key /keys/cosign.key \
-              --registry-username "$REGISTRY_USER" \
-              --registry-password "$REGISTRY_PASSWORD" \
-              "$ref"
-          }
-
-          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
-          sign_image "${BACKEND_IMAGE}:${TAG}" "backend"
-          sign_image "${FRONTEND_IMAGE}:${TAG}" "frontend"
-          sign_image "${OPERATOR_IMAGE}:${TAG}" "operator"
-          sign_image "${ACME_SERVER_IMAGE}:${TAG}" "acme-server"
-
-  # ---------------------------------------------------------------------------
-  # Verify the candidate image signatures.
-  # ---------------------------------------------------------------------------
-  verify-release-attestations:
-    runs-on: host
-    needs: [sign-release-images, update-version-and-build]
-    env:
-      BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
-      FRONTEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.frontend_ref }}
-      OPERATOR_IMAGE_REF: ${{ needs.update-version-and-build.outputs.operator_ref }}
-      ACME_SERVER_IMAGE_REF: ${{ needs.update-version-and-build.outputs.acme_ref }}
-      CANDIDATE_TAG: ${{ needs.update-version-and-build.outputs.candidate_tag }}
-      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
-      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
-      COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
-      COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
-      COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-    steps:
-      - name: Verify candidate signatures
-        run: |
-          set -eu
-
-          for t in docker jq mktemp base64; do
-            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
-          done
-
-          if [ -n "${COSIGN_PUBLIC_KEY_B64:-}" ]; then
-            COSIGN_PUB_B64_MODE="true"
-          elif [ -n "${COSIGN_PUBLIC_KEY:-}" ]; then
-            COSIGN_PUB_B64_MODE="false"
-          else
-            echo "Set COSIGN_PUBLIC_KEY_B64 (recommended) or COSIGN_PUBLIC_KEY." >&2
-            exit 1
-          fi
-
-          COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
-          KEY_DIR=$(mktemp -d)
-          trap 'rm -rf "$KEY_DIR"' EXIT
-
-          if [ "$COSIGN_PUB_B64_MODE" = "true" ]; then
-            printf '%s' "$COSIGN_PUBLIC_KEY_B64" | base64 -d > "$KEY_DIR/cosign.pub"
-          else
-            printf '%s' "$COSIGN_PUBLIC_KEY" > "$KEY_DIR/cosign.pub"
-          fi
-          chmod 600 "$KEY_DIR/cosign.pub"
-
-          run_cosign() {
-            docker run --rm --user 0:0 -v "$KEY_DIR:/keys:ro" "$COSIGN_IMAGE" "$@"
-          }
-
-          : > attestation-summary.md
-          echo "# Signature Verification" >> attestation-summary.md
-          echo "" >> attestation-summary.md
-
-          verify_signature() {
-            local ref="$1" name="$2" count
-            run_cosign verify --key /keys/cosign.pub \
-              --registry-username "$REGISTRY_USER" \
-              --registry-password "$REGISTRY_PASSWORD" \
-              --output json "$ref" > "cosign-${name}.json"
-            count=$(jq 'length' "cosign-${name}.json")
-            if [ "$count" -lt 1 ]; then
-              echo "Missing valid signatures for ${name} (${ref})" >&2
-              exit 1
-            fi
-            echo "- ${name}: ${count} valid signature(s)" >> attestation-summary.md
-          }
-
-          TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
-          verify_signature "${BACKEND_IMAGE}:${TAG}" "backend"
-          verify_signature "${FRONTEND_IMAGE}:${TAG}" "frontend"
-          verify_signature "${OPERATOR_IMAGE}:${TAG}" "operator"
-          verify_signature "${ACME_SERVER_IMAGE}:${TAG}" "acme-server"
-      - name: Upload attestation summary
-        if: always()
-        uses: actions/upload-artifact@v3
-        with:
-          name: attestation-summary
-          path: |
-            attestation-summary.md
-            cosign-*.json
-
-  # ---------------------------------------------------------------------------
   # Promote approved candidate images to the release tags (:vX.Y.Z + :latest).
   # ---------------------------------------------------------------------------
   publish-release-images:
     runs-on: host
-    needs: [cve-scan, generate-release-sbom, verify-release-attestations, update-version-and-build]
+    needs: [cve-scan, generate-release-sbom, validate-cosign-keys, update-version-and-build]
     env:
       APPROVED_BACKEND_SOURCE: ${{ needs.cve-scan.outputs.approved_backend }}
       APPROVED_FRONTEND_SOURCE: ${{ needs.cve-scan.outputs.approved_frontend }}
@@ -1732,31 +1579,30 @@ jobs:
         run: |
           set -eu
 
-          # Enumerate the owner's container packages and delete every version
-          # that is a temporary candidate/cve-retry tag for this release. This
-          # also sweeps up orphans left by earlier failed pipelines, so the
-          # registry ends with only cache + latest + the release tag (+ the
-          # cosign .sig of the released digest).
+          # Enumerate the owner's container packages and delete every temporary
+          # candidate/cve-retry tag, regardless of which release it belongs to.
+          # This removes this release's temporary tags as well as any orphans
+          # left by earlier or failed pipelines, so the registry ends with only
+          # cache + latest + the release tags (+ their cosign .sig artifacts).
           api() { curl -fsS --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
           urlenc() { printf '%s' "$1" | sed 's|/|%2F|g'; }
-
-          # Escape regex metacharacters (notably the dots) in the release tag.
-          ESCAPED_TAG=$(printf '%s' "$CI_COMMIT_TAG" | sed 's/[].[^$*\\]/\\&/g')
 
           MATCHES=$(mktemp)
           page=1
           while :; do
-            resp=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=container&page=${page}&limit=100" || printf '[]')
+            resp=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=container&page=${page}&limit=50" || printf '[]')
             count=$(printf '%s' "$resp" | jq 'length')
+            # Stop only on an empty page: Forgejo caps page size server-side
+            # (typically 50), so a short page is not proof it is the last one.
             [ "$count" -eq 0 ] && break
-            printf '%s' "$resp" | jq -r --arg re "^${ESCAPED_TAG}-(candidate|cve-retry)-[0-9]+$" \
+            printf '%s' "$resp" | jq -r --arg re "-(candidate|cve-retry)-[0-9]+$" \
               '.[] | select(.version | test($re)) | [.name, .version] | @tsv' >> "$MATCHES"
-            [ "$count" -lt 100 ] && break
             page=$((page + 1))
+            [ "$page" -gt 200 ] && break
           done
 
           if [ ! -s "$MATCHES" ]; then
-            echo "No candidate/cve-retry tags found for ${CI_COMMIT_TAG}; nothing to clean."
+            echo "No candidate/cve-retry tags found; nothing to clean."
             exit 0
           fi
 
