@@ -1,5 +1,18 @@
 # Changelog
 
+## v5.2.35 — 2026-09-30
+
+### 🏗️ Chores & maintenance
+- ci(forgejo): sign only promoted release images, not candidates (fa3b63e)
+- ci(forgejo): fix cleanup pagination; keep gitlab-ci as reference only (364a96b)
+- ci: sweep all orphaned candidate/cve-retry image tags (5b33501)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.34...v5.2.35)
+
+---
+
+
 ## v5.2.34 — 2026-09-29
 
 ### ✨ Features
