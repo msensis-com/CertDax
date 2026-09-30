@@ -2576,6 +2576,8 @@ create-release:
 # - <tag>-candidate-<pipeline_id>
 # - <tag>-cve-retry-<pipeline_id>
 #
+# Removes this pipeline's temporary tags and sweeps up any orphaned
+# candidate/cve-retry tags left by earlier or failed pipelines.
 # Runs for every tag pipeline, even if earlier jobs failed.
 cleanup-release-candidates:
   stage: cleanup
@@ -2649,3 +2651,38 @@ cleanup-release-candidates:
         remove_if_exists "$IMG" "$CANDIDATE_TAG"
         remove_if_exists "$IMG" "$RETRY_TAG"
       done
+
+      # Orphan sweep: delete every candidate/cve-retry tag left behind by
+      # earlier or failed pipelines (any release tag, any pipeline id), so the
+      # registry is not slowly cluttered when a run dies before this stage.
+      # Requires the registry API (token + jq); the docker fallbacks above can
+      # only target tags we can name explicitly.
+      if [ -n "$REPO_IDS" ] && command -v jq >/dev/null 2>&1; then
+        printf '%s\n' "$REPO_IDS" | while IFS='=' read -r repo_path repo_id; do
+          [ -n "$repo_id" ] || continue
+          page=1
+          while :; do
+            tags=$(curl -fsSL --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+              "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/registry/repositories/${repo_id}/tags?per_page=100&page=${page}" \
+              | jq -r '.[].name' || true)
+            [ -n "$tags" ] || break
+            printf '%s\n' "$tags" | grep -E -- '-(candidate|cve-retry)-[0-9]+$' | while read -r tag; do
+              [ -n "$tag" ] || continue
+              echo "Sweeping orphaned tag: ${repo_path}:${tag}"
+              if curl -fsS --request DELETE \
+                --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+                "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/registry/repositories/${repo_id}/tags/${tag}" \
+                >/dev/null 2>&1; then
+                echo "  deleted"
+              else
+                echo "  WARNING: could not delete ${repo_path}:${tag}" >&2
+              fi
+            done
+            # Stop once a page returns fewer than the full page size.
+            [ "$(printf '%s\n' "$tags" | wc -l)" -lt 100 ] && break
+            page=$((page + 1))
+          done
+        done
+      else
+        echo "Registry API unavailable — skipping orphan sweep (current pipeline tags already handled above)." >&2
+      fi

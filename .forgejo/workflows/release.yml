@@ -1732,16 +1732,13 @@ jobs:
         run: |
           set -eu
 
-          # Enumerate the owner's container packages and delete every version
-          # that is a temporary candidate/cve-retry tag for this release. This
-          # also sweeps up orphans left by earlier failed pipelines, so the
-          # registry ends with only cache + latest + the release tag (+ the
-          # cosign .sig of the released digest).
+          # Enumerate the owner's container packages and delete every temporary
+          # candidate/cve-retry tag, regardless of which release it belongs to.
+          # This removes this release's temporary tags as well as any orphans
+          # left by earlier or failed pipelines, so the registry ends with only
+          # cache + latest + the release tags (+ their cosign .sig artifacts).
           api() { curl -fsS --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
           urlenc() { printf '%s' "$1" | sed 's|/|%2F|g'; }
-
-          # Escape regex metacharacters (notably the dots) in the release tag.
-          ESCAPED_TAG=$(printf '%s' "$CI_COMMIT_TAG" | sed 's/[].[^$*\\]/\\&/g')
 
           MATCHES=$(mktemp)
           page=1
@@ -1749,14 +1746,14 @@ jobs:
             resp=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=container&page=${page}&limit=100" || printf '[]')
             count=$(printf '%s' "$resp" | jq 'length')
             [ "$count" -eq 0 ] && break
-            printf '%s' "$resp" | jq -r --arg re "^${ESCAPED_TAG}-(candidate|cve-retry)-[0-9]+$" \
+            printf '%s' "$resp" | jq -r --arg re "-(candidate|cve-retry)-[0-9]+$" \
               '.[] | select(.version | test($re)) | [.name, .version] | @tsv' >> "$MATCHES"
             [ "$count" -lt 100 ] && break
             page=$((page + 1))
           done
 
           if [ ! -s "$MATCHES" ]; then
-            echo "No candidate/cve-retry tags found for ${CI_COMMIT_TAG}; nothing to clean."
+            echo "No candidate/cve-retry tags found; nothing to clean."
             exit 0
           fi
 
