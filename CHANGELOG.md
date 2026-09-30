@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.37 — 2026-09-30
+
+### 🐛 Fixes
+- fix(openbao): migrate file storage to pebbledb (OpenBao 2.7.0) (f4cd7af)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.36...v5.2.37)
+
+---
+
+
 ## v5.2.36 — 2026-09-30
 
 ### 🐛 Fixes
