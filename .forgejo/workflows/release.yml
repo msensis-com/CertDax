@@ -601,8 +601,8 @@ jobs:
             echo ""
             echo "Fixable findings detected; attempting active remediation with fixed-version pins (fresh base + apt/apk upgrade)..."
 
-            MAX_PASSES="${CVE_REMEDIATION_MAX_PASSES:-3}"
-            case "$MAX_PASSES" in ''|*[!0-9]*) echo "CVE_REMEDIATION_MAX_PASSES must be an integer" >&2; MAX_PASSES=3 ;; esac
+            MAX_PASSES="${CVE_REMEDIATION_MAX_PASSES:-1}"
+            case "$MAX_PASSES" in ''|*[!0-9]*) echo "CVE_REMEDIATION_MAX_PASSES must be an integer" >&2; MAX_PASSES=1 ;; esac
             [ "$MAX_PASSES" -ge 1 ] || MAX_PASSES=1
             [ "$MAX_PASSES" -le 5 ] || MAX_PASSES=5
 
@@ -613,9 +613,11 @@ jobs:
               echo "--- remediation pass ${pass}/${MAX_PASSES} ---"
               derive_backend_python_force_upgrades
 
+              # Rebuild even without Python pins: a --no-cache --pull rebuild runs
+              # apt/apk upgrade, clearing fixable OS-package CVEs (e.g. an openssl
+              # security update that landed after the candidate build).
               if [ -z "${BACKEND_PY_FORCE_UPGRADES:-}" ]; then
-                echo "No fixed-version pins produced for backend; stopping remediation loop."
-                break
+                echo "No Python pins; rebuilding --no-cache to pick up OS security updates."
               fi
 
               if rebuild_images_once; then
