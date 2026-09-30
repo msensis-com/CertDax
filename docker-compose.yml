@@ -44,9 +44,12 @@ services:
   # (HA Raft + auto-unseal via cloud KMS); see
   # docs/rfcs/0001-openbao-integration.md.
   openbao:
-    image: openbao/openbao:latest
+    image: openbao/openbao:2.7.0
     restart: unless-stopped
     command: server -config=/openbao/config/server.hcl
+    depends_on:
+      openbao-migrate:
+        condition: service_completed_successfully
     environment:
       BAO_ADDR: http://0.0.0.0:8200
     cap_add:
@@ -78,7 +81,7 @@ services:
     expose:
       - "8200"
     volumes:
-      - openbao-data:/openbao/data
+      - openbao-pebble:/openbao/data
       - openbao-audit:/openbao/audit
       - ./openbao/server.hcl:/openbao/config/server.hcl:ro
     healthcheck:
@@ -102,6 +105,37 @@ services:
         max-size: "10m"
         max-file: "5"
 
+  # One-shot storage migration: file -> pebbledb. OpenBao 2.7.0 removed
+  # the `file` backend from the server (it survives only in
+  # `bao operator migrate`, and is gone in 2.8.0). This copies the
+  # existing file data (openbao-data volume) into a pebbledb store
+  # (openbao-pebble volume) exactly once, then the server starts on
+  # pebbledb. Idempotent; the old file volume is left as a rollback.
+  # See openbao/migrate.sh + openbao/migrate.hcl.
+  openbao-migrate:
+    image: openbao/openbao:2.7.0
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/openbao/scripts/migrate.sh"]
+    volumes:
+      - openbao-data:/openbao/file-src
+      - openbao-pebble:/openbao/data
+      - ./openbao/migrate.hcl:/openbao/config/migrate.hcl:ro
+      - ./openbao/migrate.sh:/openbao/scripts/migrate.sh:ro
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # Init/unseal supervisor. On first boot it initialises openbao
   # (writes the unseal key + root token to the openbao-keys volume,
   # enables the file audit device). After that it stays running and
@@ -115,7 +149,7 @@ services:
   # short-lived file in the shared vault-bootstrap volume. The unseal
   # key never leaves openbao-keys.
   openbao-init:
-    image: openbao/openbao:latest
+    image: openbao/openbao:2.7.0
     restart: unless-stopped
     user: "0:0"
     entrypoint: ["/bin/sh", "/openbao/scripts/init-and-unseal.sh"]
@@ -124,7 +158,7 @@ services:
       BAO_ADDR: http://openbao:8200
     volumes:
       - openbao-keys:/openbao/keys
-      - openbao-data:/openbao/data
+      - openbao-pebble:/openbao/data
       - openbao-audit:/openbao/audit
       - vault-bootstrap:/vault-bootstrap
       - ./openbao/init-and-unseal.sh:/openbao/scripts/init-and-unseal.sh:ro
@@ -411,7 +445,11 @@ volumes:
   db-data:
   backend-data:
   vault-bootstrap:
+  # File-storage volume (pre-2.7.0). Retained as the migration source
+  # and rollback point after the move to pebbledb.
   openbao-data:
+  # PebbleDB storage volume (2.7.0+), populated by openbao-migrate.
+  openbao-pebble:
   openbao-keys:
   openbao-audit:
   # Marker volume for the Internal ACME Server toggle. The backend

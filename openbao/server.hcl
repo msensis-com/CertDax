@@ -1,6 +1,12 @@
-// File-storage configuration for the docker-compose deployment shape.
+// PebbleDB-storage configuration for the docker-compose deployment shape.
 // See docs/rfcs/0001-openbao-integration.md for the production (Helm /
 // HA Raft) deployment.
+//
+// OpenBao 2.7.0 removed the `file` storage backend from the server;
+// pebbledb is its single-node, durable replacement (same on-disk path
+// model). Existing file-storage data is migrated once by the
+// openbao-migrate one-shot (openbao/migrate.sh) before this server
+// starts. See openbao/migrate.hcl.
 //
 // This config replaces the previous `-dev` startup mode, which kept
 // the master key + transit encryption secret in RAM. Any container
@@ -9,8 +15,8 @@
 // row in the database (CA private keys, AppRole secret IDs, etc.)
 // permanently unreadable.
 
-storage "file" {
-  path = "/openbao/data"
+storage "pebbledb" {
+  path = "/openbao/data/db"
 }
 
 listener "tcp" {
