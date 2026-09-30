@@ -11,7 +11,7 @@
 # Windows users without ``make``: see setup.cmd, or run
 # ``.\bootstrap.ps1; docker compose up -d`` manually.
 
-.PHONY: help setup up down clean logs ps restart pull rebuild upgrade recovery-export recovery-restore
+.PHONY: help setup up down clean logs ps restart pull rebuild verify upgrade recovery-export recovery-restore
 
 help:
 	@echo "CertDax targets:"
@@ -24,7 +24,8 @@ help:
 	@echo "  make restart   - docker compose restart"
 	@echo "  make pull      - docker compose pull"
 	@echo "  make rebuild   - docker compose up -d --build"
-	@echo "  make upgrade   - pull latest images and restart containers"
+	@echo "  make verify    - verify image cosign signatures (TAG=latest)"
+	@echo "  make upgrade   - verify signatures, pull latest images, restart"
 	@echo ""
 	@echo "  make recovery-export FILE=<path>"
 	@echo "                 - export the openbao recovery file (unseal"
@@ -65,7 +66,14 @@ pull:
 rebuild:
 	docker compose up -d --build
 
+# Verify the published images carry a valid cosign signature for
+# certdax.com/cosign.pub. TAG defaults to "latest".
+verify:
+	@./verify-images.sh $(or $(TAG),latest)
+
+# Refuse to (re)start the stack unless every image signature verifies.
 upgrade:
+	@./verify-images.sh $(or $(TAG),latest)
 	docker compose pull
 	docker compose up -d
 
