@@ -266,7 +266,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://certdax:${DB_PASSWORD}@db:5432/certdax
+      DATABASE_URL: postgresql+psycopg://certdax:${DB_PASSWORD}@db:5432/certdax
       VAULT_ADDR: http://openbao:8200
       # Externally-reachable Vault URL for agents and K8s operators.
       # Leave empty in dev: the backend then derives it as

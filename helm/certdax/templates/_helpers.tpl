@@ -94,7 +94,7 @@ Database URL — built-in PostgreSQL or external
 */}}
 {{- define "certdax.databaseUrl" -}}
 {{- if .Values.postgresql.enabled }}
-{{- printf "postgresql://%s:$(DB_PASSWORD)@%s:5432/%s" .Values.postgresql.auth.username (include "certdax.postgresqlHost" .) .Values.postgresql.auth.database }}
+{{- printf "postgresql+psycopg://%s:$(DB_PASSWORD)@%s:5432/%s" .Values.postgresql.auth.username (include "certdax.postgresqlHost" .) .Values.postgresql.auth.database }}
 {{- else }}
 {{- .Values.certdax.externalDatabaseUrl }}
 {{- end }}
