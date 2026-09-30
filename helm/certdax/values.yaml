@@ -149,7 +149,7 @@ certdax:
   # -- Default days before expiry to trigger auto-renewal
   renewalThresholdDays: 30
   # -- External database URL (only used when postgresql.enabled=false)
-  # Example: postgresql://user:pass@host:5432/certdax
+  # Example: postgresql+psycopg://user:pass@host:5432/certdax
   externalDatabaseUrl: ""
 
 # ============================================================
