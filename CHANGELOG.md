@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.39 — 2026-09-30
+
+### 🐛 Fixes
+- fix(backend): switch from psycopg2 to psycopg (v3) (9d01699)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.38...v5.2.39)
+
+---
+
+
 ## v5.2.38 — 2026-09-30
 
 ### 🐛 Fixes
