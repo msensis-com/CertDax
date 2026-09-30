@@ -1743,13 +1743,15 @@ jobs:
           MATCHES=$(mktemp)
           page=1
           while :; do
-            resp=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=container&page=${page}&limit=100" || printf '[]')
+            resp=$(api "${FORGEJO_API}/packages/${REPO_OWNER}?type=container&page=${page}&limit=50" || printf '[]')
             count=$(printf '%s' "$resp" | jq 'length')
+            # Stop only on an empty page: Forgejo caps page size server-side
+            # (typically 50), so a short page is not proof it is the last one.
             [ "$count" -eq 0 ] && break
             printf '%s' "$resp" | jq -r --arg re "-(candidate|cve-retry)-[0-9]+$" \
               '.[] | select(.version | test($re)) | [.name, .version] | @tsv' >> "$MATCHES"
-            [ "$count" -lt 100 ] && break
             page=$((page + 1))
+            [ "$page" -gt 200 ] && break
           done
 
           if [ ! -s "$MATCHES" ]; then
