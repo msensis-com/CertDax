@@ -1,5 +1,19 @@
 # Changelog
 
+## v5.2.36 — 2026-09-30
+
+### 🐛 Fixes
+- fix(backend): clear vendored setuptools CVEs (wheel/jaraco.context) (55e95d2)
+
+### 🏗️ Chores & maintenance
+- ci(forgejo): fix prune-helm-charts pagination to walk all pages (b2a6225)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.35...v5.2.36)
+
+---
+
+
 ## v5.2.35 — 2026-09-30
 
 ### 🏗️ Chores & maintenance
