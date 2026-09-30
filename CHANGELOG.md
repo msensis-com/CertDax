@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.2.41 — 2026-09-30
+
+### 🔧 Other changes
+- deploy: verify cosign signatures before make upgrade (f0f7ed5)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.40...v5.2.41)
+
+---
+
+
 ## v5.2.40 — 2026-09-30
 
 ### 🏗️ Chores & maintenance
