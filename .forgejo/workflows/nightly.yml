@@ -3,9 +3,13 @@
 # Converted from the NIGHTLY_CVE_PATCH_CHECK job in .gitlab-ci.yml. Scans the
 # currently published `latest` images for fixable HIGH/CRITICAL CVEs. This job
 # is intentionally non-blocking: findings are surfaced via logs and an upserted
-# Forgejo issue (label: nightly-cve-alert). Optionally, a preflight rebuild is
-# attempted and — only if it clears the fixable findings — a new semver rebuild
-# tag is pushed (which triggers the release workflow).
+# Forgejo issue (label: nightly-cve-alert).
+#
+# Rebuild policy: nightly runs ONLY scan + keep the tracking issue up to date
+# (overview). An actual preflight rebuild + semver rebuild tag (which triggers
+# the release workflow) is attempted on a monthly cadence only — on the UTC day
+# of month configured via MONTHLY_REBUILD_DAY. Manual workflow_dispatch runs can
+# still force a rebuild via the auto_rebuild input.
 #
 # Required repository secrets:
 #   FORGEJO_TOKEN     — Access token with repo + issue + write scope
@@ -23,11 +27,11 @@ on:
         type: string
         default: latest
       auto_rebuild:
-        description: Push a rebuild tag if a preflight rebuild clears findings
+        description: Force a preflight rebuild + rebuild tag on this run (manual only)
         type: boolean
         default: false
   schedule:
-    - cron: '0 1 * * *'   # every night at 01:00
+    - cron: '0 1 * * *'   # every night at 01:00 (scan + issue upsert)
 
 env:
   REGISTRY: ghcr.certdax.com
@@ -45,7 +49,11 @@ env:
   REPO_OWNER: ${{ github.repository_owner }}
   # Inputs (with schedule-safe defaults)
   CVE_PATCH_SCAN_TAG: ${{ inputs.scan_tag || 'latest' }}
+  # Only manual dispatch can force a rebuild here; scheduled runs become eligible
+  # for a rebuild on MONTHLY_REBUILD_DAY (handled in the patch-check step).
   AUTO_REBUILD_ON_PATCH: ${{ inputs.auto_rebuild && 'true' || 'false' }}
+  # UTC day of month (zero-padded) on which scheduled runs may rebuild + release.
+  MONTHLY_REBUILD_DAY: '01'
 
 jobs:
   nightly-cve-patch-check:
@@ -106,6 +114,15 @@ jobs:
 
           echo ""
           echo "Nightly patch check total: fixable critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH}"
+
+          # Monthly rebuild cadence: scheduled runs only rebuild on MONTHLY_REBUILD_DAY.
+          # Every other night just scans + refreshes the tracking issue below.
+          if [ "${AUTO_REBUILD_ON_PATCH:-false}" != "true" ] \
+             && [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] \
+             && [ "$(date -u +%d)" = "${MONTHLY_REBUILD_DAY:-01}" ]; then
+            AUTO_REBUILD_ON_PATCH=true
+            echo "Monthly rebuild window (UTC day ${MONTHLY_REBUILD_DAY:-01}); enabling auto rebuild for this run."
+          fi
 
           api() { curl -fsSL --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
 
@@ -207,6 +224,19 @@ jobs:
                   git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
                   git push origin "$NEW"
                   echo "Pushed rebuild tag: $NEW"
+
+                  # Tag pushes made with the Actions token do not trigger
+                  # release.yml (Forgejo anti-recursion); dispatch it explicitly.
+                  REL_REF="${RELEASE_TARGET_BRANCH:-main}"
+                  if curl -fsSL -X POST \
+                       --header "Authorization: token ${FORGEJO_TOKEN}" \
+                       --header "Content-Type: application/json" \
+                       --data "$(jq -n --arg t "$NEW" --arg r "$REL_REF" '{ref:$r, inputs:{tag:$t}}')" \
+                       "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/actions/workflows/release.yml/dispatches"; then
+                    echo "Dispatched release workflow for ${NEW} (ref ${REL_REF})."
+                  else
+                    echo "Failed to dispatch release workflow for ${NEW}." >&2
+                  fi
                 ); then
                   echo "Auto rebuild tag push completed."
                 else
@@ -215,6 +245,24 @@ jobs:
               fi
             fi
 
+            # Build a markdown table of the fixable CVEs for the tracking issue.
+            CVE_MD_FILE="${REPORT_DIR}/cve-table.md"
+            {
+              printf '| Severity | CVE | Package | Installed | Fixed in | Image |\n'
+              printf '|---|---|---|---|---|---|\n'
+              for IMG in "${IMAGES[@]}"; do
+                SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+                IMG_NAME=$(echo "$IMG" | sed 's|.*/||')
+                jq -r --arg img "$IMG_NAME" '
+                  [.Results[]?.Vulnerabilities[]?]
+                  | sort_by(.Severity)
+                  | .[]
+                  | "| \(.Severity) | \(.VulnerabilityID) | \(.PkgName) | \(.InstalledVersion) | \(.FixedVersion // "-") | \($img) |"
+                ' "${REPORT_DIR}/${SHORT}.json"
+              done
+            } > "$CVE_MD_FILE"
+            CVE_TABLE=$(cat "$CVE_MD_FILE")
+
             ALERT_MSG="Nightly CVE patch check detected fixable findings: critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}."
             echo "$ALERT_MSG"
 
@@ -222,8 +270,8 @@ jobs:
               if (
                 set -eu
                 TITLE="Nightly CVE alert: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable"
-                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Auto rebuild enabled:** %s\n\nThis issue is maintained by `nightly-cve-patch-check` and stays open while nightly findings are detected.' \
-                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}")
+                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Rebuild triggered this run:** %s\n\n### Fixable HIGH/CRITICAL CVEs\n\n%s\n\nNightly runs only scan and keep this list up to date. An automatic rebuild + release runs monthly (UTC day %s); you can also trigger one manually via the `nightly-cve-patch-check` workflow (auto_rebuild=true). This issue is maintained by `nightly-cve-patch-check` and stays open while fixable findings are detected.' \
+                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}" "${CVE_TABLE}" "${MONTHLY_REBUILD_DAY:-01}")
 
                 EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=nightly-cve-alert&state=open&type=issues" \
                   | jq -r '.[0].number // empty')

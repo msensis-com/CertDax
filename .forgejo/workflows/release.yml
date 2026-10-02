@@ -30,6 +30,12 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing semver tag to build a release for (vX.Y.Z)
+        type: string
+        required: true
 
 env:
   # --- Release policy -------------------------------------------------------
@@ -45,7 +51,9 @@ env:
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
   ACME_SERVER_IMAGE: ghcr.certdax.com/certdax/certdax/acme-server
   # --- GitLab predefined-variable shims (Forgejo equivalents) ---------------
-  CI_COMMIT_TAG: ${{ github.ref_name }}
+  # On workflow_dispatch the triggering ref is a branch, so fall back to the
+  # supplied tag input; on a tag push github.ref_name is already the tag.
+  CI_COMMIT_TAG: ${{ inputs.tag || github.ref_name }}
   CI_COMMIT_SHA: ${{ github.sha }}
   CI_PIPELINE_ID: ${{ github.run_id }}
   CI_PROJECT_DIR: ${{ github.workspace }}
