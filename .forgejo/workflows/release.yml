@@ -883,6 +883,67 @@ jobs:
             echo "No HIGH/CRITICAL CVEs after VEX suppression. Release proceeding."
           fi
 
+      - name: Compute CVEs fixed since previous release
+        run: |
+          set -eu
+          export PATH="$HOME/.local/bin:$PATH"
+
+          VEX_FILE="${CI_PROJECT_DIR:-.}/.vex/certdax.openvex.json"
+          VEX_ARGS=""
+          [ -f "$VEX_FILE" ] && VEX_ARGS="--vex $VEX_FILE --show-suppressed"
+
+          git fetch --tags --force --prune 2>/dev/null || true
+          PREV_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
+            | awk -v cur="${CI_COMMIT_TAG}" '$0==cur{f=1;next} f{print;exit}')
+
+          : > fixed-cves.md
+          if [ -z "$PREV_TAG" ]; then
+            echo "No previous release tag; skipping fixed-CVE diff."
+            exit 0
+          fi
+          echo "Diffing HIGH/CRITICAL CVEs: ${PREV_TAG} -> ${CI_COMMIT_TAG}"
+
+          CUR_TAG="${CANDIDATE_TAG:-$CI_COMMIT_TAG}"
+          TAB=$(printf '\t')
+          FIXED=$(mktemp)
+
+          for entry in "backend|${BACKEND_IMAGE}" "frontend|${FRONTEND_IMAGE}" \
+                       "operator|${OPERATOR_IMAGE}" "acme-server|${ACME_SERVER_IMAGE}"; do
+            name="${entry%%|*}"; base="${entry##*|}"
+            prev_json=$(mktemp); cur_json=$(mktemp)
+            if ! trivy image --severity HIGH,CRITICAL --no-progress $VEX_ARGS \
+                 --format json --output "$prev_json" "${base}:${PREV_TAG}" 2>/dev/null; then
+              echo "WARN: cannot scan ${base}:${PREV_TAG}; skipping ${name}."; continue
+            fi
+            if ! trivy image --severity HIGH,CRITICAL --no-progress $VEX_ARGS \
+                 --format json --output "$cur_json" "${base}:${CUR_TAG}" 2>/dev/null; then
+              echo "WARN: cannot scan ${base}:${CUR_TAG}; skipping ${name}."; continue
+            fi
+            cur_ids=$(mktemp)
+            jq -r '[.Results[]?.Vulnerabilities[]?.VulnerabilityID] | unique | .[]' "$cur_json" | sort -u > "$cur_ids"
+            # A CVE is "fixed" when it was in the previous image but is gone now.
+            jq -r '[.Results[]?.Vulnerabilities[]?] | unique_by(.VulnerabilityID) | .[]
+                   | [.Severity, .VulnerabilityID, .PkgName, (.InstalledVersion//"-"), (.FixedVersion//"-")] | @tsv' "$prev_json" \
+            | while IFS="$TAB" read -r sev id pkg inst fix; do
+                grep -qxF "$id" "$cur_ids" || printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$sev" "$id" "$pkg" "$inst" "$fix" "$name" >> "$FIXED"
+              done
+          done
+
+          if [ ! -s "$FIXED" ]; then
+            echo "No HIGH/CRITICAL CVEs resolved since ${PREV_TAG}."
+            exit 0
+          fi
+          {
+            echo "### 🔐 Security — CVEs fixed since ${PREV_TAG}"
+            echo ""
+            echo "| Severity | CVE | Package | Was | Fixed in | Image |"
+            echo "|---|---|---|---|---|---|"
+            sort -u "$FIXED" | sort -t"$TAB" -k1,1 \
+              | awk -F"$TAB" '{printf "| %s | %s | %s | %s | %s | %s |\n",$1,$2,$3,$4,$5,$6}'
+          } > fixed-cves.md
+          printf 'Resolved %s HIGH/CRITICAL CVE(s) since %s.\n' "$(sort -u "$FIXED" | wc -l | tr -d ' ')" "${PREV_TAG}"
+          cat fixed-cves.md
+
       - name: Upload CVE badge + report
         if: always()
         uses: actions/upload-artifact@v3
@@ -891,6 +952,7 @@ jobs:
           path: |
             cve-badge.svg
             cve-report.html
+            fixed-cves.md
             reports/
 
   # ---------------------------------------------------------------------------
@@ -1424,6 +1486,11 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: Download CVE report artifact
+        uses: actions/download-artifact@v3
+        with:
+          name: cve-report
+          path: cve-artifact
       - name: Create release + changelog
         run: |
           set -eu
@@ -1482,6 +1549,7 @@ jobs:
               echo "Initial release notes."
             fi
             echo
+            if [ -s "cve-artifact/fixed-cves.md" ]; then cat "cve-artifact/fixed-cves.md"; echo; fi
             if [ -s "$WORK/features.txt" ]; then echo "### ✨ Features"; cat "$WORK/features.txt"; echo; fi
             if [ -s "$WORK/fixes.txt" ]; then echo "### 🐛 Fixes"; cat "$WORK/fixes.txt"; echo; fi
             if [ -s "$WORK/other.txt" ]; then echo "### 🔧 Other changes"; cat "$WORK/other.txt"; echo; fi
