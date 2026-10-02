@@ -1,5 +1,19 @@
 # Changelog
 
+## v5.2.42 — 2026-10-02
+
+### 🏗️ Chores & maintenance
+- ci(forgejo): cut rebuild tag from release source branch (develop) to satisfy release gate (dd854d9)
+- ci(forgejo): dispatch release.yml from nightly rebuild (token tag-push doesn't trigger it) (36954f6)
+- ci(forgejo): include fixable CVE details table in tracking issue (01e29c5)
+- ci(forgejo): split nightly CVE scan from monthly rebuild cadence (99f0175)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.41...v5.2.42)
+
+---
+
+
 ## v5.2.41 — 2026-09-30
 
 ### 🔧 Other changes
