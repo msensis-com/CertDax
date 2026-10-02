@@ -232,6 +232,24 @@ jobs:
               fi
             fi
 
+            # Build a markdown table of the fixable CVEs for the tracking issue.
+            CVE_MD_FILE="${REPORT_DIR}/cve-table.md"
+            {
+              printf '| Severity | CVE | Package | Installed | Fixed in | Image |\n'
+              printf '|---|---|---|---|---|---|\n'
+              for IMG in "${IMAGES[@]}"; do
+                SHORT=$(echo "$IMG" | sed 's|.*/||; s|:|_|; s|@|_|')
+                IMG_NAME=$(echo "$IMG" | sed 's|.*/||')
+                jq -r --arg img "$IMG_NAME" '
+                  [.Results[]?.Vulnerabilities[]?]
+                  | sort_by(.Severity)
+                  | .[]
+                  | "| \(.Severity) | \(.VulnerabilityID) | \(.PkgName) | \(.InstalledVersion) | \(.FixedVersion // "-") | \($img) |"
+                ' "${REPORT_DIR}/${SHORT}.json"
+              done
+            } > "$CVE_MD_FILE"
+            CVE_TABLE=$(cat "$CVE_MD_FILE")
+
             ALERT_MSG="Nightly CVE patch check detected fixable findings: critical=${TOTAL_FIX_CRIT}, high=${TOTAL_FIX_HIGH}."
             echo "$ALERT_MSG"
 
@@ -239,8 +257,8 @@ jobs:
               if (
                 set -eu
                 TITLE="Nightly CVE alert: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable"
-                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Rebuild triggered this run:** %s\n\nNightly runs only scan and keep this list up to date. An automatic rebuild + release runs monthly (UTC day %s); you can also trigger one manually via the `nightly-cve-patch-check` workflow (auto_rebuild=true). This issue is maintained by `nightly-cve-patch-check` and stays open while fixable findings are detected.' \
-                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}" "${MONTHLY_REBUILD_DAY:-01}")
+                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Rebuild triggered this run:** %s\n\n### Fixable HIGH/CRITICAL CVEs\n\n%s\n\nNightly runs only scan and keep this list up to date. An automatic rebuild + release runs monthly (UTC day %s); you can also trigger one manually via the `nightly-cve-patch-check` workflow (auto_rebuild=true). This issue is maintained by `nightly-cve-patch-check` and stays open while fixable findings are detected.' \
+                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}" "${CVE_TABLE}" "${MONTHLY_REBUILD_DAY:-01}")
 
                 EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=nightly-cve-alert&state=open&type=issues" \
                   | jq -r '.[0].number // empty')
