@@ -54,6 +54,10 @@ env:
   AUTO_REBUILD_ON_PATCH: ${{ inputs.auto_rebuild && 'true' || 'false' }}
   # UTC day of month (zero-padded) on which scheduled runs may rebuild + release.
   MONTHLY_REBUILD_DAY: '01'
+  # Release discipline: rebuild tags are cut from the source branch and the
+  # release is dispatched against the target (default) branch.
+  RELEASE_SOURCE_BRANCH: develop
+  RELEASE_TARGET_BRANCH: main
 
 jobs:
   nightly-cve-patch-check:
@@ -150,6 +154,16 @@ jobs:
                   docker buildx rm nightly-precheck 2>/dev/null || true
                   docker buildx create --use --name nightly-precheck --driver docker-container
                   docker buildx inspect --bootstrap
+
+                  # Build + tag from the release source branch so the resulting
+                  # tag descends from develop and satisfies release.yml's
+                  # tag-ancestry gate (main carries release-only bookkeeping).
+                  SRC_BRANCH="${RELEASE_SOURCE_BRANCH:-develop}"
+                  git config user.email "ci@certdax"
+                  git config user.name "CertDax CI"
+                  git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+                  git fetch origin "$SRC_BRANCH" --tags --prune --force
+                  git checkout -B ci-nightly-rebuild "origin/${SRC_BRANCH}"
 
                   git fetch origin --tags --prune --force || true
                   LATEST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
