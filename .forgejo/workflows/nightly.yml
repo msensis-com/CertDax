@@ -224,6 +224,19 @@ jobs:
                   git tag -a "$NEW" -m "Scheduled rebuild triggered by nightly CVE patch check"
                   git push origin "$NEW"
                   echo "Pushed rebuild tag: $NEW"
+
+                  # Tag pushes made with the Actions token do not trigger
+                  # release.yml (Forgejo anti-recursion); dispatch it explicitly.
+                  REL_REF="${RELEASE_TARGET_BRANCH:-main}"
+                  if curl -fsSL -X POST \
+                       --header "Authorization: token ${FORGEJO_TOKEN}" \
+                       --header "Content-Type: application/json" \
+                       --data "$(jq -n --arg t "$NEW" --arg r "$REL_REF" '{ref:$r, inputs:{tag:$t}}')" \
+                       "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/actions/workflows/release.yml/dispatches"; then
+                    echo "Dispatched release workflow for ${NEW} (ref ${REL_REF})."
+                  else
+                    echo "Failed to dispatch release workflow for ${NEW}." >&2
+                  fi
                 ); then
                   echo "Auto rebuild tag push completed."
                 else
