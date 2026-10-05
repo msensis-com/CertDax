@@ -52,13 +52,13 @@ on:
         type: boolean
         default: false
   schedule:
-    # Weekly maintenance window (Monday). Adjust to taste.
-    - cron: '0 2 * * 1'    # prune-helm-charts
-    - cron: '0 3 * * 1'    # update-go-dependencies
-    - cron: '30 3 * * 1'   # mirror-base-images
-    - cron: '0 4 * * 1'    # update-python-dependencies
-    - cron: '0 5 * * 1'    # update-node-dependencies
-    - cron: '0 6 * * 1'    # auto-release (tags develop if it advanced)
+    # Weekly maintenance window (Tuesday morning). Adjust to taste.
+    - cron: '0 2 * * 2'    # prune-helm-charts
+    - cron: '0 3 * * 2'    # update-go-dependencies
+    - cron: '30 3 * * 2'   # mirror-base-images
+    - cron: '0 4 * * 2'    # update-python-dependencies
+    - cron: '0 5 * * 2'    # update-node-dependencies
+    - cron: '0 6 * * 2'    # auto-release (tags develop if it advanced)
 
 env:
   RELEASE_TARGET_BRANCH: main
@@ -79,11 +79,46 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # Schedule gate. Forgejo (unlike GitHub Actions / Gitea >= 1.26.1) does not
+  # populate `github.event.schedule`, so an `if:` comparing against it is always
+  # false and every cron-gated job is skipped. This job reconstructs which cron
+  # entry fired by matching the current UTC time to the nearest configured cron,
+  # and exposes it as an output the scheduled jobs gate on instead.
+  # ---------------------------------------------------------------------------
+  schedule-gate:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: host
+    outputs:
+      cron: ${{ steps.detect.outputs.cron }}
+    steps:
+      - id: detect
+        name: Determine which cron entry fired
+        run: |
+          set -eu
+          now=$(( 10#$(date -u +%H) * 60 + 10#$(date -u +%M) ))
+          best=""; bestd=100000
+          while IFS=: read -r minute cron; do
+            [ -z "$minute" ] && continue
+            d=$(( now - minute )); [ "$d" -lt 0 ] && d=$(( -d ))
+            if [ "$d" -lt "$bestd" ]; then bestd=$d; best=$cron; fi
+          done <<'EOF'
+          120:0 2 * * 2
+          180:0 3 * * 2
+          210:30 3 * * 2
+          240:0 4 * * 2
+          300:0 5 * * 2
+          360:0 6 * * 2
+          EOF
+          echo "Matched cron '$best' (now=${now} min UTC, delta=${bestd} min)"
+          echo "cron=$best" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
   # Update Go module dependencies in every Go module and bump each Dockerfile's
   # golang:X.Y-alpine pin. govulncheck gates the commit.
   # ---------------------------------------------------------------------------
   update-go-dependencies:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_go_deps) || github.event.schedule == '0 3 * * 1' }}
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.update_go_deps) || needs.schedule-gate.outputs.cron == '0 3 * * 2') }}
     runs-on: host
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -131,7 +166,8 @@ jobs:
   # Update backend Python (pip) dependencies.
   # ---------------------------------------------------------------------------
   update-python-dependencies:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_python_deps) || github.event.schedule == '0 4 * * 1' }}
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.update_python_deps) || needs.schedule-gate.outputs.cron == '0 4 * * 2') }}
     runs-on: host
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -183,7 +219,8 @@ jobs:
   # Update frontend Node (npm) dependencies.
   # ---------------------------------------------------------------------------
   update-node-dependencies:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.update_node_deps) || github.event.schedule == '0 5 * * 1' }}
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.update_node_deps) || needs.schedule-gate.outputs.cron == '0 5 * * 2') }}
     runs-on: host
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -226,7 +263,8 @@ jobs:
   # rollback window (default 40 newest versions per chart).
   # ---------------------------------------------------------------------------
   prune-helm-charts:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.prune_helm_charts) || github.event.schedule == '0 2 * * 1' }}
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.prune_helm_charts) || needs.schedule-gate.outputs.cron == '0 2 * * 2') }}
     runs-on: host
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -355,7 +393,8 @@ jobs:
   # up too. If develop did not advance, nothing is released.
   # ---------------------------------------------------------------------------
   auto-release:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto_release) || github.event.schedule == '0 6 * * 1' }}
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.auto_release) || needs.schedule-gate.outputs.cron == '0 6 * * 2') }}
     runs-on: host
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -410,7 +449,8 @@ jobs:
   # anonymous pull rate limits during CI builds).
   # ---------------------------------------------------------------------------
   mirror-base-images:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.mirror_base_images) || github.event.schedule == '30 3 * * 1' }}
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.mirror_base_images) || needs.schedule-gate.outputs.cron == '30 3 * * 2') }}
     runs-on: host
     env:
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
