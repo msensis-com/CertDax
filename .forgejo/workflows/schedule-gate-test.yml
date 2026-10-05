@@ -1,0 +1,40 @@
+# TEMPORARY side-effect-free test of the schedule-gate approach for maintenance.yml.
+# Proves that on a real Forgejo `schedule` event, a job gated via the
+# schedule-gate output (instead of the unpopulated github.event.schedule) runs
+# instead of being skipped. This file is removed right after the test.
+name: schedule-gate-test
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '3 20 * * *'
+
+jobs:
+  schedule-gate:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: host
+    outputs:
+      cron: ${{ steps.detect.outputs.cron }}
+    steps:
+      - id: detect
+        name: Determine which cron entry fired
+        run: |
+          set -eu
+          now=$(( 10#$(date -u +%H) * 60 + 10#$(date -u +%M) ))
+          best=""; bestd=100000
+          while IFS=: read -r minute cron; do
+            [ -z "$minute" ] && continue
+            d=$(( now - minute )); [ "$d" -lt 0 ] && d=$(( -d ))
+            if [ "$d" -lt "$bestd" ]; then bestd=$d; best=$cron; fi
+          done <<'EOF'
+          1203:3 20 * * *
+          EOF
+          echo "Matched cron '$best' (now=${now} min UTC, delta=${bestd} min)"
+          echo "cron=$best" >> "$GITHUB_OUTPUT"
+
+  dummy-scheduled-job:
+    needs: schedule-gate
+    if: ${{ !cancelled() && ((github.event_name == 'workflow_dispatch') || needs.schedule-gate.outputs.cron == '3 20 * * *') }}
+    runs-on: host
+    steps:
+      - run: echo "SCHEDULE-GATE-TEST OK -- gated job was NOT skipped on a scheduled run."
