@@ -3,7 +3,7 @@ name: maintenance-prune-helm-charts
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 2 * * 2'
+    - cron: '0 0 * * 3'
 
 env:
   FORGEJO_API: ${{ github.server_url }}/api/v1

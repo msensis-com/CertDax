@@ -3,7 +3,7 @@ name: maintenance-update-python-dependencies
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 4 * * 2'
+    - cron: '0 2 * * 3'
 
 env:
   CI_PROJECT_PATH: ${{ github.repository }}

@@ -3,7 +3,7 @@ name: maintenance-mirror-base-images
 on:
   workflow_dispatch:
   schedule:
-    - cron: '30 3 * * 2'
+    - cron: '30 1 * * 3'
 
 env:
   REGISTRY: ghcr.certdax.com

@@ -3,7 +3,7 @@ name: maintenance-update-go-dependencies
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 3 * * 2'
+    - cron: '0 1 * * 3'
 
 env:
   CI_PROJECT_PATH: ${{ github.repository }}
