@@ -1,0 +1,91 @@
+name: maintenance-update-python-dependencies
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 2'
+
+env:
+  CI_PROJECT_PATH: ${{ github.repository }}
+  RELEASE_SOURCE_BRANCH: develop
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+
+jobs:
+  update-python-dependencies:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Update Python deps
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          command -v python3 >/dev/null || { echo "python3 not installed on runner"; exit 1; }
+          cd backend
+          if ! python3 -m ensurepip --version >/dev/null 2>&1; then
+            echo "python ensurepip unavailable; checking/installing venv package..."
+            command -v apt-get >/dev/null || {
+              echo "ensurepip is unavailable and apt-get is not present on this runner; cannot auto-install venv support."
+              exit 1
+            }
+            PY_MM="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+            VENV_PKG="python${PY_MM}-venv"
+            FALLBACK_VENV_PKG="python3-venv"
+            if dpkg-query -W -f='${Status}' "$VENV_PKG" 2>/dev/null | grep -q 'install ok installed'; then
+              echo "$VENV_PKG already installed."
+            elif dpkg-query -W -f='${Status}' "$FALLBACK_VENV_PKG" 2>/dev/null | grep -q 'install ok installed'; then
+              echo "$FALLBACK_VENV_PKG already installed."
+            else
+              SUDO=""
+              if [ "$(id -u)" -ne 0 ]; then
+                command -v sudo >/dev/null || {
+                  echo "Runner is not root and sudo is unavailable; cannot install $VENV_PKG/$FALLBACK_VENV_PKG."
+                  exit 1
+                }
+                SUDO="sudo"
+              fi
+              if apt-cache show "$VENV_PKG" >/dev/null 2>&1; then
+                INSTALL_VENV_PKG="$VENV_PKG"
+              else
+                INSTALL_VENV_PKG="$FALLBACK_VENV_PKG"
+              fi
+              $SUDO apt-get update
+              $SUDO apt-get install -y "$INSTALL_VENV_PKG"
+            fi
+          fi
+          python3 -m venv .venv-update
+          # shellcheck disable=SC1091
+          . .venv-update/bin/activate
+          pip install --quiet --upgrade pip pip-tools
+          if head -n5 requirements.txt | grep -q 'pip-compile'; then
+            if [ -f requirements.in ]; then
+              pip-compile --upgrade --quiet --output-file requirements.txt requirements.in
+            else
+              pip-compile --upgrade --quiet requirements.txt
+            fi
+          else
+            pip install --quiet --upgrade -r requirements.txt
+            pip freeze --exclude pip --exclude pip-tools --exclude setuptools --exclude wheel \
+              | sort -f > requirements.txt.new
+            mv requirements.txt.new requirements.txt
+          fi
+          deactivate
+          rm -rf .venv-update
+          cd ..
+
+          if git diff --quiet backend/requirements.txt; then
+            echo "No Python dependency updates available."
+          else
+            git add backend/requirements.txt
+            git commit -m "chore(backend): update Python dependencies [skip ci]"
+            git push origin "$RELEASE_SOURCE_BRANCH"
+            echo "Python dependency updates committed and pushed."
+          fi

@@ -1,0 +1,56 @@
+name: maintenance-update-go-dependencies
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 2'
+
+env:
+  CI_PROJECT_PATH: ${{ github.repository }}
+  RELEASE_SOURCE_BRANCH: develop
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+
+jobs:
+  update-go-dependencies:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.forgejo/actions/install-go
+      - name: Update Go deps + govulncheck
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+
+          MODULES="kubernetes-operator agent certdax-acme-server"
+          CHANGED=""
+          for MOD in $MODULES; do
+            echo "=== Updating $MOD ==="
+            ( cd "$MOD" && go get -u ./... && go mod tidy )
+            ( cd "$MOD" && "$HOME/go/bin/govulncheck" ./... )
+            if [ -f "$MOD/Dockerfile" ]; then
+              GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
+              sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" "$MOD/Dockerfile"
+              echo "$MOD/Dockerfile pinned to golang:${GO_MM}-alpine"
+            fi
+            if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" ${MOD:+"$MOD/Dockerfile"} 2>/dev/null; then
+              CHANGED="$CHANGED $MOD"
+            fi
+          done
+          if [ -z "$CHANGED" ]; then
+            echo "No Go dependency updates available across any module."
+          else
+            git add $(for M in $CHANGED; do echo "$M/go.mod" "$M/go.sum"; [ -f "$M/Dockerfile" ] && echo "$M/Dockerfile"; done)
+            git commit -m "chore(go): weekly dependency + builder bump for$CHANGED [skip ci]"
+            git push origin "$RELEASE_SOURCE_BRANCH"
+            echo "Dependency updates committed and pushed for:$CHANGED"
+          fi

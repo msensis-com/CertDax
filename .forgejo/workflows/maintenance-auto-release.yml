@@ -1,0 +1,60 @@
+name: maintenance-auto-release
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 2'
+
+env:
+  CI_PROJECT_PATH: ${{ github.repository }}
+  RELEASE_SOURCE_BRANCH: develop
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+
+jobs:
+  auto-release:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Cut a patch release if develop advanced
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin --tags --prune --force
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$LATEST" ]; then
+            echo "No existing semver tags; skipping auto-release."
+            exit 0
+          fi
+
+          if ! git merge-base --is-ancestor "$LATEST" HEAD; then
+            echo "Latest tag ${LATEST} is not an ancestor of ${RELEASE_SOURCE_BRANCH}; skipping."
+            exit 0
+          fi
+
+          AHEAD=$(git rev-list --count "${LATEST}..HEAD")
+          if [ "$AHEAD" -eq 0 ]; then
+            echo "${RELEASE_SOURCE_BRANCH} has no new commits since ${LATEST}; nothing to release."
+            exit 0
+          fi
+          echo "${RELEASE_SOURCE_BRANCH} is ${AHEAD} commit(s) ahead of ${LATEST}; cutting a patch release."
+
+          MAJOR=$(echo "${LATEST#v}" | cut -d. -f1)
+          MINOR=$(echo "${LATEST#v}" | cut -d. -f2)
+          PATCH=$(echo "${LATEST#v}" | cut -d. -f3)
+          NEW="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+          while git rev-parse -q --verify "refs/tags/${NEW}" >/dev/null; do
+            PATCH=$((PATCH + 1)); NEW="v${MAJOR}.${MINOR}.${PATCH}"
+          done
+
+          git tag -a "$NEW" -m "Automated release of accumulated updates on ${RELEASE_SOURCE_BRANCH}"
+          git push origin "$NEW"
+          echo "Pushed ${NEW} — the release pipeline will build, scan, sign and publish."

@@ -1,0 +1,52 @@
+name: maintenance-mirror-base-images
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 3 * * 2'
+
+env:
+  REGISTRY: ghcr.certdax.com
+
+jobs:
+  mirror-base-images:
+    runs-on: host
+    env:
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - name: Mirror base images
+        run: |
+          set -eu
+
+          echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY"
+          if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
+          fi
+
+          MIRRORS=(
+            "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.24-alpine"
+            "docker.io/library/golang:1.26-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.26-alpine"
+            "docker.io/library/node:24-alpine|ghcr.certdax.com/certdax/certdax/library/node:24-alpine"
+            "docker.io/library/python:3.13-slim|ghcr.certdax.com/certdax/certdax/library/python:3.13-slim"
+            "docker.io/library/nginx:alpine|ghcr.certdax.com/certdax/certdax/library/nginx:alpine"
+            "gcr.io/distroless/static:nonroot|ghcr.certdax.com/certdax/certdax/distroless/static:nonroot"
+          )
+
+          FAIL=0
+          for ENTRY in "${MIRRORS[@]}"; do
+            SRC="${ENTRY%%|*}"
+            DST="${ENTRY##*|}"
+            echo ""
+            echo "=== Mirroring $SRC -> $DST ==="
+            if docker buildx imagetools create --tag "$DST" "$SRC"; then
+              echo "OK"
+            else
+              echo "FAILED to mirror $SRC"
+              FAIL=1
+            fi
+          done
+
+          [ $FAIL -eq 0 ] || exit 1
