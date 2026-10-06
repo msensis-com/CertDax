@@ -1,0 +1,55 @@
+name: maintenance-update-node-dependencies
+
+on:
+  workflow_dispatch:
+    inputs:
+      npm_aggressive_update:
+        description: Use npm-check-updates for Node deps (major bumps)
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 5 * * 2'
+
+env:
+  CI_PROJECT_PATH: ${{ github.repository }}
+  RELEASE_SOURCE_BRANCH: develop
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+
+jobs:
+  update-node-dependencies:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      NPM_AGGRESSIVE_UPDATE: ${{ inputs.npm_aggressive_update && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Update Node deps
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          command -v npm >/dev/null || { echo "npm not installed on runner"; exit 1; }
+          cd frontend
+          if [ "${NPM_AGGRESSIVE_UPDATE:-false}" = "true" ]; then
+            npx -y npm-check-updates -u
+            npm install --no-audit --no-fund
+          else
+            npm update --no-audit --no-fund
+          fi
+          npm audit --omit=dev || true
+          cd ..
+
+          if git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
+            echo "No Node dependency updates available."
+          else
+            git add frontend/package.json frontend/package-lock.json 2>/dev/null || git add frontend/package.json
+            git commit -m "chore(frontend): update Node dependencies [skip ci]"
+            git push origin "$RELEASE_SOURCE_BRANCH"
+            echo "Node dependency updates committed and pushed."
+          fi
