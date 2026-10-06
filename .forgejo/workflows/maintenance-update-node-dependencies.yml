@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: '0 5 * * 2'
+    - cron: '0 3 * * 3'
 
 env:
   CI_PROJECT_PATH: ${{ github.repository }}
