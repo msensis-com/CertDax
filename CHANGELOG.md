@@ -1,5 +1,17 @@
 # Changelog
 
+## v6.1.0 — 2026-10-07
+
+### ✨ Features
+- feat(restore): roll back the image version, not just the data (fe7e187)
+- feat(backup): log the retention policy on every snapshot (fc674d1)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.0.2...v6.1.0)
+
+---
+
+
 ## v6.0.2 — 2026-10-07
 
 ### ✨ Features
