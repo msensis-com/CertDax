@@ -2,16 +2,21 @@
 # Hot backup of all CertDax persistent state to a tarball.
 #
 # What this captures:
-#   * openbao-data       file-storage backend (encrypted state).
+#   * openbao-pebble     live pebbledb storage backend (2.7.0+ encrypted
+#                        state). This is the authoritative vault data.
+#   * openbao-data       legacy file-storage backend (pre-2.7.0 migration
+#                        source). Only present on hosts that upgraded from
+#                        the file backend; captured when it exists.
 #   * openbao-keys       unseal key + root token (init.json).
 #   * openbao-audit      audit log (truncated weekly is fine).
 #   * vault-bootstrap    short-lived root token + AppRole creds.
 #   * db-data            postgres data dir (CA metadata, certs,
 #                        users, encrypted private keys, etc.).
 #   * backend-data       persistent app state (uploads, etc.).
+#   * acme-runtime       Internal ACME Server enable marker.
 #
 # The CA private keys are encrypted with the openbao transit key, so
-# without `openbao-data` + `openbao-keys` together the database alone
+# without `openbao-pebble` + `openbao-keys` together the database alone
 # is useless. Always back them up together.
 #
 # Usage (run from the repo root that contains docker-compose.yml):
@@ -20,18 +25,15 @@
 #   30 3 * * * /opt/certdax/openbao/backup.sh /var/backups/certdax \
 #              >> /var/log/certdax-backup.log 2>&1
 #
-# Restore on a fresh host:
-#   1) docker compose up -d db        # creates volumes
-#   2) docker compose stop
-#   3) for each volume in the tarball:
-#        docker run --rm -v <volume>:/dst -v /path/to/backup:/src \
-#          alpine sh -c 'cd /dst && tar xzf /src/<volume>.tar.gz'
-#   4) docker compose up -d
+# Restore (same host or fresh host) is handled by the paired script:
+#   ./openbao/restore.sh <tarball> --force
+# which stops the stack, restores every captured volume and brings it
+# back up. It is also wired into `make restore FILE=<tarball> FORCE=1`.
 #
-# This script does NOT stop the stack: file-backend writes are
-# transactional (BoltDB style) so a tar of the live directory yields
-# a consistent snapshot. Postgres uses the documented `pg_dumpall`
-# path so the dump is point-in-time consistent.
+# This script does NOT stop the stack: pebbledb writes are
+# transactional so a tar of the live directory yields a consistent
+# snapshot. Postgres uses the documented `pg_dumpall` path so the
+# dump is point-in-time consistent.
 
 set -eu
 
@@ -52,12 +54,20 @@ chmod 700 "$OUT"
 log() { echo "[certdax-backup] $*"; }
 
 # Resolve the project name docker-compose uses for volume prefixes.
-# Defaults to the directory name (`certdax` for /opt/certdax).
-PROJECT="$(basename "$PWD")"
+# Honour COMPOSE_PROJECT_NAME when set (e.g. when invoked from the
+# certdax-updater helper whose working directory is not the repo root);
+# otherwise default to the directory name (`certdax` for /opt/certdax).
+PROJECT="${COMPOSE_PROJECT_NAME:-$(basename "$PWD")}"
 
 backup_volume() {
   vol="$1"
   full="${PROJECT}_${vol}"
+  # Skip volumes that don't exist on this host (e.g. the legacy
+  # openbao-data migration source on a fresh pebbledb install).
+  if ! docker volume inspect "$full" >/dev/null 2>&1; then
+    log "skipping volume $full (not present)"
+    return 0
+  fi
   log "backing up volume $full -> $OUT/$vol.tar.gz"
   docker run --rm \
     -v "$full":/src:ro \
@@ -73,12 +83,14 @@ log "dumping postgres logically"
 docker compose exec -T db pg_dumpall -U certdax \
   | gzip -9 > "$OUT/postgres.sql.gz"
 
+backup_volume openbao-pebble
 backup_volume openbao-data
 backup_volume openbao-keys
 backup_volume openbao-audit
 backup_volume vault-bootstrap
 backup_volume db-data
 backup_volume backend-data
+backup_volume acme-runtime
 
 # Capture the rendered docker-compose config + .env reference so a
 # bare-host restore knows which versions / settings produced this

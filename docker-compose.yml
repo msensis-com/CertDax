@@ -477,8 +477,13 @@ services:
       # Required to pull images and recreate sibling containers.
       - /var/run/docker.sock:/var/run/docker.sock
       # Read-only view of the compose project (compose file, .env,
-      # verify-images.sh). The helper never writes to it.
+      # verify-images.sh, openbao/backup.sh). The helper never writes here.
       - ./:/project:ro
+      # Writable, host-persisted location for the pre-upgrade snapshot so a
+      # failed update can be rolled back with `make restore FILE=... FORCE=1`.
+      # Only the host path is configurable; inside the container it is always
+      # /backups (what updater.py writes to).
+      - ${UPDATER_SNAPSHOT_HOST_DIR:-./backups}:/backups
     security_opt:
       - "no-new-privileges:true"
     logging:

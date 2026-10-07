@@ -11,7 +11,11 @@
 # Windows users without ``make``: see setup.cmd, or run
 # ``.\bootstrap.ps1; docker compose up -d`` manually.
 
-.PHONY: help setup up down clean logs ps restart pull rebuild verify upgrade recovery-export recovery-restore
+.PHONY: help setup up down clean logs ps restart pull rebuild verify upgrade snapshot restore recovery-export recovery-restore
+
+# Directory where `make snapshot` / the pre-upgrade snapshot write backup
+# tarballs. Override with SNAPSHOT_DIR=/path or DIR=/path.
+SNAPSHOT_DIR ?= backups
 
 help:
 	@echo "CertDax targets:"
@@ -25,7 +29,10 @@ help:
 	@echo "  make pull      - docker compose pull"
 	@echo "  make rebuild   - docker compose up -d --build"
 	@echo "  make verify    - verify image cosign signatures (TAG=latest)"
-	@echo "  make upgrade   - verify signatures, pull latest images, restart"
+	@echo "  make upgrade   - snapshot, verify signatures, pull latest images, restart"
+	@echo "  make snapshot  - full hot backup of all state (DIR=$(SNAPSHOT_DIR))"
+	@echo "  make restore FILE=<tarball> FORCE=1"
+	@echo "                 - roll back to a snapshot tarball (DESTRUCTIVE)"
 	@echo ""
 	@echo "  make recovery-export FILE=<path>"
 	@echo "                 - export the openbao recovery file (unseal"
@@ -72,10 +79,25 @@ verify:
 	@./verify-images.sh $(or $(TAG),latest)
 
 # Refuse to (re)start the stack unless every image signature verifies.
-upgrade:
+# A full snapshot is taken first so a failed upgrade can be rolled back
+# with `make restore FILE=<tarball> FORCE=1`.
+upgrade: snapshot
 	@./verify-images.sh $(or $(TAG),latest)
 	docker compose pull
 	docker compose up -d
+
+# Full hot backup of all persistent state into a single tarball.
+snapshot:
+	@./openbao/backup.sh $(or $(DIR),$(SNAPSHOT_DIR))
+
+# Roll back to a snapshot tarball. DESTRUCTIVE: stops the stack and
+# overwrites the live volumes, so it requires FORCE=1.
+restore:
+	@if [ -z "$(FILE)" ]; then \
+		echo "FILE=<tarball> is required (e.g. make restore FILE=backups/<stamp>.tar FORCE=1)"; \
+		exit 1; \
+	fi
+	@./openbao/restore.sh $(FILE) $(if $(FORCE),--force,)
 
 recovery-export:
 	@./openbao/recovery.sh export $(FILE)

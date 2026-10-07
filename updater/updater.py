@@ -43,6 +43,13 @@ TAG = os.environ.get("UPDATER_TAG", "latest")
 PROJECT_DIR = os.environ.get("UPDATER_PROJECT_DIR", "/project")
 COMPOSE_FILE = os.environ.get("UPDATER_COMPOSE_FILE", os.path.join(PROJECT_DIR, "docker-compose.yml"))
 VERIFY_SCRIPT = os.environ.get("UPDATER_VERIFY_SCRIPT", os.path.join(PROJECT_DIR, "verify-images.sh"))
+# Pre-upgrade snapshot: take a full backup before touching anything so a
+# failed update can be rolled back with `make restore`. Enabled by default;
+# set UPDATER_SNAPSHOT=false to skip (e.g. when the host handles backups out
+# of band). SNAPSHOT_DIR must be a writable, host-persisted path.
+SNAPSHOT = (os.environ.get("UPDATER_SNAPSHOT", "true").lower() not in ("false", "0", "no"))
+SNAPSHOT_SCRIPT = os.environ.get("UPDATER_SNAPSHOT_SCRIPT", os.path.join(PROJECT_DIR, "openbao", "backup.sh"))
+SNAPSHOT_DIR = os.environ.get("UPDATER_SNAPSHOT_DIR", "/backups")
 LISTEN_PORT = int(os.environ.get("UPDATER_PORT", "9000"))
 LOG_CAP = 2000  # max log lines retained per job
 
@@ -123,6 +130,16 @@ def _run_update() -> None:
     compose = ["docker", "compose", "-f", COMPOSE_FILE, "--project-directory", PROJECT_DIR]
 
     try:
+        # 0. Pre-upgrade snapshot — a full backup so a failed update can be
+        # rolled back with `make restore`. Mandatory by default: if the
+        # snapshot fails we abort before changing anything.
+        if SNAPSHOT:
+            _job["step"] = "snapshot"
+            if _run(["sh", SNAPSHOT_SCRIPT, SNAPSHOT_DIR], env=base_env) != 0:
+                _finish(False, 1, "pre-upgrade snapshot failed; aborting before any change")
+                return
+            _append(f"snapshot stored under {SNAPSHOT_DIR} — roll back with: make restore FILE=<tarball> FORCE=1")
+
         # 1. cosign signature gate — refuse to proceed on an unsigned/forged image.
         _job["step"] = "verify"
         verify_env = dict(base_env)
