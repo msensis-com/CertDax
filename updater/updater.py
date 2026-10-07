@@ -56,12 +56,14 @@ LOG_CAP = 2000  # max log lines retained per job
 _lock = threading.Lock()
 _job = {
     "state": "idle",      # idle | running | success | failed
-    "step": "",           # verify | pull | recreate | done
+    "kind": "",           # update | snapshot
+    "step": "",           # snapshot | verify | pull | recreate | done
     "started_at": None,
     "finished_at": None,
     "returncode": None,
     "target_tag": TAG,
     "services": SERVICES,
+    "keep": None,         # retention: keep N newest snapshots (None=default)
     "log": [],
 }
 
@@ -122,20 +124,39 @@ def _run(cmd: list[str], env: dict | None = None) -> int:
     return proc.returncode
 
 
-def _run_update() -> None:
+def _snapshot_env(base_env: dict) -> dict:
+    """Environment for a backup.sh run, applying the retention keep count."""
+    env = dict(base_env)
+    keep = _job.get("keep")
+    if keep is not None:
+        env["BACKUP_RETENTION_KEEP"] = str(keep)
+    return env
+
+
+def _run_job() -> None:
     project = _discover_project()
     base_env = dict(os.environ)
     base_env["COMPOSE_PROJECT_NAME"] = project
 
     compose = ["docker", "compose", "-f", COMPOSE_FILE, "--project-directory", PROJECT_DIR]
+    kind = _job.get("kind", "update")
 
     try:
+        # Snapshot-only job: take a full backup and stop.
+        if kind == "snapshot":
+            _job["step"] = "snapshot"
+            if _run(["sh", SNAPSHOT_SCRIPT, SNAPSHOT_DIR], env=_snapshot_env(base_env)) != 0:
+                _finish(False, 1, "snapshot failed")
+                return
+            _finish(True, 0, f"snapshot stored under {SNAPSHOT_DIR}")
+            return
+
         # 0. Pre-upgrade snapshot — a full backup so a failed update can be
         # rolled back with `make restore`. Mandatory by default: if the
         # snapshot fails we abort before changing anything.
         if SNAPSHOT:
             _job["step"] = "snapshot"
-            if _run(["sh", SNAPSHOT_SCRIPT, SNAPSHOT_DIR], env=base_env) != 0:
+            if _run(["sh", SNAPSHOT_SCRIPT, SNAPSHOT_DIR], env=_snapshot_env(base_env)) != 0:
                 _finish(False, 1, "pre-upgrade snapshot failed; aborting before any change")
                 return
             _append(f"snapshot stored under {SNAPSHOT_DIR} — roll back with: make restore FILE=<tarball> FORCE=1")
@@ -176,26 +197,47 @@ def _finish(ok: bool, rc: int, msg: str) -> None:
     _job["finished_at"] = time.time()
 
 
-def _start_job() -> bool:
+def _start_job(kind: str = "update", keep=None) -> bool:
     with _lock:
         if _job["state"] == "running":
             return False
         _job.update(
             state="running",
-            step="verify",
+            kind=kind,
+            step="snapshot" if (kind == "snapshot" or SNAPSHOT) else "verify",
             started_at=time.time(),
             finished_at=None,
             returncode=None,
             target_tag=TAG,
             services=SERVICES,
+            keep=keep,
             log=[],
         )
-    threading.Thread(target=_run_update, daemon=True).start()
+    threading.Thread(target=_run_job, daemon=True).start()
     return True
 
 
-def _snapshot() -> dict:
+def _job_snapshot() -> dict:
     return {k: v for k, v in _job.items()}
+
+
+def _list_snapshots() -> list:
+    """List snapshot tarballs in SNAPSHOT_DIR, newest first."""
+    out = []
+    try:
+        for name in os.listdir(SNAPSHOT_DIR):
+            if not name.endswith(".tar"):
+                continue
+            path = os.path.join(SNAPSHOT_DIR, name)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            out.append({"name": name, "size": st.st_size, "mtime": int(st.st_mtime)})
+    except FileNotFoundError:
+        return []
+    out.sort(key=lambda e: e["mtime"], reverse=True)
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -221,6 +263,18 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:  # silence default stderr logging
         return
 
+    def _read_json_body(self) -> dict:
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0:
+            return {}
+        try:
+            return json.loads(self.rfile.read(length).decode() or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return {}
+
     def do_GET(self) -> None:
         if self.path == "/healthz":
             self._send(200, {"status": "ok"})
@@ -229,7 +283,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401, {"detail": "unauthorized"})
             return
         if self.path == "/status":
-            self._send(200, _snapshot())
+            self._send(200, _job_snapshot())
+            return
+        if self.path == "/snapshots":
+            self._send(200, {"snapshots": _list_snapshots(), "dir": SNAPSHOT_DIR})
             return
         self._send(404, {"detail": "not found"})
 
@@ -238,10 +295,18 @@ class Handler(BaseHTTPRequestHandler):
             self._send(401, {"detail": "unauthorized"})
             return
         if self.path == "/update":
-            if _start_job():
-                self._send(202, _snapshot())
+            body = self._read_json_body()
+            if _start_job("update", keep=body.get("keep")):
+                self._send(202, _job_snapshot())
             else:
-                self._send(409, {"detail": "update already in progress"})
+                self._send(409, {"detail": "a job is already in progress"})
+            return
+        if self.path == "/snapshot":
+            body = self._read_json_body()
+            if _start_job("snapshot", keep=body.get("keep")):
+                self._send(202, _job_snapshot())
+            else:
+                self._send(409, {"detail": "a job is already in progress"})
             return
         self._send(404, {"detail": "not found"})
 

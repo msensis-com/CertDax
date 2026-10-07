@@ -12,13 +12,19 @@ from __future__ import annotations
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from app.api.deps import require_admin
 from app.config import settings
+from app.database import get_db
+from app.models.app_settings import AppSettings
 from app.models.user import User
 from app.services import audit_service
 
 router = APIRouter()
+
+DEFAULT_RETENTION_KEEP = 7
 
 
 def _enabled() -> bool:
@@ -29,12 +35,17 @@ def _auth_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {settings.UPDATER_TOKEN}"}
 
 
+def _retention_keep(db: Session) -> int:
+    s = db.query(AppSettings).first()
+    if s is None or s.backup_retention_keep is None:
+        return DEFAULT_RETENTION_KEEP
+    return int(s.backup_retention_keep)
+
+
 @router.get("/update/available")
 def update_feature(user: User = Depends(require_admin)):
     """Report whether one-click self-update is configured for this deployment."""
     return {"enabled": _enabled()}
-
-
 @router.get("/update/status")
 def update_status(user: User = Depends(require_admin)):
     if not _enabled():
@@ -49,12 +60,17 @@ def update_status(user: User = Depends(require_admin)):
 
 
 @router.post("/update")
-def trigger_update(request: Request, user: User = Depends(require_admin)):
+def trigger_update(request: Request, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     if not _enabled():
         raise HTTPException(status_code=404, detail="Self-update is not enabled for this deployment")
+    keep = _retention_keep(db)
     try:
         with httpx.Client(timeout=10.0) as client:
-            resp = client.post(f"{settings.UPDATER_URL.rstrip('/')}/update", headers=_auth_headers())
+            resp = client.post(
+                f"{settings.UPDATER_URL.rstrip('/')}/update",
+                headers=_auth_headers(),
+                json={"keep": keep},
+            )
     except httpx.HTTPError as exc:
         audit_service.log_action(
             action="system.update",
@@ -99,6 +115,112 @@ def trigger_update(request: Request, user: User = Depends(require_admin)):
         resource_type="system",
         resource_name="self-update",
         details={"target": "latest"},
+        request=request,
+    )
+    return resp.json()
+
+
+# --- Backups & retention -----------------------------------------------------
+
+
+class RetentionRequest(BaseModel):
+    keep: int
+
+
+@router.get("/backups/retention")
+def get_retention(user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    return {"keep": _retention_keep(db)}
+
+
+@router.put("/backups/retention")
+def set_retention(
+    req: RetentionRequest,
+    request: Request,
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if req.keep < 0 or req.keep > 365:
+        raise HTTPException(status_code=422, detail="keep must be between 0 and 365")
+    s = db.query(AppSettings).first()
+    if s is None:
+        s = AppSettings()
+        db.add(s)
+    s.backup_retention_keep = req.keep
+    db.commit()
+    audit_service.log_action(
+        action="system.backup.retention",
+        user=user,
+        success=True,
+        resource_type="system",
+        resource_name="backup-retention",
+        details={"keep": req.keep},
+        request=request,
+    )
+    return {"keep": req.keep}
+
+
+@router.get("/backups")
+def list_backups(user: User = Depends(require_admin)):
+    if not _enabled():
+        raise HTTPException(status_code=404, detail="Backups are not managed by this deployment")
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            resp = client.get(f"{settings.UPDATER_URL.rstrip('/')}/snapshots", headers=_auth_headers())
+            resp.raise_for_status()
+            return resp.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Backup helper is unreachable") from exc
+
+
+@router.post("/backups/snapshot")
+def create_snapshot(
+    request: Request,
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    if not _enabled():
+        raise HTTPException(status_code=404, detail="Backups are not managed by this deployment")
+    keep = _retention_keep(db)
+    try:
+        with httpx.Client(timeout=10.0) as client:
+            resp = client.post(
+                f"{settings.UPDATER_URL.rstrip('/')}/snapshot",
+                headers=_auth_headers(),
+                json={"keep": keep},
+            )
+    except httpx.HTTPError as exc:
+        audit_service.log_action(
+            action="system.backup.snapshot",
+            user=user,
+            success=False,
+            resource_type="system",
+            resource_name="backup-snapshot",
+            details={"reason": "helper_unreachable"},
+            request=request,
+        )
+        raise HTTPException(status_code=502, detail="Backup helper is unreachable") from exc
+
+    if resp.status_code == 409:
+        raise HTTPException(status_code=409, detail="A job is already in progress")
+    if resp.status_code >= 400:
+        audit_service.log_action(
+            action="system.backup.snapshot",
+            user=user,
+            success=False,
+            resource_type="system",
+            resource_name="backup-snapshot",
+            details={"status": resp.status_code},
+            request=request,
+        )
+        raise HTTPException(status_code=502, detail="Backup helper returned an error")
+
+    audit_service.log_action(
+        action="system.backup.snapshot",
+        user=user,
+        success=True,
+        resource_type="system",
+        resource_name="backup-snapshot",
+        details={"keep": keep},
         request=request,
     )
     return resp.json()

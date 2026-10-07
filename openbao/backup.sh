@@ -101,11 +101,29 @@ docker compose config 2>/dev/null > "$OUT/docker-compose.resolved.yml" || true
   grep -v -E '^(SECRET_KEY|DB_PASSWORD|VAULT_DEV_ROOT_TOKEN)=' .env 2>/dev/null || true
 } > "$OUT/.env.snapshot"
 
-# Bundle into a single tarball and keep only the last 14 days.
+# Bundle into a single tarball.
 ( cd "$BACKUP_DIR" && tar -cf "$STAMP.tar" "$STAMP" && rm -rf "$STAMP" )
 chmod 600 "$BACKUP_DIR/$STAMP.tar"
 
-# Retention: keep last 14 days.
-find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.tar' -mtime +14 -delete
+# Retention. When BACKUP_RETENTION_KEEP is a positive integer, keep only
+# that many of the most recent snapshot tarballs (count-based, what the
+# web UI configures). Otherwise fall back to the historical day-based
+# retention (keep the last 14 days) so existing cron users are unaffected.
+case "${BACKUP_RETENTION_KEEP:-}" in
+  ''|*[!0-9]*)
+    find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.tar' -mtime +14 -delete
+    ;;
+  *)
+    if [ "$BACKUP_RETENTION_KEEP" -gt 0 ]; then
+      # List newest-first, drop the first N, delete the rest.
+      ls -1t "$BACKUP_DIR"/*.tar 2>/dev/null \
+        | tail -n +"$((BACKUP_RETENTION_KEEP + 1))" \
+        | while IFS= read -r old; do
+            log "retention: removing $old"
+            rm -f "$old"
+          done
+    fi
+    ;;
+esac
 
 log "done: $BACKUP_DIR/$STAMP.tar"

@@ -186,6 +186,10 @@ docker compose --profile updater up -d
 
 Kubernetes deployments intentionally keep the manual upgrade path.
 
+When the `updater` profile is enabled, **Settings → Backups & Restore** lets
+admins view snapshots, create one on demand, set the retention policy (keep
+last N), and copy the exact `make restore` command for any snapshot.
+
 ### Kubernetes / Helm
 
 Deploy CertDax to any Kubernetes cluster with a single Helm command. The chart includes the backend, frontend, and a PostgreSQL database. An Ingress resource is created automatically so your existing reverse proxy (Nginx, HAProxy, Apache, Traefik, etc.) can reach CertDax immediately.
