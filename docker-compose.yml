@@ -463,6 +463,10 @@ services:
     build:
       context: ./updater
     image: certdax-updater:local
+    # This image is built locally — it is not published to a registry.
+    # Force build (never pull) so `docker compose up` works without an
+    # explicit --build and doesn't try to pull certdax-updater:local.
+    pull_policy: build
     profiles:
       - updater
     restart: unless-stopped
