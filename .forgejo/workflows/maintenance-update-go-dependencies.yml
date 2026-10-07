@@ -33,9 +33,10 @@ jobs:
 
           MODULES="kubernetes-operator agent certdax-acme-server"
           CHANGED=""
+          FAILED=""
           for MOD in $MODULES; do
             echo "=== Updating $MOD ==="
-            (
+            if (
               cd "$MOD"
               ORIG_GO=$(awk '/^go /{print $2; exit}' go.mod)
               DIRECT_DEPS=$(go list -m -f '{{if and (not .Main) (not .Indirect)}}{{.Path}}{{end}}' all | sed '/^$/d')
@@ -47,17 +48,26 @@ jobs:
               go mod tidy
               go mod edit -go="$ORIG_GO"
               go mod tidy
-            )
-            ( cd "$MOD" && "$HOME/go/bin/govulncheck" ./... )
-            if [ -f "$MOD/Dockerfile" ]; then
-              GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
-              sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" "$MOD/Dockerfile"
-              echo "$MOD/Dockerfile pinned to golang:${GO_MM}-alpine"
-            fi
-            if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" ${MOD:+"$MOD/Dockerfile"} 2>/dev/null; then
-              CHANGED="$CHANGED $MOD"
+              "$HOME/go/bin/govulncheck" ./...
+            ); then
+              if [ -f "$MOD/Dockerfile" ]; then
+                GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
+                sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" "$MOD/Dockerfile"
+                echo "$MOD/Dockerfile pinned to golang:${GO_MM}-alpine"
+              fi
+              if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" ${MOD:+"$MOD/Dockerfile"} 2>/dev/null; then
+                CHANGED="$CHANGED $MOD"
+              fi
+            else
+              echo "WARNING: failed to update/validate module $MOD; skipping this module."
+              FAILED="$FAILED $MOD"
+              git restore "$MOD/go.mod" "$MOD/go.sum" 2>/dev/null || true
+              [ -f "$MOD/Dockerfile" ] && git restore "$MOD/Dockerfile" 2>/dev/null || true
             fi
           done
+          if [ -n "$FAILED" ]; then
+            echo "Skipped module(s) due to update/validation failure:$FAILED"
+          fi
           if [ -z "$CHANGED" ]; then
             echo "No Go dependency updates available across any module."
           else
