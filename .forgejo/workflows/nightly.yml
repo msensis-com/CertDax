@@ -6,10 +6,11 @@
 # Forgejo issue (label: nightly-cve-alert).
 #
 # Rebuild policy: nightly runs scan the published runtime images and, when
-# fixable HIGH/CRITICAL findings are present, trigger dependency/base update
+# fixable CRITICAL findings are present, trigger dependency/base update
 # workflows plus an automatic preflight rebuild and patch-tag release trigger
-# for the 4 runtime images. Manual workflow_dispatch runs can still force a
-# rebuild via the auto_rebuild input.
+# for the 4 runtime images. HIGH findings are tracked in the issue and handled
+# in the monthly dependency/base update round. Manual workflow_dispatch runs can
+# still force a rebuild via the auto_rebuild input.
 #
 # Required repository secrets:
 #   FORGEJO_TOKEN     — Access token with repo + issue + write scope
@@ -51,7 +52,7 @@ env:
   REPO_OWNER: ${{ github.repository_owner }}
   # Inputs (with schedule-safe defaults)
   CVE_PATCH_SCAN_TAG: ${{ inputs.scan_tag || 'latest' }}
-  # Scheduled runs auto-attempt rebuilds when fixable findings are detected.
+  # Scheduled runs auto-attempt rebuilds when fixable CRITICAL findings are detected.
   # Manual runs can force the same behavior with auto_rebuild=true.
   AUTO_REBUILD_ON_PATCH: ${{ inputs.auto_rebuild && 'true' || 'false' }}
   # Release discipline: rebuild tags are cut from the source branch and the
@@ -118,12 +119,14 @@ jobs:
 
           echo ""
           echo "Nightly patch check total: fixable critical=${TOTAL_FIX_CRIT} high=${TOTAL_FIX_HIGH}"
+          REBUILD_TRIGGERED=false
 
-          # Scheduled runs always auto-attempt rebuilds when findings exist.
+          # Scheduled runs auto-attempt rebuilds when CRITICAL findings exist.
           if [ "${AUTO_REBUILD_ON_PATCH:-false}" != "true" ] \
-             && [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+             && [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] \
+             && [ "$TOTAL_FIX_CRIT" -gt 0 ]; then
             AUTO_REBUILD_ON_PATCH=true
-            echo "Scheduled nightly run; enabling auto rebuild for this run."
+            echo "Scheduled nightly run with critical findings; enabling auto rebuild for this run."
           fi
 
           api() { curl -fsSL --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
@@ -141,7 +144,7 @@ jobs:
           }
 
           if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
-            if [ -n "${FORGEJO_TOKEN:-}" ]; then
+            if [ "$TOTAL_FIX_CRIT" -gt 0 ] && [ -n "${FORGEJO_TOKEN:-}" ]; then
               dispatch_on_finding() {
                 local workflow_file="$1"
                 local dispatch_ref="${RELEASE_SOURCE_BRANCH:-develop}"
@@ -160,11 +163,14 @@ jobs:
               dispatch_on_finding "maintenance-update-go-dependencies.yml"
               dispatch_on_finding "maintenance-update-python-dependencies.yml"
               dispatch_on_finding "maintenance-update-node-dependencies.yml"
-            else
+            elif [ "$TOTAL_FIX_CRIT" -gt 0 ]; then
               echo "FORGEJO_TOKEN unavailable; cannot dispatch dependency update workflows." >&2
+            else
+              echo "No CRITICAL findings; skipping immediate dependency/base update dispatches."
             fi
 
-            if [ "${AUTO_REBUILD_ON_PATCH:-false}" = "true" ]; then
+            if [ "$TOTAL_FIX_CRIT" -gt 0 ] && [ "${AUTO_REBUILD_ON_PATCH:-false}" = "true" ]; then
+              REBUILD_TRIGGERED=true
               if [ -z "${FORGEJO_TOKEN:-}" ]; then
                 echo "AUTO_REBUILD_ON_PATCH=true but FORGEJO_TOKEN is missing; cannot push rebuild tag." >&2
               else
@@ -283,6 +289,8 @@ jobs:
                   echo "Auto rebuild tag push failed; continuing without failing pipeline."
                 fi
               fi
+            elif [ "$TOTAL_FIX_CRIT" -le 0 ]; then
+              echo "Only HIGH findings detected; immediate rebuild/tagging is disabled by policy."
             fi
 
             # Build a markdown table of the fixable CVEs for the tracking issue.
@@ -310,8 +318,8 @@ jobs:
               if (
                 set -eu
                 TITLE="Nightly CVE alert: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable"
-                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Rebuild triggered this run:** %s\n\n### Fixable HIGH/CRITICAL CVEs\n\n%s\n\nNightly runs scan and keep this list up to date. When fixable findings are present, the workflow attempts an automatic rebuild + patch-tag release trigger in the same nightly run (and you can force it manually with `auto_rebuild=true`). This issue is maintained by `nightly-cve-patch-check` and stays open while fixable findings are detected.' \
-                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${AUTO_REBUILD_ON_PATCH:-false}" "${CVE_TABLE}")
+                BODY=$(printf '## Nightly CVE patch alert\n\n- **Pipeline:** %s\n- **Fixable critical:** %s\n- **Fixable high:** %s\n- **Rebuild triggered this run:** %s\n\n### Fixable HIGH/CRITICAL CVEs\n\n%s\n\nNightly runs scan and keep this list up to date. Immediate rebuild + patch-tag release attempts are only triggered when fixable CRITICAL findings are present. HIGH findings are tracked here and handled in the monthly dependency/base update round. This issue is maintained by `nightly-cve-patch-check` and stays open while fixable findings are detected.' \
+                  "${CI_PIPELINE_URL}" "${TOTAL_FIX_CRIT}" "${TOTAL_FIX_HIGH}" "${REBUILD_TRIGGERED}" "${CVE_TABLE}")
 
                 EXISTING=$(api "${FORGEJO_API}/repos/${CI_PROJECT_PATH}/issues?labels=nightly-cve-alert&state=open&type=issues" \
                   | jq -r '.[0].number // empty')
