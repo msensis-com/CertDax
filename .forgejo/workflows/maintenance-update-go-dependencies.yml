@@ -35,7 +35,19 @@ jobs:
           CHANGED=""
           for MOD in $MODULES; do
             echo "=== Updating $MOD ==="
-            ( cd "$MOD" && go get -u=patch ./... && go mod tidy )
+            (
+              cd "$MOD"
+              ORIG_GO=$(awk '/^go /{print $2; exit}' go.mod)
+              DIRECT_DEPS=$(go list -m -f '{{if and (not .Main) (not .Indirect)}}{{.Path}}{{end}}' all | sed '/^$/d')
+              if [ -n "$DIRECT_DEPS" ]; then
+                # Update only direct dependencies at patch level; this avoids
+                # broad indirect jumps that can break the Kubernetes graph.
+                go get -u=patch $DIRECT_DEPS
+              fi
+              go mod tidy
+              go mod edit -go="$ORIG_GO"
+              go mod tidy
+            )
             ( cd "$MOD" && "$HOME/go/bin/govulncheck" ./... )
             if [ -f "$MOD/Dockerfile" ]; then
               GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
