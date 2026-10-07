@@ -44,6 +44,13 @@ env:
   # true  => fail the scan job if fixable HIGH/CRITICAL CVEs remain
   # false => report-only mode (default; release continues)
   CVE_FIXABLE_GATE: "false"
+  # Patch-availability guard: when enabled, block a release if fixable CRITICAL
+  # CVEs remain after remediation (a patched version exists, so publishing would
+  # knowingly ship a vulnerable critical). Default off: a fix may exist upstream
+  # while the distro/base image hasn't shipped it yet, which would otherwise make
+  # every release attempt fail until upstream catches up. Independent of
+  # CVE_FIXABLE_GATE, which also covers HIGH. Set to "true" to enforce.
+  CVE_FIXABLE_GATE_CRITICAL: "false"
   # --- Registry / image coordinates -----------------------------------------
   REGISTRY: ghcr.certdax.com
   BASE_REGISTRY: ghcr.certdax.com/certdax/certdax/library
@@ -883,6 +890,18 @@ jobs:
               fi
               ;;
             *)
+              # Patch-availability guard (opt-in): block only when fixable
+              # CRITICAL CVEs remain after remediation — a patched version is
+              # available. Default off to avoid failing every release while the
+              # distro/base image lags behind the advisory DB.
+              case "${CVE_FIXABLE_GATE_CRITICAL:-false}" in
+                true|TRUE|1|yes|YES)
+                  if [ "$TOTAL_FIX_CRIT" -gt 0 ]; then
+                    echo "Blocking release: ${TOTAL_FIX_CRIT} fixable CRITICAL CVE(s) remain after remediation (a patch is available)." >&2
+                    exit 1
+                  fi
+                  ;;
+              esac
               if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
                 echo "Report-only mode: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable CVE(s) remain after remediation."
               fi

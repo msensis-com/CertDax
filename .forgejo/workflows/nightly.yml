@@ -241,12 +241,19 @@ jobs:
                   done
 
                   echo "Preflight rebuild totals: fixable critical=${PRE_FIX_CRIT} high=${PRE_FIX_HIGH}"
-                  if [ "$PRE_FIX_CRIT" -ge "$TOTAL_FIX_CRIT" ] && [ "$PRE_FIX_HIGH" -ge "$TOTAL_FIX_HIGH" ]; then
-                    echo "Preflight rebuild did not improve fixable findings. Skipping tag creation."
+                  # This rebuild path is triggered by fixable CRITICAL findings.
+                  # Only cut a patch release if the rebuild actually reduced the
+                  # fixable CRITICAL count. Trivy may report a CVE as fixable while
+                  # the fixed package is not installable yet (distro/base-image
+                  # lag, constrained transitive dep, etc.). If the critical could
+                  # not be applied this run, skip the release and let the monthly
+                  # dependency/base update cycle land the fix.
+                  if [ "$PRE_FIX_CRIT" -ge "$TOTAL_FIX_CRIT" ]; then
+                    echo "Preflight rebuild did not reduce fixable CRITICAL findings (${TOTAL_FIX_CRIT} -> ${PRE_FIX_CRIT}); the critical fix could not be applied this run. Skipping release; deferring to the monthly patch cycle."
                     exit 0
                   fi
 
-                  echo "Preflight rebuild improved fixable findings. Creating a new rebuild release tag..."
+                  echo "Preflight rebuild reduced fixable CRITICAL findings (${TOTAL_FIX_CRIT} -> ${PRE_FIX_CRIT}). Creating a new rebuild release tag..."
                   git config user.email "ci@certdax"
                   git config user.name "CertDax CI"
                   git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"

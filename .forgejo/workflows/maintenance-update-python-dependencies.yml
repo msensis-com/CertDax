@@ -77,11 +77,23 @@ jobs:
               | sort -f > requirements.txt.new
             mv requirements.txt.new requirements.txt
           fi
+          # Gate: verify the upgraded requirements carry no known (fixable)
+          # vulnerabilities before committing. Mirrors the govulncheck gate in
+          # the Go dependency job — if advisories remain because no patched
+          # release exists yet, skip the commit so no "fix" patch is released.
+          pip install --quiet pip-audit
+          AUDIT_OK=true
+          if ! pip-audit -r requirements.txt; then
+            AUDIT_OK=false
+          fi
           deactivate
           rm -rf .venv-update
           cd ..
 
-          if git diff --quiet backend/requirements.txt; then
+          if [ "$AUDIT_OK" != "true" ]; then
+            echo "pip-audit still reports known vulnerabilities after the upgrade; not committing (no effective patch available)."
+            git restore backend/requirements.txt 2>/dev/null || true
+          elif git diff --quiet backend/requirements.txt; then
             echo "No Python dependency updates available."
           else
             git add backend/requirements.txt
