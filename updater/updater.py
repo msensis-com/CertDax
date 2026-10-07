@@ -26,7 +26,14 @@ import os
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def _log(msg: str) -> None:
+    """Structured line to stdout so `docker logs certdax-updater` is useful."""
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print(f"{ts} [updater] {msg}", flush=True)
 
 TOKEN = os.environ.get("UPDATER_TOKEN", "")
 SERVICES = (os.environ.get("UPDATER_SERVICES") or "backend frontend certdax-acme-server").split()
@@ -127,14 +134,18 @@ def _discover_project_dir() -> str:
 
 
 def _append(line: str) -> None:
+    line = line.rstrip("\n")
     log = _job["log"]
-    log.append(line.rstrip("\n"))
+    log.append(line)
     if len(log) > LOG_CAP:
         del log[: len(log) - LOG_CAP]
+    # Mirror job output to stdout so it is captured by `docker logs` too,
+    # not just the in-UI log buffer.
+    _log(line)
 
 
 def _run(cmd: list[str], env: dict | None = None) -> int:
-    """Run a command, streaming combined output into the job log."""
+    """Run a command, streaming combined output into the job log + stdout."""
     _append(f"$ {' '.join(cmd)}")
     try:
         proc = subprocess.Popen(
@@ -186,6 +197,10 @@ def _run_job() -> None:
     if os.path.exists(env_file):
         compose += ["--env-file", env_file]
     kind = _job.get("kind", "update")
+
+    _log(f"job start: kind={kind} project={project} host_dir={host_dir or '(unresolved)'} "
+         f"services={','.join(SERVICES)} keep={_job.get('keep')}")
+    _log(f"compose base: {' '.join(compose)}")
 
     try:
         # Snapshot-only job: take a full backup and stop.
@@ -249,11 +264,16 @@ def _finish(ok: bool, rc: int, msg: str) -> None:
     _job["step"] = "done"
     _job["returncode"] = rc
     _job["finished_at"] = time.time()
+    dur = ""
+    if _job.get("started_at"):
+        dur = f" in {_job['finished_at'] - _job['started_at']:.1f}s"
+    _log(f"job {_job['state']}: kind={_job.get('kind')} rc={rc}{dur} — {msg}")
 
 
 def _start_job(kind: str = "update", keep=None) -> bool:
     with _lock:
         if _job["state"] == "running":
+            _log(f"job rejected: {kind} requested while a {_job.get('kind')} job is running")
             return False
         _job.update(
             state="running",
@@ -304,6 +324,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        # Log every request/response (except health probes) to stdout so
+        # `docker logs` shows who called what and the outcome.
+        if self.path != "/healthz":
+            _log(f"{self.command} {self.path} -> {code} (from {self.client_address[0]})")
 
     def _authed(self) -> bool:
         if not TOKEN:
@@ -314,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return hmac.compare_digest(header[len(prefix):], TOKEN)
 
-    def log_message(self, *args) -> None:  # silence default stderr logging
+    def log_message(self, *args) -> None:  # default stderr logging handled in _send
         return
 
     def _read_json_body(self) -> dict:
@@ -368,8 +392,19 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     if not TOKEN:
         raise SystemExit("UPDATER_TOKEN must be set; refusing to start without authentication.")
+    # Startup banner with the effective configuration — handy for debugging
+    # from `docker logs` without exec'ing into the container.
+    _log(f"certdax-updater starting on :{LISTEN_PORT}")
+    _log(f"  services         = {', '.join(SERVICES)}")
+    _log(f"  tag              = {TAG}")
+    _log(f"  project_dir      = {PROJECT_DIR}")
+    _log(f"  compose_file     = {COMPOSE_FILE}")
+    _log(f"  verify_script    = {VERIFY_SCRIPT}")
+    _log(f"  snapshot         = {SNAPSHOT} (dir={SNAPSHOT_DIR}, script={SNAPSHOT_SCRIPT})")
+    _log(f"  discovered proj  = {_discover_project()}")
+    _log(f"  discovered host  = {_discover_project_dir() or '(unresolved — set UPDATER_HOST_PROJECT_DIR)'}")
     server = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
-    print(f"certdax-updater listening on :{LISTEN_PORT} (services: {', '.join(SERVICES)})", flush=True)
+    _log("ready; waiting for requests")
     server.serve_forever()
 
 
