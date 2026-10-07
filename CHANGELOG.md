@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.0.1 — 2026-10-07
+
+### 🐛 Fixes
+- fix(backup): resolve backup dir to an absolute path before docker -v (6f694b3)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.0.0...v6.0.1)
+
+---
+
+
 ## v6.0.0 — 2026-10-07
 
 ### ✨ Features
