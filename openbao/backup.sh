@@ -44,6 +44,12 @@ if [ -z "$BACKUP_DIR" ]; then
 fi
 
 mkdir -p "$BACKUP_DIR"
+# Resolve to an absolute path before any `docker run -v` uses it: docker
+# treats a relative source as a *named volume*, not a bind mount, so a
+# relative backup dir (e.g. `make snapshot` passing ./backups) fails with
+# "invalid characters for a local volume name". Resolve against the
+# invocation cwd, before the cd below changes it.
+BACKUP_DIR="$(cd "$BACKUP_DIR" && pwd)"
 cd "$(dirname "$0")/.."
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
