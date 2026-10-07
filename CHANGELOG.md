@@ -1,5 +1,18 @@
 # Changelog
 
+## v5.2.43 — 2026-10-07
+
+### 🏗️ Chores & maintenance
+- chore(frontend): update Node dependencies [skip ci] (81dd415)
+- ci(maintenance): fix skipped scheduled jobs on Forgejo + move to Tuesday (99fd836)
+- ci(forgejo): list CVEs fixed since previous release in the release notes (66ca77b)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.42...v5.2.43)
+
+---
+
+
 ## v5.2.42 — 2026-10-02
 
 ### 🏗️ Chores & maintenance
