@@ -7,8 +7,17 @@ RUN apk upgrade --no-cache
 WORKDIR /app
 
 COPY package.json ./
+# Install deps, then make sure the correct platform-specific rollup musl
+# binary is present (npm's optional-dependencies bug can skip it). The
+# build stage runs natively on $BUILDPLATFORM, so `uname -m` is the arch
+# we actually build on — pick the matching package instead of hardcoding
+# x64, which fails on arm64 hosts/builders with EBADPLATFORM.
 RUN npm install --no-audit && \
-    npm install @rollup/rollup-linux-x64-musl
+    case "$(uname -m)" in \
+      x86_64)        npm install --no-audit @rollup/rollup-linux-x64-musl ;; \
+      aarch64|arm64) npm install --no-audit @rollup/rollup-linux-arm64-musl ;; \
+      *) echo "Unknown build arch $(uname -m); relying on npm-resolved rollup" ;; \
+    esac
 
 COPY . .
 RUN npm run build
