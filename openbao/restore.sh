@@ -17,6 +17,11 @@
 # logical postgres dump (postgres.sql.gz) is also present in the
 # tarball as a portable fallback but is not used by this script.
 #
+# Version rollback: if the snapshot recorded the app image digests
+# (images.tsv), the stack is brought back up with those exact images
+# pinned — so a rollback restores the running version too, not just the
+# data (the compose file otherwise pins the floating :latest tag).
+#
 # DESTRUCTIVE: existing volume contents are wiped before the snapshot
 # is unpacked. Refuses to run without --force.
 #
@@ -111,7 +116,35 @@ for vol in $VOLS; do
     sh -c 'set -e; rm -rf /dst/..?* /dst/.[!.]* /dst/* 2>/dev/null || true; tar -C /dst -xzf "/src/'"$vol"'.tar.gz"'
 done
 
-log "bringing the stack back up (docker compose up -d)"
-docker compose up -d
+# If the snapshot recorded the app image digests, pin them so the restore
+# rolls the running version back too (the compose file pins :latest, which
+# otherwise floats to the newest image). Generate a compose override that
+# overrides just the image of each recorded service.
+OVERRIDE=""
+if [ -f "$SNAP/images.tsv" ] && [ -s "$SNAP/images.tsv" ]; then
+  OVERRIDE="$(mktemp "${TMPDIR:-/tmp}/certdax-restore-images.XXXXXX.yml")"
+  {
+    echo "services:"
+    while IFS="$(printf '\t')" read -r svc ref; do
+      [ -n "$svc" ] && [ -n "$ref" ] || continue
+      printf '  %s:\n    image: "%s"\n' "$svc" "$ref"
+    done < "$SNAP/images.tsv"
+  } > "$OVERRIDE"
+  log "pinning app images to the snapshot's versions:"
+  while IFS="$(printf '\t')" read -r svc ref; do
+    [ -n "$svc" ] || continue
+    log "  $svc -> $ref"
+  done < "$SNAP/images.tsv"
+fi
+
+if [ -n "$OVERRIDE" ]; then
+  log "bringing the stack back up with pinned images (docker compose up -d)"
+  docker compose -f docker-compose.yml -f "$OVERRIDE" up -d
+  rm -f "$OVERRIDE"
+else
+  log "bringing the stack back up (docker compose up -d)"
+  log "note: snapshot has no recorded image digests; using the current :latest images"
+  docker compose up -d
+fi
 
 log "restore complete from $ARCHIVE"

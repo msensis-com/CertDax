@@ -114,6 +114,30 @@ docker compose config 2>/dev/null > "$OUT/docker-compose.resolved.yml" || true
   grep -v -E '^(SECRET_KEY|DB_PASSWORD|VAULT_DEV_ROOT_TOKEN)=' .env 2>/dev/null || true
 } > "$OUT/.env.snapshot"
 
+# Record the running app image references by digest so a restore can roll
+# the running version back too. The compose file pins the app images to
+# :latest, which floats to the newest image after an upgrade — without this,
+# a restore would put the old data back under the newest code. Digests are
+# immutable and pullable, so restore.sh can pin them exactly.
+APP_IMAGE_SERVICES="backend openbao-bootstrap frontend certdax-acme-server"
+{
+  for svc in $APP_IMAGE_SERVICES; do
+    cid=$(docker compose ps -aq "$svc" 2>/dev/null | head -n1)
+    [ -n "$cid" ] || continue
+    imgid=$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null) || continue
+    [ -n "$imgid" ] || continue
+    ref=$(docker inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{end}}' "$imgid" 2>/dev/null)
+    [ -n "$ref" ] || continue
+    printf '%s\t%s\n' "$svc" "$ref"
+  done
+} > "$OUT/images.tsv" 2>/dev/null || true
+if [ -s "$OUT/images.tsv" ]; then
+  log "recorded app image digests for version rollback:"
+  while IFS="$(printf '\t')" read -r s r; do log "  $s -> $r"; done < "$OUT/images.tsv"
+else
+  log "note: could not record app image digests (restore will use current :latest)"
+fi
+
 # Bundle into a single tarball.
 ( cd "$BACKUP_DIR" && tar -cf "$STAMP.tar" "$STAMP" && rm -rf "$STAMP" )
 chmod 600 "$BACKUP_DIR/$STAMP.tar"
