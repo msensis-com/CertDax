@@ -124,17 +124,23 @@ chmod 600 "$BACKUP_DIR/$STAMP.tar"
 # retention (keep the last 14 days) so existing cron users are unaffected.
 case "${BACKUP_RETENTION_KEEP:-}" in
   ''|*[!0-9]*)
+    log "retention: day-based (keeping tarballs from the last 14 days)"
     find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.tar' -mtime +14 -delete
     ;;
   *)
-    if [ "$BACKUP_RETENTION_KEEP" -gt 0 ]; then
+    TOTAL=$(ls -1 "$BACKUP_DIR"/*.tar 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$BACKUP_RETENTION_KEEP" -le 0 ]; then
+      log "retention: count-based pruning disabled (keep=0); ${TOTAL} snapshot(s) present"
+    else
+      log "retention: keeping ${BACKUP_RETENTION_KEEP} most recent snapshot(s) (${TOTAL} present)"
       # List newest-first, drop the first N, delete the rest.
-      ls -1t "$BACKUP_DIR"/*.tar 2>/dev/null \
-        | tail -n +"$((BACKUP_RETENTION_KEEP + 1))" \
-        | while IFS= read -r old; do
-            log "retention: removing $old"
-            rm -f "$old"
-          done
+      REMOVED=0
+      for old in $(ls -1t "$BACKUP_DIR"/*.tar 2>/dev/null | tail -n +"$((BACKUP_RETENTION_KEEP + 1))"); do
+        log "retention: removing $old"
+        rm -f "$old"
+        REMOVED=$((REMOVED + 1))
+      done
+      log "retention: pruned ${REMOVED} old snapshot(s)"
     fi
     ;;
 esac
