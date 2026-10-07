@@ -35,7 +35,7 @@ jobs:
           CHANGED=""
           for MOD in $MODULES; do
             echo "=== Updating $MOD ==="
-            ( cd "$MOD" && go get -u ./... && go mod tidy )
+            ( cd "$MOD" && go get -u=patch ./... && go mod tidy )
             ( cd "$MOD" && "$HOME/go/bin/govulncheck" ./... )
             if [ -f "$MOD/Dockerfile" ]; then
               GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
