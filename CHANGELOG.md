@@ -1,5 +1,25 @@
 # Changelog
 
+## v6.0.2 — 2026-10-07
+
+### ✨ Features
+- feat(updater): structured, debuggable logs to stdout (6f2de00)
+
+### 🐛 Fixes
+- fix(updater): make the web self-update actually work end to end (c07b8e6)
+- fix(frontend): install rollup musl binary for the build arch (1921655)
+- fix(updater): build the local helper image instead of pulling it (30a6530)
+
+### 🏗️ Chores & maintenance
+- ci(cleanup): surface HTTP status when deleting candidate tags (c9784fa)
+- docs: recommend COMPOSE_PROFILES=updater for the self-update helper (6de6c2a)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.0.1...v6.0.2)
+
+---
+
+
 ## v6.0.1 — 2026-10-07
 
 ### 🐛 Fixes
