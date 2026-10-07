@@ -184,6 +184,11 @@ and recreates the CertDax app containers:
 docker compose --profile updater up -d
 ```
 
+> Tip: add `COMPOSE_PROFILES=updater` to your `.env` so a plain
+> `docker compose up -d` keeps the helper running. Otherwise compose stops
+> `certdax-updater` whenever you run a compose command without
+> `--profile updater`. The helper image is built locally (not pulled).
+
 Kubernetes deployments intentionally keep the manual upgrade path.
 
 When the `updater` profile is enabled, **Settings → Backups & Restore** lets
