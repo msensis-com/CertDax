@@ -332,10 +332,14 @@ export default function Dashboard() {
                   type="category"
                   width={220}
                   interval={0}
-                  tick={(props: { x: number; y: number; payload: { value: string } }) => {
+                  tick={(props: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => {
                     const { x, y, payload } = props;
-                    const row = visibleExpiryData.find((r) => r.name === payload.value);
+                    const tickValue = typeof payload?.value === 'string' ? payload.value : '';
+                    const row = visibleExpiryData.find((r) => r.name === tickValue);
                     if (!row) return <g />;
+                    const xPos = typeof x === 'number' ? x : Number(x);
+                    const yPos = typeof y === 'number' ? y : Number(y);
+                    if (!Number.isFinite(xPos) || !Number.isFinite(yPos)) return <g />;
                     const indent = row.isChild ? 22 : 0;
                     // Layout: [chevron-button] [domain label] — both
                     // left-anchored so the chevron always sits directly
@@ -353,7 +357,7 @@ export default function Dashboard() {
                     const rowClickable = row.expandable;
                     return (
                       <g
-                        transform={`translate(${x},${y})`}
+                        transform={`translate(${xPos},${yPos})`}
                         style={rowClickable ? { cursor: 'pointer' } : undefined}
                         onClick={rowClickable ? (e) => {
                           e.stopPropagation();
