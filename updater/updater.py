@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""CertDax self-update helper.
+
+A deliberately tiny, dependency-free (stdlib-only) HTTP service that performs
+exactly one privileged operation: verify + pull + recreate the CertDax
+application containers of the *already running* docker compose project.
+
+Security model
+--------------
+* It exposes a single fixed operation. There is no command/parameter
+  passthrough, so a caller cannot turn this into an arbitrary-command RCE.
+* It is reachable only on the internal compose network (no published port) and
+  additionally requires a shared bearer token (``UPDATER_TOKEN``).
+* cosign signature verification runs as a hard gate *before* any recreate.
+* It never touches stateful infrastructure (db / openbao) or itself; only the
+  services listed in ``UPDATER_SERVICES`` are pulled and recreated.
+
+The caller is the CertDax backend, which only forwards an authenticated,
+audited, admin-only request to here.
+"""
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+TOKEN = os.environ.get("UPDATER_TOKEN", "")
+SERVICES = (os.environ.get("UPDATER_SERVICES") or "backend frontend certdax-acme-server").split()
+# Full image repositories (without tag) whose cosign signature must verify
+# before a recreate. Defaults to the CertDax application images present in the
+# compose stack.
+VERIFY_IMAGES = (
+    os.environ.get("UPDATER_VERIFY_IMAGES")
+    or "ghcr.certdax.com/certdax/certdax/backend"
+    " ghcr.certdax.com/certdax/certdax/frontend"
+    " ghcr.certdax.com/certdax/certdax/acme-server"
+).split()
+TAG = os.environ.get("UPDATER_TAG", "latest")
+PROJECT_DIR = os.environ.get("UPDATER_PROJECT_DIR", "/project")
+COMPOSE_FILE = os.environ.get("UPDATER_COMPOSE_FILE", os.path.join(PROJECT_DIR, "docker-compose.yml"))
+VERIFY_SCRIPT = os.environ.get("UPDATER_VERIFY_SCRIPT", os.path.join(PROJECT_DIR, "verify-images.sh"))
+LISTEN_PORT = int(os.environ.get("UPDATER_PORT", "9000"))
+LOG_CAP = 2000  # max log lines retained per job
+
+_lock = threading.Lock()
+_job = {
+    "state": "idle",      # idle | running | success | failed
+    "step": "",           # verify | pull | recreate | done
+    "started_at": None,
+    "finished_at": None,
+    "returncode": None,
+    "target_tag": TAG,
+    "services": SERVICES,
+    "log": [],
+}
+
+
+def _discover_project() -> str:
+    """Resolve the compose project name of the running stack.
+
+    The updater runs as part of the same compose project, so its own container
+    carries the ``com.docker.compose.project`` label. Reading it avoids any
+    reliance on the working directory name (which also scopes named volumes),
+    so we never accidentally act on — or create — a different project.
+    """
+    override = os.environ.get("COMPOSE_PROJECT_NAME")
+    if override:
+        return override
+    try:
+        cid = os.environ.get("HOSTNAME") or subprocess.check_output(["hostname"], text=True).strip()
+        out = subprocess.check_output(
+            ["docker", "inspect", cid, "--format", '{{index .Config.Labels "com.docker.compose.project"}}'],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if out:
+            return out
+    except Exception:
+        pass
+    return "certdax"
+
+
+def _append(line: str) -> None:
+    log = _job["log"]
+    log.append(line.rstrip("\n"))
+    if len(log) > LOG_CAP:
+        del log[: len(log) - LOG_CAP]
+
+
+def _run(cmd: list[str], env: dict | None = None) -> int:
+    """Run a command, streaming combined output into the job log."""
+    _append(f"$ {' '.join(cmd)}")
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=PROJECT_DIR,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+    except FileNotFoundError as exc:
+        _append(f"error: {exc}")
+        return 127
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        _append(line)
+    proc.wait()
+    _append(f"[exit {proc.returncode}]")
+    return proc.returncode
+
+
+def _run_update() -> None:
+    project = _discover_project()
+    base_env = dict(os.environ)
+    base_env["COMPOSE_PROJECT_NAME"] = project
+
+    compose = ["docker", "compose", "-f", COMPOSE_FILE, "--project-directory", PROJECT_DIR]
+
+    try:
+        # 1. cosign signature gate — refuse to proceed on an unsigned/forged image.
+        _job["step"] = "verify"
+        verify_env = dict(base_env)
+        verify_env["CERTDAX_IMAGES"] = " ".join(VERIFY_IMAGES)
+        if _run(["bash", VERIFY_SCRIPT, TAG], env=verify_env) != 0:
+            _finish(False, 1, "signature verification failed")
+            return
+
+        # 2. Pull the freshly signed images.
+        _job["step"] = "pull"
+        rc = _run(compose + ["pull", *SERVICES], env=base_env)
+        if rc != 0:
+            _finish(False, rc, "pull failed")
+            return
+
+        # 3. Recreate only the application services (never infra or self).
+        _job["step"] = "recreate"
+        rc = _run(compose + ["up", "-d", *SERVICES], env=base_env)
+        if rc != 0:
+            _finish(False, rc, "recreate failed")
+            return
+
+        _finish(True, 0, "update applied")
+    except Exception as exc:  # pragma: no cover - defensive
+        _append(f"unexpected error: {exc}")
+        _finish(False, 1, "unexpected error")
+
+
+def _finish(ok: bool, rc: int, msg: str) -> None:
+    _append(msg)
+    _job["state"] = "success" if ok else "failed"
+    _job["step"] = "done"
+    _job["returncode"] = rc
+    _job["finished_at"] = time.time()
+
+
+def _start_job() -> bool:
+    with _lock:
+        if _job["state"] == "running":
+            return False
+        _job.update(
+            state="running",
+            step="verify",
+            started_at=time.time(),
+            finished_at=None,
+            returncode=None,
+            target_tag=TAG,
+            services=SERVICES,
+            log=[],
+        )
+    threading.Thread(target=_run_update, daemon=True).start()
+    return True
+
+
+def _snapshot() -> dict:
+    return {k: v for k, v in _job.items()}
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "certdax-updater"
+
+    def _send(self, code: int, payload: dict) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _authed(self) -> bool:
+        if not TOKEN:
+            return False
+        header = self.headers.get("Authorization", "")
+        prefix = "Bearer "
+        if not header.startswith(prefix):
+            return False
+        return hmac.compare_digest(header[len(prefix):], TOKEN)
+
+    def log_message(self, *args) -> None:  # silence default stderr logging
+        return
+
+    def do_GET(self) -> None:
+        if self.path == "/healthz":
+            self._send(200, {"status": "ok"})
+            return
+        if not self._authed():
+            self._send(401, {"detail": "unauthorized"})
+            return
+        if self.path == "/status":
+            self._send(200, _snapshot())
+            return
+        self._send(404, {"detail": "not found"})
+
+    def do_POST(self) -> None:
+        if not self._authed():
+            self._send(401, {"detail": "unauthorized"})
+            return
+        if self.path == "/update":
+            if _start_job():
+                self._send(202, _snapshot())
+            else:
+                self._send(409, {"detail": "update already in progress"})
+            return
+        self._send(404, {"detail": "not found"})
+
+
+def main() -> None:
+    if not TOKEN:
+        raise SystemExit("UPDATER_TOKEN must be set; refusing to start without authentication.")
+    server = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
+    print(f"certdax-updater listening on :{LISTEN_PORT} (services: {', '.join(SERVICES)})", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -158,6 +158,25 @@ offsite replication, and optional manual-share hardening.
 docker compose pull && docker compose up -d
 ```
 
+Or verify image signatures first, then upgrade:
+
+```bash
+make upgrade
+```
+
+**One-click updates from the web UI (opt-in).** Start the stack with the
+`updater` profile and set `UPDATER_URL` / `UPDATER_TOKEN` (see `.env.example`)
+to let admins apply the latest signed release from the dashboard — the "update
+available" badge opens a modal with the release notes and an **Update now**
+button. The update is delegated to an isolated `certdax-updater` helper that
+cosign-verifies, pulls and recreates the CertDax app containers:
+
+```bash
+docker compose --profile updater up -d
+```
+
+Kubernetes deployments intentionally keep the manual upgrade path.
+
 ### Kubernetes / Helm
 
 Deploy CertDax to any Kubernetes cluster with a single Helm command. The chart includes the backend, frontend, and a PostgreSQL database. An Ingress resource is created automatically so your existing reverse proxy (Nginx, HAProxy, Apache, Traefik, etc.) can reach CertDax immediately.

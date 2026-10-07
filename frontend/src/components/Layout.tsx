@@ -1,5 +1,6 @@
 import { Outlet, NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -72,10 +73,20 @@ export default function Layout() {
   const [updateInfo, setUpdateInfo] = useState<{
     latest: string;
     release_url: string;
+    release_name?: string;
+    release_notes?: string;
+    self_update_available?: boolean;
     security_patch_recommended?: boolean;
     security_notice?: string;
   } | null>(null);
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
+  const [showReleaseModal, setShowReleaseModal] = useState(false);
+  const [updateJob, setUpdateJob] = useState<{
+    state: string;
+    step?: string;
+    log?: string[];
+    error?: string;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -88,6 +99,9 @@ export default function Layout() {
         setUpdateInfo({
           latest: d.latest,
           release_url: d.release_url,
+          release_name: d.release_name || '',
+          release_notes: d.release_notes || '',
+          self_update_available: !!d.self_update_available,
           security_patch_recommended: !!d.security_patch_recommended,
           security_notice: d.security_notice || '',
         });
@@ -123,6 +137,9 @@ export default function Layout() {
                   setUpdateInfo({
                     latest: d.latest,
                     release_url: d.release_url,
+                    release_name: d.release_name || '',
+                    release_notes: d.release_notes || '',
+                    self_update_available: !!d.self_update_available,
                     security_patch_recommended: !!d.security_patch_recommended,
                     security_notice: d.security_notice || '',
                   });
@@ -168,6 +185,48 @@ export default function Layout() {
     localStorage.removeItem('token');
     navigate('/login');
   };
+
+  const startUpdate = async () => {
+    setUpdateJob({ state: 'running', step: 'starting', log: [] });
+    try {
+      await api.post('/system/update');
+    } catch (e: unknown) {
+      const err = e as { response?: { status?: number; data?: { detail?: string } } };
+      if (err?.response?.status === 409) {
+        // Already running — fall through to polling the existing job.
+        return;
+      }
+      setUpdateJob({ state: 'failed', error: err?.response?.data?.detail || 'Failed to start update' });
+    }
+  };
+
+  // Poll the self-update helper while a job is running. The backend/frontend
+  // are recreated mid-flight, so transient fetch failures are expected and
+  // ignored; polling resumes once the stack is back.
+  useEffect(() => {
+    if (!updateJob || updateJob.state !== 'running') return;
+    let active = true;
+    const poll = () => {
+      api.get('/system/update/status')
+        .then(({ data }) => {
+          if (!active) return;
+          setUpdateJob({ state: data.state, step: data.step, log: data.log || [] });
+        })
+        .catch(() => { /* stack likely restarting; keep polling */ });
+    };
+    poll();
+    const iv = setInterval(poll, 2000);
+    return () => { active = false; clearInterval(iv); };
+  }, [updateJob?.state]);
+
+  // On a successful update the stack is recreated; reload shortly after so the
+  // fresh frontend bundle is served. (The health-reconnect effect also reloads
+  // when the backend version changes; this covers same-version rebuilds too.)
+  useEffect(() => {
+    if (updateJob?.state !== 'success') return;
+    const t = setTimeout(() => window.location.reload(), 4000);
+    return () => clearTimeout(t);
+  }, [updateJob?.state]);
 
   return (
     <div className="flex h-screen overflow-hidden">
@@ -302,11 +361,10 @@ export default function Layout() {
           {updateInfo && (
             <>
             {updateInfo.security_patch_recommended && (
-              <a
-                href={updateInfo.release_url || '#'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mb-1.5 flex items-start gap-2 px-4 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
+              <button
+                type="button"
+                onClick={() => setShowReleaseModal(true)}
+                className="mb-1.5 w-full text-left flex items-start gap-2 px-4 py-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 transition-colors"
                 title="Security update recommended. Service remains operational, but patching soon is advised."
                 aria-label="Security update recommended"
               >
@@ -315,17 +373,16 @@ export default function Layout() {
                   <span className="font-semibold block">{updateInfo.security_notice || 'Security update recommended'}</span>
                   <span className="text-rose-300/90">Service remains operational. Please patch soon.</span>
                 </span>
-              </a>
+              </button>
             )}
-            <a
-              href={updateInfo.release_url || '#'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 px-4 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 transition-colors"
+            <button
+              type="button"
+              onClick={() => setShowReleaseModal(true)}
+              className="w-full text-left flex items-center gap-2 px-4 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 transition-colors"
             >
               <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
               <span className="text-xs text-amber-400 font-medium">v{updateInfo.latest} available</span>
-            </a>
+            </button>
             </>
           )}
         </div>
@@ -414,6 +471,101 @@ export default function Layout() {
           </div>
         </main>
       </div>
+
+      {showReleaseModal && updateInfo && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center p-4"
+          onClick={() => { if (updateJob?.state !== 'running') setShowReleaseModal(false); }}
+        >
+          <div
+            className="bg-slate-800 border border-slate-700 rounded-xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between p-5 border-b border-slate-700">
+              <div>
+                <h2 className="text-lg font-semibold text-slate-100">
+                  {updateInfo.release_name || `CertDax v${updateInfo.latest}`}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Update from v{appVersion} to v{updateInfo.latest}
+                </p>
+              </div>
+              <button
+                onClick={() => { if (updateJob?.state !== 'running') setShowReleaseModal(false); }}
+                className="text-slate-400 hover:text-slate-200 disabled:opacity-40"
+                disabled={updateJob?.state === 'running'}
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto">
+              {updateInfo.security_patch_recommended && (
+                <div className="mb-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-rose-500/10 text-rose-300 text-xs">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span>{updateInfo.security_notice || 'Security patch recommended'}</span>
+                </div>
+              )}
+              {updateInfo.release_notes ? (
+                <pre className="whitespace-pre-wrap break-words text-sm text-slate-300 font-sans leading-relaxed m-0">
+                  {updateInfo.release_notes}
+                </pre>
+              ) : (
+                <p className="text-sm text-slate-400">No release notes provided for this version.</p>
+              )}
+            </div>
+
+            {updateJob && (
+              <div className="px-5 pb-1">
+                <div className="rounded-lg bg-slate-900 border border-slate-700 p-3">
+                  <p className="text-xs font-medium text-slate-300 mb-1">
+                    {updateJob.state === 'running' && `Updating… (${updateJob.step || 'starting'})`}
+                    {updateJob.state === 'success' && 'Update applied — reloading…'}
+                    {updateJob.state === 'failed' && 'Update failed'}
+                  </p>
+                  {updateJob.error && <p className="text-xs text-rose-400">{updateJob.error}</p>}
+                  {updateJob.log && updateJob.log.length > 0 && (
+                    <pre className="mt-1 max-h-40 overflow-y-auto text-[11px] leading-snug text-slate-400 whitespace-pre-wrap break-words m-0">
+                      {updateJob.log.slice(-40).join('\n')}
+                    </pre>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-3 p-5 border-t border-slate-700">
+              <a
+                href={updateInfo.release_url || '#'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-slate-400 hover:text-slate-200 underline"
+              >
+                View full release
+              </a>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowReleaseModal(false)}
+                  disabled={updateJob?.state === 'running'}
+                  className="px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-50"
+                >
+                  Close
+                </button>
+                {updateInfo.self_update_available && updateJob?.state !== 'success' && (
+                  <button
+                    onClick={startUpdate}
+                    disabled={updateJob?.state === 'running'}
+                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/90 hover:bg-amber-500 text-slate-900 disabled:opacity-50"
+                  >
+                    {updateJob?.state === 'running' ? 'Updating…' : 'Update now'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

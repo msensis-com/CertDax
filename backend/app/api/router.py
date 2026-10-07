@@ -25,6 +25,7 @@ from app.api.acmedns_accounts import router as acmedns_accounts_router
 from app.api.internal_acme_dns import router as internal_acme_dns_router
 from app.api.internal_dns import router as internal_dns_router
 from app.api.openbao_events import router as openbao_events_router
+from app.api.system import router as system_router
 
 api_router = APIRouter()
 api_router.include_router(setup_router, prefix="/setup", tags=["setup"])
@@ -52,3 +53,4 @@ api_router.include_router(acmedns_accounts_router, prefix="/acmedns/accounts", t
 api_router.include_router(internal_acme_dns_router, prefix="/internal-acme", tags=["internal-acme"])
 api_router.include_router(internal_dns_router, prefix="/internal-dns", tags=["internal-dns"])
 api_router.include_router(openbao_events_router, prefix="/openbao-events", tags=["openbao-events"])
+api_router.include_router(system_router, prefix="/system", tags=["system"])
