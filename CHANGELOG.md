@@ -1,5 +1,34 @@
 # Changelog
 
+## v6.0.0 — 2026-10-07
+
+### ✨ Features
+- feat: backups & restore management from the Settings menu (831e64c)
+- feat: full snapshot + rollback around in-place upgrades (1e37f62)
+- feat: one-click self-update from the web UI (docker-compose) (cb49aaa)
+
+### 🔧 Other changes
+- vex: mark CVE-2026-85394 (python-jose) not_affected (56ec31e)
+- frontend: upgrade recharts to v3 (cabd683)
+
+### 🏗️ Chores & maintenance
+- ci: only release critical CVE patches when the fix actually lands (d6949d3)
+- chore(frontend): update Node dependencies [skip ci] (f226e6e)
+- chore(go): dependency + builder bump for certdax-acme-server [skip ci] (22b829f)
+- ci(go): skip failing module updates during maintenance (0609f9d)
+- ci(go): patch direct deps only in maintenance updates (f674da2)
+- ci(go): constrain maintenance updates to patch releases (fe9dd2d)
+- chore(frontend): update Node dependencies [skip ci] (3fe5568)
+- ci(nightly): trigger immediate patching only for critical CVEs (afb1d82)
+- ci(forgejo): make dependency upgrades CVE-driven with monthly fallback (8e2888d)
+- ci(forgejo): use mirrored base registries in builds (96f8687)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v5.2.44...v6.0.0)
+
+---
+
+
 ## v5.2.43 — 2026-10-07
 
 ### 🏗️ Chores & maintenance
