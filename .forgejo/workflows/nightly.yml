@@ -35,6 +35,8 @@ on:
 
 env:
   REGISTRY: ghcr.certdax.com
+  BASE_REGISTRY: ghcr.certdax.com/certdax/certdax/library
+  DISTROLESS_REGISTRY: ghcr.certdax.com/certdax/certdax/distroless
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
@@ -179,17 +181,22 @@ jobs:
                   PRE_ACME="certdax-nightly/acme:${CAND_SUFFIX}"
 
                   docker buildx build --pull --no-cache --provenance=false --load \
+                    --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
                     --build-arg AGENT_VERSION=${VERSION} --build-arg APP_VERSION=${VERSION} \
                     -t "${PRE_BACKEND}" -f backend/Dockerfile .
 
                   docker buildx build --pull --no-cache --provenance=false --load \
+                    --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
                     -t "${PRE_FRONTEND}" frontend/
 
                   docker buildx build --pull --no-cache --provenance=false --load \
+                    --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+                    --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
                     --build-arg OPERATOR_VERSION=${VERSION} \
                     -t "${PRE_OPERATOR}" kubernetes-operator/
 
                   docker buildx build --pull --no-cache --provenance=false --load \
+                    --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
                     -t "${PRE_ACME}" certdax-acme-server/
 
                   PRE_IMAGES=("${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}")

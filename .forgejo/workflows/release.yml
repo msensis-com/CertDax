@@ -46,6 +46,8 @@ env:
   CVE_FIXABLE_GATE: "false"
   # --- Registry / image coordinates -----------------------------------------
   REGISTRY: ghcr.certdax.com
+  BASE_REGISTRY: ghcr.certdax.com/certdax/certdax/library
+  DISTROLESS_REGISTRY: ghcr.certdax.com/certdax/certdax/distroless
   BACKEND_IMAGE: ghcr.certdax.com/certdax/certdax/backend
   FRONTEND_IMAGE: ghcr.certdax.com/certdax/certdax/frontend
   OPERATOR_IMAGE: ghcr.certdax.com/certdax/certdax/operator
@@ -271,6 +273,7 @@ jobs:
             --metadata-file backend-image-metadata.json \
             --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
             --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
+            --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --build-arg AGENT_VERSION=${VERSION} \
             --build-arg APP_VERSION=${VERSION} \
             --label org.opencontainers.image.title=certdax-backend \
@@ -291,6 +294,7 @@ jobs:
             --metadata-file frontend-image-metadata.json \
             --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
             --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
+            --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --label org.opencontainers.image.title=certdax-frontend \
             --label org.opencontainers.image.version=${VERSION} \
             --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
@@ -309,6 +313,8 @@ jobs:
             --metadata-file operator-image-metadata.json \
             --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
             --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
+            --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+            --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
             --build-arg OPERATOR_VERSION=${VERSION} \
             --label org.opencontainers.image.title=certdax-operator \
             --label org.opencontainers.image.version=${VERSION} \
@@ -328,6 +334,7 @@ jobs:
             --metadata-file acme-image-metadata.json \
             --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
             --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
+            --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --label org.opencontainers.image.title=certdax-acme-server \
             --label org.opencontainers.image.version=${VERSION} \
             --label org.opencontainers.image.revision=${CI_COMMIT_SHA} \
@@ -532,6 +539,7 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
+              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
               --build-arg AGENT_VERSION=${version} \
               --build-arg APP_VERSION=${version} \
               --build-arg BACKEND_PY_FORCE_UPGRADES="${BACKEND_PY_FORCE_UPGRADES:-}" \
@@ -542,6 +550,7 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
+              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
               -t "${FRONTEND_RETRY_REF}" \
               frontend/
 
@@ -549,6 +558,8 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
+              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+              --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
               --build-arg OPERATOR_VERSION=${version} \
               -t "${OPERATOR_RETRY_REF}" \
               kubernetes-operator/
@@ -557,6 +568,7 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
+              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
               -t "${ACME_RETRY_REF}" \
               certdax-acme-server/
 
