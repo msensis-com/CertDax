@@ -93,6 +93,39 @@ def _discover_project() -> str:
     return "certdax"
 
 
+def _discover_project_dir() -> str:
+    """Resolve the *host* working directory of the compose project.
+
+    Relative bind mounts in the stack (e.g. ``./openbao/server.hcl``) must be
+    resolved against the real host path, not the helper's own filesystem. When
+    the helper runs ``docker compose`` it therefore has to pass the host
+    project directory as ``--project-directory``; otherwise the Docker daemon
+    receives bind sources under the helper's mount point (``/project/...``),
+    which do not exist on the host — Docker then creates empty dirs and
+    services like OpenBao start without their config ("a storage backend must
+    be specified").
+
+    Compose records the host path on every container as the
+    ``com.docker.compose.project.working_dir`` label, so we read our own.
+    """
+    override = os.environ.get("UPDATER_HOST_PROJECT_DIR")
+    if override:
+        return override
+    try:
+        cid = os.environ.get("HOSTNAME") or subprocess.check_output(["hostname"], text=True).strip()
+        out = subprocess.check_output(
+            ["docker", "inspect", cid, "--format",
+             '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if out:
+            return out
+    except Exception:
+        pass
+    return ""
+
+
 def _append(line: str) -> None:
     log = _job["log"]
     log.append(line.rstrip("\n"))
@@ -138,7 +171,20 @@ def _run_job() -> None:
     base_env = dict(os.environ)
     base_env["COMPOSE_PROJECT_NAME"] = project
 
-    compose = ["docker", "compose", "-f", COMPOSE_FILE, "--project-directory", PROJECT_DIR]
+    # Resolve the real host project directory so relative bind mounts in the
+    # stack resolve correctly when the helper drives compose. Read the compose
+    # file and .env from the mounted copy (PROJECT_DIR), but point
+    # --project-directory at the host path so the daemon gets real host bind
+    # sources. --env-file keeps interpolation working from the mounted .env.
+    host_dir = _discover_project_dir()
+    compose = ["docker", "compose", "-f", COMPOSE_FILE]
+    if host_dir:
+        compose += ["--project-directory", host_dir]
+    else:
+        compose += ["--project-directory", PROJECT_DIR]
+    env_file = os.path.join(PROJECT_DIR, ".env")
+    if os.path.exists(env_file):
+        compose += ["--env-file", env_file]
     kind = _job.get("kind", "update")
 
     try:
@@ -163,6 +209,12 @@ def _run_job() -> None:
 
         # 1. cosign signature gate — refuse to proceed on an unsigned/forged image.
         _job["step"] = "verify"
+        if not host_dir:
+            _append("WARNING: could not determine the host project directory "
+                    "(com.docker.compose.project.working_dir label missing). "
+                    "Set UPDATER_HOST_PROJECT_DIR to the host path to proceed safely.")
+            _finish(False, 1, "cannot resolve host project directory; aborting before recreate")
+            return
         verify_env = dict(base_env)
         verify_env["CERTDAX_IMAGES"] = " ".join(VERIFY_IMAGES)
         if _run(["bash", VERIFY_SCRIPT, TAG], env=verify_env) != 0:
@@ -176,9 +228,11 @@ def _run_job() -> None:
             _finish(False, rc, "pull failed")
             return
 
-        # 3. Recreate only the application services (never infra or self).
+        # 3. Recreate ONLY the application services; --no-deps leaves the
+        # stateful infra (db / openbao) untouched so a routine app update never
+        # recreates or disturbs them.
         _job["step"] = "recreate"
-        rc = _run(compose + ["up", "-d", *SERVICES], env=base_env)
+        rc = _run(compose + ["up", "-d", "--no-deps", *SERVICES], env=base_env)
         if rc != 0:
             _finish(False, rc, "recreate failed")
             return

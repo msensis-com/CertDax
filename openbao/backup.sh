@@ -75,11 +75,18 @@ backup_volume() {
     return 0
   fi
   log "backing up volume $full -> $OUT/$vol.tar.gz"
+  # Stream the archive to stdout and let the shell write it into $OUT,
+  # instead of bind-mounting the destination. When this script runs inside
+  # the certdax-updater helper, a `-v "$OUT":/dst` would be interpreted by
+  # the Docker daemon as a *host* path — but $OUT (e.g. /backups/<stamp>) is
+  # a path inside the helper container, not on the host. Docker would then
+  # create an empty phantom directory on the host and the tarballs would
+  # never reach the real backup dir, producing a near-empty (useless)
+  # backup. A stdout redirect writes the real file regardless of context.
   docker run --rm \
     -v "$full":/src:ro \
-    -v "$OUT":/dst \
     alpine:3.20 \
-    tar -C /src -czf "/dst/$vol.tar.gz" .
+    tar -C /src -cz . > "$OUT/$vol.tar.gz"
 }
 
 # Postgres: use pg_dumpall for a logical backup that's portable

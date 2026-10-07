@@ -24,6 +24,7 @@ import {
   Sun,
   Moon,
   AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import api from '../services/api';
 import type { User } from '../types';
@@ -519,11 +520,25 @@ export default function Layout() {
             {updateJob && (
               <div className="px-5 pb-1">
                 <div className="rounded-lg bg-slate-900 border border-slate-700 p-3">
-                  <p className="text-xs font-medium text-slate-300 mb-1">
-                    {updateJob.state === 'running' && `Updating… (${updateJob.step || 'starting'})`}
-                    {updateJob.state === 'success' && 'Update applied — reloading…'}
-                    {updateJob.state === 'failed' && 'Update failed'}
-                  </p>
+                  <div className="flex items-center gap-2 mb-1">
+                    {updateJob.state === 'running' && (
+                      <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+                    )}
+                    {updateJob.state === 'success' && (
+                      <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
+                    )}
+                    <p className="text-xs font-medium text-slate-300">
+                      {updateJob.state === 'running' && `Updating… (${updateJob.step || 'starting'})`}
+                      {updateJob.state === 'success' && 'Update applied — reloading…'}
+                      {updateJob.state === 'failed' && 'Update failed'}
+                    </p>
+                  </div>
+                  {updateJob.state === 'running' && (
+                    <p className="text-[11px] text-slate-500 mb-1">
+                      This can take a minute. The dashboard may briefly go offline while the
+                      backend restarts — this page will refresh automatically when it returns.
+                    </p>
+                  )}
                   {updateJob.error && <p className="text-xs text-rose-400">{updateJob.error}</p>}
                   {updateJob.log && updateJob.log.length > 0 && (
                     <pre className="mt-1 max-h-40 overflow-y-auto text-[11px] leading-snug text-slate-400 whitespace-pre-wrap break-words m-0">
@@ -555,8 +570,9 @@ export default function Layout() {
                   <button
                     onClick={startUpdate}
                     disabled={updateJob?.state === 'running'}
-                    className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/90 hover:bg-amber-500 text-slate-900 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/90 hover:bg-amber-500 text-slate-900 disabled:opacity-50"
                   >
+                    {updateJob?.state === 'running' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     {updateJob?.state === 'running' ? 'Updating…' : 'Update now'}
                   </button>
                 )}
