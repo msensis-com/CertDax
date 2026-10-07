@@ -1725,10 +1725,23 @@ jobs:
           sort -u "$MATCHES" | while IFS="$(printf '\t')" read -r name version; do
             [ -n "$name" ] || continue
             echo "Deleting ${name}:${version}"
-            if api --request DELETE \
-              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}" >/dev/null 2>&1; then
-              echo "  deleted"
-            else
-              echo "  WARNING: could not delete ${name}:${version}" >&2
-            fi
+            # Capture the HTTP status so failures are diagnosable instead of a
+            # silent warning. 204 = deleted. The route + %2F-encoded (nested)
+            # name are correct; a 401/403 here means CI_TOKEN lacks package
+            # delete permission (needs write:package scope on a user that can
+            # delete the owner's packages).
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              --header "Authorization: token ${FORGEJO_TOKEN}" \
+              --request DELETE \
+              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}")
+            case "$code" in
+              200|202|204)
+                echo "  deleted (HTTP ${code})" ;;
+              401|403)
+                echo "  WARNING: not authorized to delete ${name}:${version} (HTTP ${code}). CI_TOKEN needs write:package / delete-package permission on ${REPO_OWNER}." >&2 ;;
+              404)
+                echo "  already gone (HTTP 404)" ;;
+              *)
+                echo "  WARNING: could not delete ${name}:${version} (HTTP ${code})" >&2 ;;
+            esac
           done
