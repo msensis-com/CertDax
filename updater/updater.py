@@ -63,18 +63,15 @@ LOG_CAP = 2000  # max log lines retained per job
 def _parse_env_file(path: str) -> dict:
     """Minimal, stdlib-only ``.env`` parser.
 
-    Its values are injected into the compose *subprocess environment* rather
-    than passed via ``--env-file``. The helper mounts the compose project
-    read-only at ``PROJECT_DIR`` (``/project``) but must hand compose the
-    *host* project path as ``--project-directory`` (e.g. ``/opt/certdax``) so
-    the Docker daemon receives real host bind sources. Some Docker Compose
-    versions resolve an explicit ``--env-file`` relative to
-    ``--project-directory``, turning ``/project/.env`` into
-    ``/opt/certdax/.env`` — a path that does not exist inside this container —
-    and hard-fail with ``env file ... not found``. Compose still interpolates
-    ``${VAR}`` from the process environment, and a missing *default* project
-    ``.env`` is ignored silently, so injecting the values here is both robust
-    across compose versions and dependency-free.
+    Its values are injected into the compose *subprocess environment* so that
+    ``${VAR}`` interpolation in the compose file keeps working regardless of
+    how a given Docker Compose version performs its default ``.env`` lookup.
+    Compose is driven from inside this helper with ``--project-directory``
+    pointing at the in-container mount (``/project``), where the real ``.env``
+    lives, so the default lookup normally succeeds too — this injection is
+    belt-and-suspenders and lets the ``environment:`` interpolations resolve
+    even if that behaviour ever changes. The real process environment keeps
+    precedence over the file (matching compose's shell-env > .env semantics).
     """
     values: dict = {}
     try:
@@ -146,39 +143,6 @@ def _discover_project() -> str:
     return "certdax"
 
 
-def _discover_project_dir() -> str:
-    """Resolve the *host* working directory of the compose project.
-
-    Relative bind mounts in the stack (e.g. ``./openbao/server.hcl``) must be
-    resolved against the real host path, not the helper's own filesystem. When
-    the helper runs ``docker compose`` it therefore has to pass the host
-    project directory as ``--project-directory``; otherwise the Docker daemon
-    receives bind sources under the helper's mount point (``/project/...``),
-    which do not exist on the host — Docker then creates empty dirs and
-    services like OpenBao start without their config ("a storage backend must
-    be specified").
-
-    Compose records the host path on every container as the
-    ``com.docker.compose.project.working_dir`` label, so we read our own.
-    """
-    override = os.environ.get("UPDATER_HOST_PROJECT_DIR")
-    if override:
-        return override
-    try:
-        cid = os.environ.get("HOSTNAME") or subprocess.check_output(["hostname"], text=True).strip()
-        out = subprocess.check_output(
-            ["docker", "inspect", cid, "--format",
-             '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'],
-            text=True,
-            stderr=subprocess.DEVNULL,
-        ).strip()
-        if out:
-            return out
-    except Exception:
-        pass
-    return ""
-
-
 def _append(line: str) -> None:
     line = line.rstrip("\n")
     log = _job["log"]
@@ -226,30 +190,33 @@ def _snapshot_env(base_env: dict) -> dict:
 def _run_job() -> None:
     project = _discover_project()
     base_env = dict(os.environ)
-    # Load the deployment .env into the compose subprocess environment for
-    # ${VAR} interpolation. We deliberately do NOT pass --env-file: some
-    # compose versions resolve it relative to --project-directory (the host
-    # path), which does not exist inside this container. See _parse_env_file.
-    # The real environment keeps precedence over .env (compose semantics).
+    # Load the deployment .env into the compose subprocess environment so
+    # ${VAR} interpolation resolves. The real environment keeps precedence
+    # over .env (compose semantics). See _parse_env_file.
     env_file = os.path.join(PROJECT_DIR, ".env")
     env_values = _parse_env_file(env_file)
     for k, v in env_values.items():
         base_env.setdefault(k, v)
     base_env["COMPOSE_PROJECT_NAME"] = project
 
-    # Resolve the real host project directory so relative bind mounts in the
-    # stack resolve correctly when the helper drives compose. Read the compose
-    # file from the mounted copy (PROJECT_DIR), but point --project-directory
-    # at the host path so the daemon gets real host bind sources.
-    host_dir = _discover_project_dir()
-    compose = ["docker", "compose", "-f", COMPOSE_FILE]
-    if host_dir:
-        compose += ["--project-directory", host_dir]
-    else:
-        compose += ["--project-directory", PROJECT_DIR]
+    # Compose is driven from *inside* this helper container, so its CLI reads
+    # the compose file AND every `env_file:` entry from *its own* filesystem,
+    # resolving them against --project-directory. The project is mounted at
+    # PROJECT_DIR (/project), so --project-directory must be that in-container
+    # path — otherwise compose fails to even load the model, e.g.
+    #   env file /opt/certdax/.env not found
+    # because the backend service declares `env_file: [.env]` and the host
+    # path does not exist inside this container.
+    #
+    # This is safe for host-relative bind mounts because the helper only ever
+    # pulls and recreates the *application* services, which use named volumes.
+    # The services with host-relative binds (OpenBao et al.) are infra and are
+    # never touched: `up -d` is always run with --no-deps and an explicit
+    # app-only service list, so their bind sources are never materialised.
+    compose = ["docker", "compose", "-f", COMPOSE_FILE, "--project-directory", PROJECT_DIR]
     kind = _job.get("kind", "update")
 
-    _log(f"job start: kind={kind} project={project} host_dir={host_dir or '(unresolved)'} "
+    _log(f"job start: kind={kind} project={project} project_dir={PROJECT_DIR} "
          f"env_vars={len(env_values)} services={','.join(SERVICES)} keep={_job.get('keep')}")
     _log(f"compose base: {' '.join(compose)}")
 
@@ -275,12 +242,6 @@ def _run_job() -> None:
 
         # 1. cosign signature gate — refuse to proceed on an unsigned/forged image.
         _job["step"] = "verify"
-        if not host_dir:
-            _append("WARNING: could not determine the host project directory "
-                    "(com.docker.compose.project.working_dir label missing). "
-                    "Set UPDATER_HOST_PROJECT_DIR to the host path to proceed safely.")
-            _finish(False, 1, "cannot resolve host project directory; aborting before recreate")
-            return
         verify_env = dict(base_env)
         verify_env["CERTDAX_IMAGES"] = " ".join(VERIFY_IMAGES)
         if _run(["bash", VERIFY_SCRIPT, TAG], env=verify_env) != 0:
@@ -453,7 +414,6 @@ def main() -> None:
     _log(f"  verify_script    = {VERIFY_SCRIPT}")
     _log(f"  snapshot         = {SNAPSHOT} (dir={SNAPSHOT_DIR}, script={SNAPSHOT_SCRIPT})")
     _log(f"  discovered proj  = {_discover_project()}")
-    _log(f"  discovered host  = {_discover_project_dir() or '(unresolved — set UPDATER_HOST_PROJECT_DIR)'}")
     server = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
     _log("ready; waiting for requests")
     server.serve_forever()
