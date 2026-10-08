@@ -60,6 +60,52 @@ SNAPSHOT_DIR = os.environ.get("UPDATER_SNAPSHOT_DIR", "/backups")
 LISTEN_PORT = int(os.environ.get("UPDATER_PORT", "9000"))
 LOG_CAP = 2000  # max log lines retained per job
 
+def _parse_env_file(path: str) -> dict:
+    """Minimal, stdlib-only ``.env`` parser.
+
+    Its values are injected into the compose *subprocess environment* rather
+    than passed via ``--env-file``. The helper mounts the compose project
+    read-only at ``PROJECT_DIR`` (``/project``) but must hand compose the
+    *host* project path as ``--project-directory`` (e.g. ``/opt/certdax``) so
+    the Docker daemon receives real host bind sources. Some Docker Compose
+    versions resolve an explicit ``--env-file`` relative to
+    ``--project-directory``, turning ``/project/.env`` into
+    ``/opt/certdax/.env`` — a path that does not exist inside this container —
+    and hard-fail with ``env file ... not found``. Compose still interpolates
+    ``${VAR}`` from the process environment, and a missing *default* project
+    ``.env`` is ignored silently, so injecting the values here is both robust
+    across compose versions and dependency-free.
+    """
+    values: dict = {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return values
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, sep, val = line.partition("=")
+        if not sep:
+            continue
+        key = key.strip()
+        if not key:
+            continue
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+            quote = val[0]
+            val = val[1:-1]
+            if quote == '"':
+                val = (val.replace("\\n", "\n").replace("\\r", "\r")
+                          .replace("\\t", "\t").replace('\\"', '"')
+                          .replace("\\\\", "\\"))
+        values[key] = val
+    return values
+
+
 _lock = threading.Lock()
 _job = {
     "state": "idle",      # idle | running | success | failed
@@ -180,26 +226,31 @@ def _snapshot_env(base_env: dict) -> dict:
 def _run_job() -> None:
     project = _discover_project()
     base_env = dict(os.environ)
+    # Load the deployment .env into the compose subprocess environment for
+    # ${VAR} interpolation. We deliberately do NOT pass --env-file: some
+    # compose versions resolve it relative to --project-directory (the host
+    # path), which does not exist inside this container. See _parse_env_file.
+    # The real environment keeps precedence over .env (compose semantics).
+    env_file = os.path.join(PROJECT_DIR, ".env")
+    env_values = _parse_env_file(env_file)
+    for k, v in env_values.items():
+        base_env.setdefault(k, v)
     base_env["COMPOSE_PROJECT_NAME"] = project
 
     # Resolve the real host project directory so relative bind mounts in the
     # stack resolve correctly when the helper drives compose. Read the compose
-    # file and .env from the mounted copy (PROJECT_DIR), but point
-    # --project-directory at the host path so the daemon gets real host bind
-    # sources. --env-file keeps interpolation working from the mounted .env.
+    # file from the mounted copy (PROJECT_DIR), but point --project-directory
+    # at the host path so the daemon gets real host bind sources.
     host_dir = _discover_project_dir()
     compose = ["docker", "compose", "-f", COMPOSE_FILE]
     if host_dir:
         compose += ["--project-directory", host_dir]
     else:
         compose += ["--project-directory", PROJECT_DIR]
-    env_file = os.path.join(PROJECT_DIR, ".env")
-    if os.path.exists(env_file):
-        compose += ["--env-file", env_file]
     kind = _job.get("kind", "update")
 
     _log(f"job start: kind={kind} project={project} host_dir={host_dir or '(unresolved)'} "
-         f"services={','.join(SERVICES)} keep={_job.get('keep')}")
+         f"env_vars={len(env_values)} services={','.join(SERVICES)} keep={_job.get('keep')}")
     _log(f"compose base: {' '.join(compose)}")
 
     try:
