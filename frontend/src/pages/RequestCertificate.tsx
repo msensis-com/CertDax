@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Minus, ShieldCheck, Tag, FlaskConical, CheckCircle2, AlertTriangle, XCircle, Loader2, Server, Building2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
-import type { CertificateAuthority, DnsProvider, OidEntry, DryRunStep, DeploymentTarget, AgentGroupDetail } from '../types';
+import type { CertificateAuthority, DnsProvider, OidEntry, DryRunStep, DeploymentTarget, AgentGroupDetail, AgentGroupInfo } from '../types';
 import { FolderTree } from 'lucide-react';
 
 export default function RequestCertificate() {
@@ -14,6 +14,11 @@ export default function RequestCertificate() {
   const [cas, setCas] = useState<CertificateAuthority[]>([]);
   const [agentTarget, setAgentTarget] = useState<DeploymentTarget | null>(null);
   const [agentGroup, setAgentGroup] = useState<AgentGroupDetail | null>(null);
+  // All agent groups, for the optional in-form "Assign to Agent Group"
+  // picker shown when the request isn't already scoped to a specific
+  // agent or group via the URL.
+  const [agentGroups, setAgentGroups] = useState<AgentGroupInfo[]>([]);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
   const [deployFormat, setDeployFormat] = useState('crt');
   const [dnsProviders, setDnsProviders] = useState<DnsProvider[]>([]);
   const [loading, setLoading] = useState(false);
@@ -58,6 +63,10 @@ export default function RequestCertificate() {
     }
     if (agentGroupId) {
       api.get(`/agent-groups/${agentGroupId}`).then(({ data }) => setAgentGroup(data));
+    } else if (!agentId) {
+      // Not scoped to a specific agent/group — offer the list so the user
+      // can optionally deploy the new cert to an agent group right away.
+      api.get('/agent-groups').then(({ data }) => setAgentGroups(data)).catch(() => {});
     }
     api
       .get('/settings/app/defaults')
@@ -216,9 +225,12 @@ export default function RequestCertificate() {
     setLoading(true);
     try {
       const { data } = await api.post('/certificates/request', buildPayload());
-      if (agentGroup) {
+      // Group chosen from the URL takes precedence; otherwise honour the
+      // optional in-form picker.
+      const targetGroupId = agentGroup?.id ?? (selectedGroupId ? Number(selectedGroupId) : null);
+      if (targetGroupId) {
         try {
-          await api.post(`/agent-groups/${agentGroup.id}/certificates`, {
+          await api.post(`/agent-groups/${targetGroupId}/certificates`, {
             certificate_id: data.id,
             auto_deploy: true,
             deploy_format: deployFormat,
@@ -308,6 +320,55 @@ export default function RequestCertificate() {
               <option value="pem">PEM</option>
               <option value="pfx">PFX</option>
             </select>
+          </div>
+        </div>
+      )}
+
+      {/* Optional agent-group picker — only when not already scoped to a
+          specific agent or group via the URL. Mirrors the self-signed form
+          so ACME certs can be deployed to a group straight from here. */}
+      {!agentGroup && !agentTarget && agentGroups.length > 0 && (
+        <div className="max-w-2xl mb-4">
+          <div className="bg-violet-50 border border-violet-200 rounded-xl p-4">
+            <div className="flex items-center gap-3">
+              <FolderTree className="w-5 h-5 text-violet-600 flex-shrink-0" />
+              <div className="flex-1">
+                <label className="block text-sm font-medium text-violet-900 mb-1">
+                  Assign to Agent Group <span className="font-normal text-violet-600">(optional)</span>
+                </label>
+                <select
+                  value={selectedGroupId}
+                  onChange={(e) => setSelectedGroupId(e.target.value)}
+                  className="w-full px-3 py-2 border border-violet-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-violet-500 focus:border-violet-500 outline-none"
+                >
+                  <option value="">No group (assign manually later)</option>
+                  {agentGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} ({g.member_count} agent{g.member_count !== 1 ? 's' : ''})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedGroupId && (
+                <div>
+                  <label className="block text-sm font-medium text-violet-900 mb-1">Format</label>
+                  <select
+                    value={deployFormat}
+                    onChange={(e) => setDeployFormat(e.target.value)}
+                    className="px-3 py-2 border border-violet-200 rounded-lg text-sm bg-white focus:ring-2 focus:ring-violet-500 focus:border-violet-500 outline-none"
+                  >
+                    <option value="crt">CRT</option>
+                    <option value="pem">PEM</option>
+                    <option value="pfx">PFX</option>
+                  </select>
+                </div>
+              )}
+            </div>
+            {selectedGroupId && (
+              <p className="text-xs text-violet-600 mt-2">
+                Certificate will be automatically deployed to all agents in the selected group.
+              </p>
+            )}
           </div>
         </div>
       )}
