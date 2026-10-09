@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.5 — 2026-10-09
+
+### ✨ Features
+- feat(frontend): let ACME certs be assigned to an agent group at request time (f76722a)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.4...v6.2.5)
+
+---
+
+
 ## v6.2.4 — 2026-10-09
 
 ### 🏗️ Chores & maintenance
