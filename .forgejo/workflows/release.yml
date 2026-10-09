@@ -1661,8 +1661,11 @@ jobs:
     if: ${{ always() }}
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      FORGEJO_TOKEN_VAR: ${{ vars.CI_TOKEN }}
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_USER_VAR: ${{ vars.REGISTRY_USER }}
       REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      REGISTRY_PASSWORD_VAR: ${{ vars.REGISTRY_PASSWORD }}
     needs:
       - update-version-and-build
       - cve-scan
@@ -1681,7 +1684,12 @@ jobs:
           # This removes this release's temporary tags as well as any orphans
           # left by earlier or failed pipelines, so the registry ends with only
           # cache + latest + the release tags (+ their cosign .sig artifacts).
-          api() { curl -fsS --header "Authorization: token ${FORGEJO_TOKEN}" "$@"; }
+          TOKEN="${FORGEJO_TOKEN:-${FORGEJO_TOKEN_VAR:-}}"
+          USERNAME="${REGISTRY_USER:-${REGISTRY_USER_VAR:-}}"
+          PASSWORD="${REGISTRY_PASSWORD:-${REGISTRY_PASSWORD_VAR:-}}"
+          [ -n "${TOKEN:-}" ] || { echo "Missing CI_TOKEN in secrets/vars." >&2; exit 1; }
+
+          api() { curl -fsS --header "Authorization: token ${TOKEN}" "$@"; }
           urlenc() { printf '%s' "$1" | sed 's|/|%2F|g'; }
 
           MATCHES=$(mktemp)
@@ -1706,10 +1714,29 @@ jobs:
           sort -u "$MATCHES" | while IFS="$(printf '\t')" read -r name version; do
             [ -n "$name" ] || continue
             echo "Deleting ${name}:${version}"
-            if api --request DELETE \
-              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}" >/dev/null 2>&1; then
-              echo "  deleted"
-            else
-              echo "  WARNING: could not delete ${name}:${version}" >&2
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              --header "Authorization: token ${TOKEN}" \
+              --request DELETE \
+              "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}")
+
+            if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+              if [ -n "${USERNAME:-}" ] && [ -n "${PASSWORD:-}" ]; then
+                echo "  token delete unauthorized (HTTP ${code}); retrying with REGISTRY_USER/REGISTRY_PASSWORD"
+                code=$(curl -s -o /dev/null -w '%{http_code}' \
+                  --user "${USERNAME}:${PASSWORD}" \
+                  --request DELETE \
+                  "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}")
+              fi
             fi
+
+            case "$code" in
+              200|202|204)
+                echo "  deleted (HTTP ${code})" ;;
+              401|403)
+                echo "  WARNING: not authorized to delete ${name}:${version} (HTTP ${code})." >&2 ;;
+              404)
+                echo "  already gone (HTTP 404)" ;;
+              *)
+                echo "  WARNING: could not delete ${name}:${version} (HTTP ${code})" >&2 ;;
+            esac
           done
