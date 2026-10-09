@@ -561,6 +561,19 @@ jobs:
             docker pull docker.io/library/nginx:alpine || true
             docker pull docker.io/library/node:24-alpine || true
 
+            # CVE rebuilds must not be capped by the monthly base-image mirror.
+            # The Go stdlib fixes (net/http, crypto/tls, ...) ship in the
+            # upstream golang:1.26-alpine tag, but the mirror only re-syncs
+            # once a month — so a rebuild off the mirror would keep shipping
+            # the vulnerable stdlib. Build the Go components straight from
+            # Docker Hub / the upstream distroless registry here; the regular
+            # monthly release path keeps using the pinned mirror via
+            # BASE_REGISTRY/DISTROLESS_REGISTRY.
+            GO_BASE_REGISTRY="docker.io/library"
+            GO_DISTROLESS_REGISTRY="gcr.io/distroless"
+            docker pull docker.io/library/golang:1.26-alpine || true
+            docker pull gcr.io/distroless/static:nonroot || true
+
             docker buildx build \
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
@@ -584,8 +597,8 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
-              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
-              --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
+              --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
+              --build-arg DISTROLESS_REGISTRY=${GO_DISTROLESS_REGISTRY} \
               --build-arg OPERATOR_VERSION=${version} \
               -t "${OPERATOR_RETRY_REF}" \
               kubernetes-operator/
@@ -594,7 +607,7 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
-              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+              --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
               -t "${ACME_RETRY_REF}" \
               certdax-acme-server/
 
