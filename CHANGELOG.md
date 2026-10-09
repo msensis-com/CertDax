@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.2 — 2026-10-09
+
+### 🐛 Fixes
+- fix(mobile,deployments): mobile UX fixes and clearer self-signed deploys (2973325)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.1...v6.2.2)
+
+---
+
+
 ## v6.2.1 — 2026-10-09
 
 ### ✨ Features
