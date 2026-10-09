@@ -1,9 +1,12 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+from starlette.requests import Request
+from pydantic import BaseModel
 
 from app.database import get_db
 from app.api.deps import get_current_user
 from app.models.notification import Notification
+from app.models.push_subscription import PushSubscription
 from app.models.user import User
 from app.schemas.notification import NotificationCountResponse, NotificationResponse
 
@@ -85,3 +88,84 @@ def clear_read(
     count = query.delete(synchronize_session="fetch")
     db.commit()
     return {"deleted": count}
+
+
+# --- Web Push (browser push notifications) ---------------------------------
+
+
+class PushKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class PushSubscriptionIn(BaseModel):
+    endpoint: str
+    keys: PushKeys
+
+
+class PushUnsubscribeIn(BaseModel):
+    endpoint: str
+
+
+@router.get("/push/public-key")
+def push_public_key(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Return the server VAPID public key the browser subscribes with."""
+    from app.services import webpush
+
+    try:
+        key = webpush.get_public_key(db)
+    except Exception:
+        return {"enabled": False, "public_key": None}
+    return {"enabled": True, "public_key": key}
+
+
+@router.post("/push/subscribe")
+def push_subscribe(
+    body: PushSubscriptionIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Register (or refresh) a browser push subscription for this user."""
+    existing = (
+        db.query(PushSubscription)
+        .filter(PushSubscription.endpoint == body.endpoint)
+        .first()
+    )
+    user_agent = request.headers.get("user-agent", "")[:400] or None
+    if existing:
+        existing.user_id = user.id
+        existing.p256dh = body.keys.p256dh
+        existing.auth = body.keys.auth
+        existing.user_agent = user_agent
+        existing.failure_count = 0
+    else:
+        db.add(
+            PushSubscription(
+                user_id=user.id,
+                endpoint=body.endpoint,
+                p256dh=body.keys.p256dh,
+                auth=body.keys.auth,
+                user_agent=user_agent,
+            )
+        )
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/push/unsubscribe")
+def push_unsubscribe(
+    body: PushUnsubscribeIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Remove a browser push subscription (user signed out of push)."""
+    db.query(PushSubscription).filter(
+        PushSubscription.endpoint == body.endpoint,
+        PushSubscription.user_id == user.id,
+    ).delete(synchronize_session="fetch")
+    db.commit()
+    return {"ok": True}

@@ -91,6 +91,54 @@ self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
 });
 
+// --- Web Push -------------------------------------------------------------
+// A push arrives even when no CertDax tab is open. The payload is the JSON
+// object the backend sends (title / body / url / tag / type).
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (_) {
+    data = { title: 'CertDax', body: event.data ? event.data.text() : '' };
+  }
+  const title = data.title || 'CertDax';
+  const options = {
+    body: data.body || '',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    tag: data.tag || 'certdax',
+    data: { url: data.url || '/' },
+    timestamp: Date.now(),
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+// Focus an existing CertDax window (navigating it to the deep link) or
+// open a new one when the user taps a push notification.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    (async () => {
+      const allClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of allClients) {
+        if ('focus' in client) {
+          try {
+            if ('navigate' in client) await client.navigate(target);
+          } catch (_) {
+            /* cross-origin / navigation blocked — just focus. */
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(target);
+    })()
+  );
+});
+
 async function networkFirstNavigation(request) {
   const cache = await caches.open(SHELL_CACHE);
   try {
