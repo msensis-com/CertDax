@@ -2,8 +2,8 @@ apiVersion: v2
 name: certdax
 description: CertDax — SSL Certificate Management Dashboard with ACME, CA signing, deploy agents, and auto-renewal
 type: application
-version: 0.8.69
-appVersion: "6.2.5"
+version: 0.8.70
+appVersion: "6.2.6"
 keywords:
   - certificates
   - tls
