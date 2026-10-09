@@ -1753,6 +1753,15 @@ jobs:
               --header "Authorization: token ${FORGEJO_TOKEN}" \
               --request DELETE \
               "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}")
+            if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+              if [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_PASSWORD:-}" ]; then
+                echo "  token delete unauthorized (HTTP ${code}); retrying with REGISTRY_USER/REGISTRY_PASSWORD"
+                code=$(curl -s -o /dev/null -w '%{http_code}' \
+                  --user "${REGISTRY_USER}:${REGISTRY_PASSWORD}" \
+                  --request DELETE \
+                  "${FORGEJO_API}/packages/${REPO_OWNER}/container/$(urlenc "$name")/${version}")
+              fi
+            fi
             case "$code" in
               200|202|204)
                 echo "  deleted (HTTP ${code})" ;;
