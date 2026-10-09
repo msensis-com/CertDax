@@ -22,7 +22,8 @@
 # NOTE: jobs run on a self-hosted "native" (shell) runner. Docker, git, curl,
 # jq, yq and helm must be available on the runner host (helm is auto-installed
 # to the workspace if missing). The `concurrency` group below replaces the old
-# GitLab pipeline-queue gate — release runs are serialized per ref.
+# GitLab pipeline-queue gate — all release tag runs share one static group and
+# execute strictly one at a time (never in parallel across tags).
 
 name: release
 
@@ -36,6 +37,16 @@ on:
         description: Existing semver tag to build a release for (vX.Y.Z)
         type: string
         required: true
+
+# Serialize every release run. The group is a single static string (NOT
+# per-ref), so all tag pushes share one group and Forgejo runs them strictly
+# one at a time. cancel-in-progress:false makes a newer tag queue behind the
+# running one instead of starting in parallel. This is what stops the pipeline
+# from "jumping" between tags and prevents one tag's cleanup job from deleting
+# another tag's in-flight candidate/cve-retry images.
+concurrency:
+  group: release-pipeline
+  cancel-in-progress: false
 
 env:
   # --- Release policy -------------------------------------------------------
@@ -1730,15 +1741,21 @@ jobs:
         run: |
           set -eu
 
-          # Enumerate the owner's container packages and delete every temporary
-          # candidate/cve-retry tag, regardless of which release it belongs to.
-          # This removes this release's temporary tags as well as any orphans
-          # left by earlier or failed pipelines, so the registry ends with only
-          # cache + latest + the release tags (+ their cosign .sig artifacts).
+          # Enumerate the owner's container packages and delete only THIS run's
+          # temporary candidate/cve-retry tags. Both tag families embed the
+          # current pipeline id (github.run_id):
+          #   <version>-candidate-<CI_PIPELINE_ID>
+          #   <version>-cve-retry-<CI_PIPELINE_ID>
+          # Scoping the match to ${CI_PIPELINE_ID} guarantees this job never
+          # touches another release run's in-flight images — the failure that
+          # happened when cleanup deleted tags "regardless of which release they
+          # belong to". Orphans from crashed/earlier runs are swept separately by
+          # the scheduled maintenance workflows, not here.
           TOKEN="${FORGEJO_TOKEN:-${FORGEJO_TOKEN_VAR:-}}"
           USERNAME="${REGISTRY_USER:-${REGISTRY_USER_VAR:-}}"
           PASSWORD="${REGISTRY_PASSWORD:-${REGISTRY_PASSWORD_VAR:-}}"
           [ -n "${TOKEN:-}" ] || { echo "Missing CI_TOKEN in secrets/vars." >&2; exit 1; }
+          [ -n "${CI_PIPELINE_ID:-}" ] || { echo "Missing CI_PIPELINE_ID (github.run_id)." >&2; exit 1; }
 
           api() { curl -fsS --header "Authorization: token ${TOKEN}" "$@"; }
           urlenc() { printf '%s' "$1" | sed 's|/|%2F|g'; }
@@ -1751,7 +1768,7 @@ jobs:
             # Stop only on an empty page: Forgejo caps page size server-side
             # (typically 50), so a short page is not proof it is the last one.
             [ "$count" -eq 0 ] && break
-            printf '%s' "$resp" | jq -r --arg re "-(candidate|cve-retry)-[0-9]+$" \
+            printf '%s' "$resp" | jq -r --arg re "-(candidate|cve-retry)-${CI_PIPELINE_ID}\$" \
               '.[] | select(.version | test($re)) | [.name, .version] | @tsv' >> "$MATCHES"
             page=$((page + 1))
             [ "$page" -gt 200 ] && break
