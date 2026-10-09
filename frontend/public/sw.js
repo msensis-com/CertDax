@@ -20,7 +20,7 @@
  *     background.
  */
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL_CACHE = `certdax-shell-${VERSION}`;
 const ASSET_CACHE = `certdax-assets-${VERSION}`;
 const SHELL_URL = '/index.html';
@@ -183,6 +183,19 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (isNetworkOnly(url)) return;
+
+  // Never intercept worker scripts or ES modules (.mjs). The browser enforces
+  // strict MIME checking on module scripts/workers, and a service-worker
+  // mediated (or cached) response can fail that check — this broke the
+  // pdf.js worker ("ServiceWorker intercepted the request and encountered an
+  // unexpected error"). Let these always go straight to the network.
+  if (
+    request.destination === 'worker' ||
+    request.destination === 'sharedworker' ||
+    url.pathname.endsWith('.mjs')
+  ) {
+    return;
+  }
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirstNavigation(request));
