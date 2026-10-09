@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.1 — 2026-10-09
+
+### ✨ Features
+- feat(notifications): add browser Web Push for certificate alerts (88c8562)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.0...v6.2.1)
+
+---
+
+
 ## v6.2.0 — 2026-10-09
 
 ### ✨ Features
