@@ -4,18 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       owner:
-        description: Package owner (org/user), e.g. CertDax
+        description: Package owner (org/user), defaults to CertDax
         type: string
-        required: true
+        required: false
         default: CertDax
       package_name:
-        description: Container package name, e.g. certdax/acme-server
+        description: Container package name, defaults to certdax/acme-server
         type: string
-        required: true
+        required: false
+        default: certdax/acme-server
       version:
-        description: Version/tag to inspect/delete, e.g. v6.1.3-candidate-123
+        description: Optional version/tag (leave empty to auto-pick latest candidate/cve-retry)
         type: string
-        required: true
+        required: false
       delete:
         description: Set to true to actually delete (default false = dry-run)
         type: string
@@ -55,7 +56,8 @@ jobs:
             echo "registry_user=${USERNAME}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Debug identity + package visibility
+      - name: Resolve target package + version
+        id: target
         run: |
           set -eu
 
@@ -63,6 +65,50 @@ jobs:
           OWNER="${{ inputs.owner }}"
           PKG="${{ inputs.package_name }}"
           VERSION="${{ inputs.version }}"
+
+          OWNER="${OWNER:-CertDax}"
+          PKG="${PKG:-certdax/acme-server}"
+
+          if [ -z "${VERSION:-}" ]; then
+            MATCHES=$(mktemp)
+            page=1
+            while :; do
+              resp=$(curl -fsS --header "Authorization: token ${TOKEN}" \
+                "${FORGEJO_API}/packages/${OWNER}?type=container&page=${page}&limit=50" || printf '[]')
+              count=$(printf '%s' "$resp" | jq 'length')
+              [ "$count" -eq 0 ] && break
+
+              printf '%s' "$resp" | jq -r --arg pkg "$PKG" --arg re "-(candidate|cve-retry)-[0-9]+$" \
+                '.[] | select(.name == $pkg and (.version | test($re))) | .version' >> "$MATCHES"
+
+              page=$((page + 1))
+              [ "$page" -gt 200 ] && break
+            done
+
+            if [ ! -s "$MATCHES" ]; then
+              echo "No candidate/cve-retry tags found for ${PKG} under owner ${OWNER}." >&2
+              echo "Provide inputs.version manually or run a release first." >&2
+              exit 1
+            fi
+
+            VERSION=$(awk -F- '{print $NF "\t" $0}' "$MATCHES" | sort -rn | head -n 1 | cut -f2-)
+            echo "Auto-selected latest temporary tag: ${VERSION}"
+          fi
+
+          {
+            echo "owner=${OWNER}"
+            echo "package_name=${PKG}"
+            echo "version=${VERSION}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Debug identity + package visibility
+        run: |
+          set -eu
+
+          TOKEN="${FORGEJO_TOKEN:-${FORGEJO_TOKEN_VAR:-}}"
+          OWNER="${{ steps.target.outputs.owner }}"
+          PKG="${{ steps.target.outputs.package_name }}"
+          VERSION="${{ steps.target.outputs.version }}"
           DELETE="${{ inputs.delete }}"
 
           echo "Debug target: owner=${OWNER} package=${PKG} version=${VERSION} delete=${DELETE}"
@@ -85,9 +131,9 @@ jobs:
           USERNAME="${REGISTRY_USER:-${REGISTRY_USER_VAR:-}}"
           PASSWORD="${REGISTRY_PASSWORD:-${REGISTRY_PASSWORD_VAR:-}}"
 
-          OWNER="${{ inputs.owner }}"
-          PKG="${{ inputs.package_name }}"
-          VERSION="${{ inputs.version }}"
+          OWNER="${{ steps.target.outputs.owner }}"
+          PKG="${{ steps.target.outputs.package_name }}"
+          VERSION="${{ steps.target.outputs.version }}"
           DELETE="${{ inputs.delete }}"
           ENCODED_PKG=$(printf '%s' "$PKG" | sed 's|/|%2F|g')
           URL="${FORGEJO_API}/packages/${OWNER}/container/${ENCODED_PKG}/${VERSION}"
