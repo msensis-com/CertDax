@@ -31,8 +31,12 @@ const NETWORK_ONLY_PREFIXES = [
   '/openbao/',
   '/v1/',
   '/acme-dns/',
+  // `/version` and `/version/check` drive the "update available" banner and
+  // must never be served from (or shadowed by) the cache.
+  '/version',
+  '/health',
 ];
-const NETWORK_ONLY_EXACT = ['/health', '/version'];
+const NETWORK_ONLY_EXACT = [];
 
 function isNetworkOnly(url) {
   if (NETWORK_ONLY_EXACT.includes(url.pathname)) return true;
