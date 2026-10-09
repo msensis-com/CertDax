@@ -101,7 +101,17 @@ jobs:
           git fetch origin --prune
 
           SOURCE_BRANCH="${RELEASE_SOURCE_BRANCH:-develop}"
-          TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+
+          TAG_REF="refs/tags/${CI_COMMIT_TAG}"
+          if ! git rev-parse --verify --quiet "${TAG_REF}^{commit}" >/dev/null; then
+            if ! git ls-remote --exit-code --tags origin "${TAG_REF}" >/dev/null 2>&1; then
+              echo "Tag ${CI_COMMIT_TAG} does not exist on origin." >&2
+              echo "Create/push the tag first (expected format: vX.Y.Z)." >&2
+              exit 1
+            fi
+            git fetch origin "${TAG_REF}:${TAG_REF}"
+          fi
+          TAG_SHA=$(git rev-parse "${TAG_REF}^{commit}")
 
           if ! git show-ref --verify --quiet "refs/remotes/origin/${SOURCE_BRANCH}"; then
             echo "Release source branch origin/${SOURCE_BRANCH} not found." >&2
@@ -141,7 +151,16 @@ jobs:
           git fetch origin --tags --prune --force
 
           # Resolve the commit the tag points to (CI checks out a detached HEAD).
-          TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+          TAG_REF="refs/tags/${CI_COMMIT_TAG}"
+          if ! git rev-parse --verify --quiet "${TAG_REF}^{commit}" >/dev/null; then
+            if ! git ls-remote --exit-code --tags origin "${TAG_REF}" >/dev/null 2>&1; then
+              echo "Tag ${CI_COMMIT_TAG} does not exist on origin." >&2
+              echo "Create/push the tag first (expected format: vX.Y.Z)." >&2
+              exit 1
+            fi
+            git fetch origin "${TAG_REF}:${TAG_REF}"
+          fi
+          TAG_SHA=$(git rev-parse "${TAG_REF}^{commit}")
           DEFAULT="$RELEASE_TARGET_BRANCH"
 
           git fetch origin "$DEFAULT" --prune
