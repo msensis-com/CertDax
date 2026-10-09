@@ -1,0 +1,120 @@
+name: cleanup-debug
+
+on:
+  workflow_dispatch:
+    inputs:
+      owner:
+        description: Package owner (org/user), e.g. CertDax
+        type: string
+        required: true
+        default: CertDax
+      package_name:
+        description: Container package name, e.g. certdax/acme-server
+        type: string
+        required: true
+      version:
+        description: Version/tag to inspect/delete, e.g. v6.1.3-candidate-123
+        type: string
+        required: true
+      delete:
+        description: Set to true to actually delete (default false = dry-run)
+        type: string
+        required: true
+        default: "false"
+
+env:
+  FORGEJO_API: ${{ github.server_url }}/api/v1
+  REGISTRY: ghcr.certdax.com
+
+jobs:
+  debug-cleanup-auth:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      FORGEJO_TOKEN_VAR: ${{ vars.CI_TOKEN }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_USER_VAR: ${{ vars.REGISTRY_USER }}
+      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
+      REGISTRY_PASSWORD_VAR: ${{ vars.REGISTRY_PASSWORD }}
+    steps:
+      - name: Resolve credentials
+        id: creds
+        run: |
+          set -eu
+
+          TOKEN="${FORGEJO_TOKEN:-${FORGEJO_TOKEN_VAR:-}}"
+          USERNAME="${REGISTRY_USER:-${REGISTRY_USER_VAR:-}}"
+          PASSWORD="${REGISTRY_PASSWORD:-${REGISTRY_PASSWORD_VAR:-}}"
+
+          [ -n "${TOKEN:-}" ] || { echo "Missing CI_TOKEN in secrets/vars." >&2; exit 1; }
+          [ -n "${USERNAME:-}" ] || { echo "Missing REGISTRY_USER in secrets/vars." >&2; exit 1; }
+          [ -n "${PASSWORD:-}" ] || { echo "Missing REGISTRY_PASSWORD in secrets/vars." >&2; exit 1; }
+
+          {
+            echo "token_ready=true"
+            echo "registry_user=${USERNAME}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Debug identity + package visibility
+        run: |
+          set -eu
+
+          TOKEN="${FORGEJO_TOKEN:-${FORGEJO_TOKEN_VAR:-}}"
+          OWNER="${{ inputs.owner }}"
+          PKG="${{ inputs.package_name }}"
+          VERSION="${{ inputs.version }}"
+          DELETE="${{ inputs.delete }}"
+
+          echo "Debug target: owner=${OWNER} package=${PKG} version=${VERSION} delete=${DELETE}"
+
+          echo "Token identity:"
+          curl -fsS --header "Authorization: token ${TOKEN}" "${FORGEJO_API}/user" | jq -r '.login'
+
+          echo "Package list probe (first page):"
+          curl -fsS --header "Authorization: token ${TOKEN}" \
+            "${FORGEJO_API}/packages/${OWNER}?type=container&page=1&limit=50" \
+            | jq -r --arg pkg "$PKG" --arg ver "$VERSION" \
+              '.[] | select(.name == $pkg and .version == $ver) | [.name, .version] | @tsv' \
+            || true
+
+      - name: Delete probe (token + fallback)
+        run: |
+          set -eu
+
+          TOKEN="${FORGEJO_TOKEN:-${FORGEJO_TOKEN_VAR:-}}"
+          USERNAME="${REGISTRY_USER:-${REGISTRY_USER_VAR:-}}"
+          PASSWORD="${REGISTRY_PASSWORD:-${REGISTRY_PASSWORD_VAR:-}}"
+
+          OWNER="${{ inputs.owner }}"
+          PKG="${{ inputs.package_name }}"
+          VERSION="${{ inputs.version }}"
+          DELETE="${{ inputs.delete }}"
+          ENCODED_PKG=$(printf '%s' "$PKG" | sed 's|/|%2F|g')
+          URL="${FORGEJO_API}/packages/${OWNER}/container/${ENCODED_PKG}/${VERSION}"
+
+          if [ "$DELETE" != "true" ]; then
+            echo "Dry-run mode: would DELETE ${URL}"
+            exit 0
+          fi
+
+          echo "Deleting with CI_TOKEN first..."
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            --header "Authorization: token ${TOKEN}" \
+            --request DELETE \
+            "${URL}")
+          echo "Token delete status: ${code}"
+
+          if [ "$code" = "401" ] || [ "$code" = "403" ]; then
+            echo "Token unauthorized, retrying with REGISTRY_USER/REGISTRY_PASSWORD..."
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              --user "${USERNAME}:${PASSWORD}" \
+              --request DELETE \
+              "${URL}")
+            echo "Basic-auth delete status: ${code}"
+          fi
+
+          case "$code" in
+            200|202|204) echo "Delete succeeded (HTTP ${code})." ;;
+            404) echo "Tag already absent (HTTP 404)." ;;
+            *) echo "Delete failed (HTTP ${code})." >&2; exit 1 ;;
+          esac
