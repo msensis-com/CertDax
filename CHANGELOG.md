@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.4 — 2026-10-09
+
+### 🏗️ Chores & maintenance
+- ci: build Go components from upstream golang during CVE rebuilds (ecee55b)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.3...v6.2.4)
+
+---
+
+
 ## v6.2.2 — 2026-10-09
 
 ### 🐛 Fixes
