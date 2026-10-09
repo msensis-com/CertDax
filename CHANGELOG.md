@@ -1,5 +1,20 @@
 # Changelog
 
+## v6.1.2 — 2026-10-09
+
+### 🐛 Fixes
+- fix(updater): drive compose with the in-container project dir (dff6232)
+- fix(updater): inject .env into compose env instead of --env-file (a8e70a6)
+
+### 🔧 Other changes
+- Fix release tag resolution and missing-tag guard (42b201b)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.1.1...v6.1.2)
+
+---
+
+
 ## v6.1.1 — 2026-10-08
 
 ### ✨ Features
