@@ -24,6 +24,9 @@ export default function SelfSigned() {
   const agentGroupParam = searchParams.get('agent_group');
   const agentParam = searchParams.get('agent');
   const caParam = searchParams.get('ca');
+  // `?new=1` opens the creation form directly (e.g. from the dashboard's
+  // "New certificate" button for the self-signed view).
+  const newParam = searchParams.get('new') !== null;
   // autoGroup + selectedGroup live in the URL so the user can navigate
   // into a cert and back without losing the stack context.
   const autoGroup = searchParams.get('group') !== null;
@@ -49,7 +52,7 @@ export default function SelfSigned() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
-  const [showForm, setShowForm] = useState(!!agentGroupParam || !!agentParam || !!caParam);
+  const [showForm, setShowForm] = useState(!!agentGroupParam || !!agentParam || !!caParam || newParam);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [deleteError, setDeleteError] = useState<{ id: number; name: string; agents: string[]; deployment_count: number } | null>(null);
@@ -769,16 +772,20 @@ export default function SelfSigned() {
           <p className="font-medium text-amber-900 mb-2">
             "{deleteError.name}" is still in use
           </p>
-          {deleteError.agents.length > 0 && (
+          {deleteError.agents.length > 0 ? (
             <p className="text-sm text-amber-800 mb-1">
-              Linked agents: <span className="font-medium">{deleteError.agents.join(', ')}</span>
+              Still installed on {deleteError.agents.length} agent{deleteError.agents.length !== 1 ? 's' : ''}:{' '}
+              <span className="font-medium">{deleteError.agents.join(', ')}</span>
             </p>
-          )}
-          {deleteError.deployment_count > 0 && (
+          ) : deleteError.deployment_count > 0 ? (
             <p className="text-sm text-amber-800 mb-1">
-              Active deployments: <span className="font-medium">{deleteError.deployment_count}</span>
+              It still has <span className="font-medium">{deleteError.deployment_count}</span> active deployment{deleteError.deployment_count !== 1 ? 's' : ''}.
             </p>
-          )}
+          ) : null}
+          <p className="text-xs text-amber-700 mt-2">
+            "Delete anyway" detaches it from the agent{deleteError.agents.length !== 1 ? 's' : ''} above and schedules removal of the
+            files on next check-in, then deletes the certificate.
+          </p>
           <div className="flex gap-2 mt-4">
             <button
               onClick={() => handleDelete(deleteError.id, deleteError.name, true)}

@@ -27,6 +27,7 @@ from app.schemas.deployment import (
     DeploymentTargetCreateResponse,
     DeploymentTargetResponse,
     DeploymentTargetUpdate,
+    OrphanedRemovalResponse,
 )
 from app.services import agent_enrolment
 from app.services import install_tokens
@@ -443,6 +444,24 @@ def get_agent(
     )
     resp.pending_removal_cert_ids = [d.certificate_id for d in pending_removals if d.certificate_id]
     resp.pending_removal_ss_ids = [d.self_signed_certificate_id for d in pending_removals if d.self_signed_certificate_id]
+
+    # Orphaned removals: deployments still being removed whose source
+    # certificate was deleted (both cert ids are NULL). These no longer
+    # surface under assigned_certificates, so expose them separately with
+    # the common_name stored on the deployment at deletion time — otherwise
+    # the operator has no way to see what is still physically on the agent.
+    resp.orphaned_removals = [
+        OrphanedRemovalResponse(
+            id=d.id,
+            common_name=d.common_name,
+            certificate_type="self-signed",
+            deploy_format=d.deploy_format,
+            status=d.status,
+            created_at=d.created_at,
+        )
+        for d in pending_removals
+        if not d.certificate_id and not d.self_signed_certificate_id
+    ]
 
     # Agent group memberships — only show groups the user can see
     agent_gids = visible_group_ids(db, user, "agents")

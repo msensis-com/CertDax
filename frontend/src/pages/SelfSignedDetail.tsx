@@ -322,16 +322,20 @@ export default function SelfSignedDetail() {
           <p className="font-medium text-amber-900 mb-2">
             This certificate is still in use
           </p>
-          {deleteError.agents.length > 0 && (
+          {deleteError.agents.length > 0 ? (
             <p className="text-sm text-amber-800 mb-1">
-              Linked agents: <span className="font-medium">{deleteError.agents.join(', ')}</span>
+              Still installed on {deleteError.agents.length} agent{deleteError.agents.length !== 1 ? 's' : ''}:{' '}
+              <span className="font-medium">{deleteError.agents.join(', ')}</span>
             </p>
-          )}
-          {deleteError.deployment_count > 0 && (
+          ) : deleteError.deployment_count > 0 ? (
             <p className="text-sm text-amber-800 mb-1">
-              Active deployments: <span className="font-medium">{deleteError.deployment_count}</span>
+              It still has <span className="font-medium">{deleteError.deployment_count}</span> active deployment{deleteError.deployment_count !== 1 ? 's' : ''}.
             </p>
-          )}
+          ) : null}
+          <p className="text-xs text-amber-700 mt-2">
+            "Delete anyway" detaches it from the agent{deleteError.agents.length !== 1 ? 's' : ''} above and schedules removal of the
+            files on next check-in, then deletes the certificate.
+          </p>
           <div className="flex gap-2 mt-4">
             <button
               onClick={() => handleDelete(true)}

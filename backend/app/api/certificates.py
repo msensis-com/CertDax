@@ -1133,11 +1133,25 @@ def delete_certificate(
     )
 
     if (assignments or active_deployments) and not force:
-        agent_names = []
-        for a in assignments:
-            target = db.query(DeploymentTarget).filter(DeploymentTarget.id == a.target_id).first()
-            if target:
-                agent_names.append(target.name)
+        # Union assignment + active-deployment target ids so the conflict
+        # always names the agent(s), even for deployments without a matching
+        # assignment row (see the self-signed delete for the same fix).
+        target_ids: set[int] = {a.target_id for a in assignments}
+        active_dep_rows = (
+            db.query(CertificateDeployment.target_id)
+            .filter(
+                CertificateDeployment.certificate_id == cert_id,
+                CertificateDeployment.status.in_(["deployed", "pending"]),
+            )
+            .all()
+        )
+        target_ids.update(t[0] for t in active_dep_rows)
+        agent_names = sorted(
+            t.name
+            for t in db.query(DeploymentTarget)
+            .filter(DeploymentTarget.id.in_(target_ids))
+            .all()
+        )
         raise HTTPException(
             status_code=409,
             detail={
