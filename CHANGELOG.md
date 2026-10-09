@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.6 — 2026-10-09
+
+### 🐛 Fixes
+- fix(pdf,pwa): serve .mjs as JS and stop the SW intercepting the worker (c7589b5)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.5...v6.2.6)
+
+---
+
+
 ## v6.2.5 — 2026-10-09
 
 ### ✨ Features
