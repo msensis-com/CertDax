@@ -1,5 +1,21 @@
 # Changelog
 
+## v6.2.0 — 2026-10-09
+
+### ✨ Features
+- feat(frontend): serve the dashboard as an installable PWA (5deb778)
+
+### 🔧 Other changes
+- Harden cleanup auth with token+basic fallback (55b3681)
+- Make cleanup debug inputs optional (b964a72)
+- Add manual cleanup debug workflow (01d6773)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.1.3...v6.2.0)
+
+---
+
+
 ## v6.1.3 — 2026-10-09
 
 ### 🐛 Fixes
