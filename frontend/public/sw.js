@@ -114,7 +114,23 @@ self.addEventListener('push', (event) => {
     data: { url: data.url || '/' },
     timestamp: Date.now(),
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    (async () => {
+      await self.registration.showNotification(title, options);
+      // Reflect a badge on the installed app icon while the app is fully
+      // closed. Use the server-supplied unread count when present, otherwise
+      // a neutral badge/dot. The app window reconciles the exact number on
+      // its next poll. Never let a badging failure drop the notification.
+      try {
+        if ('setAppBadge' in navigator) {
+          const n = typeof data.badge_count === 'number' ? data.badge_count : undefined;
+          await navigator.setAppBadge(n);
+        }
+      } catch (_) {
+        /* badging unsupported — ignore */
+      }
+    })()
+  );
 });
 
 // Focus an existing CertDax window (navigating it to the deep link) or

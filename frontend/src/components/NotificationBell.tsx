@@ -3,7 +3,7 @@ import { Bell, CheckCheck, ShieldCheck, AlertTriangle, XCircle, Info, X, BellRin
 import { formatDistanceToNow } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
-import { subscribeToPush } from '../services/push';
+import { subscribeToPush, setAppBadge } from '../services/push';
 import type { Notification } from '../types';
 
 const POLL_INTERVAL = 10_000;
@@ -131,6 +131,13 @@ export default function NotificationBell() {
     const interval = setInterval(fetchUnreadCount, POLL_INTERVAL);
     return () => clearInterval(interval);
   }, [fetchUnreadCount]);
+
+  // Mirror the unread count onto the installed app icon (Badging API). Covers
+  // the app being open or backgrounded; the service worker handles the badge
+  // while the app is fully closed.
+  useEffect(() => {
+    setAppBadge(unreadCount);
+  }, [unreadCount]);
 
   useEffect(() => {
     if (open) fetchNotifications();
