@@ -16,6 +16,30 @@ interface PdfViewerProps {
  * is loaded lazily so it only ships in this route's chunk, and eval is
  * disabled to stay within the app's strict CSP (no 'unsafe-eval').
  */
+
+// Load the pdf.js worker through Vite's `?worker` import instead of pointing
+// `workerSrc` at a standalone `.mjs` URL. Vite bundles the worker as a hashed
+// asset and generates the instantiation code itself, so we hand pdf.js a ready
+// Worker via `workerPort`. This sidesteps the fragile chain that previously
+// broke in-browser rendering in production — the worker no longer depends on
+// the server returning the exact JS MIME type for `.mjs`, on the service
+// worker not intercepting it, or on an upstream reverse proxy / cache leaving
+// the module response untouched. The worker is created once and reused.
+let pdfjsModulePromise: Promise<typeof import('pdfjs-dist')> | null = null;
+
+async function loadPdfjs() {
+  if (!pdfjsModulePromise) {
+    pdfjsModulePromise = (async () => {
+      const pdfjs = await import('pdfjs-dist');
+      const PdfWorker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?worker'))
+        .default;
+      pdfjs.GlobalWorkerOptions.workerPort = new PdfWorker();
+      return pdfjs;
+    })();
+  }
+  return pdfjsModulePromise;
+}
+
 export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -27,9 +51,7 @@ export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewe
     async function render() {
       setStatus('loading');
       try {
-        const pdfjs = await import('pdfjs-dist');
-        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        const pdfjs = await loadPdfjs();
 
         const loadingTask = pdfjs.getDocument({ url });
         const pdf = await loadingTask.promise;
