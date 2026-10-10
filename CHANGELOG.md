@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.11 — 2026-10-10
+
+### 🐛 Fixes
+- fix(update): keep the self-update modal open until the job finishes (90f40d8)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.10...v6.2.11)
+
+---
+
+
 ## v6.2.10 — 2026-10-10
 
 ### ✨ Features
