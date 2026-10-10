@@ -88,6 +88,11 @@ export default function Layout() {
     log?: string[];
     error?: string;
   } | null>(null);
+  // Mirror of updateJob for the health-reconnect effect (which only closes
+  // over state once). Lets that effect know whether an in-UI self-update is
+  // active so it doesn't reload the page out from under the progress modal.
+  const updateJobRef = useRef(updateJob);
+  useEffect(() => { updateJobRef.current = updateJob; }, [updateJob]);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -124,7 +129,13 @@ export default function Layout() {
               .then(d => {
                 setAppVersion(current => {
                   if (current && d.version && current !== d.version) {
-                    window.location.reload();
+                    // Don't reload while an in-UI self-update is running or has
+                    // just succeeded — the update modal owns the reload so its
+                    // live output stays visible until it finishes.
+                    const job = updateJobRef.current?.state;
+                    if (job !== 'running' && job !== 'success') {
+                      window.location.reload();
+                    }
                   }
                   return d.version;
                 });
