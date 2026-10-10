@@ -108,7 +108,8 @@ export default function NotificationBell() {
               if ('Notification' in window && window.Notification.permission === 'granted') {
                 new window.Notification(notif.title, {
                   body: notif.message,
-                  icon: '/favicon.ico',
+                  icon: '/icon-192.png',
+                  badge: '/badge-96.png',
                   tag: `certdax-${notif.id}`,
                 });
               }
