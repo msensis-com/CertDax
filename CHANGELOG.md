@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.9 — 2026-10-10
+
+### ✨ Features
+- feat(pwa): badge the app icon with the unread notification count (d06fa9a)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.8...v6.2.9)
+
+---
+
+
 ## v6.2.8 — 2026-10-10
 
 ### ✨ Features
