@@ -172,9 +172,13 @@ make snapshot                               # full hot backup -> backups/<stamp>
 make restore FILE=backups/<stamp>.tar FORCE=1   # DESTRUCTIVE rollback
 ```
 
-**One-click updates from the web UI (opt-in).** Start the stack with the
-`updater` profile and set `UPDATER_URL` / `UPDATER_TOKEN` (see `.env.example`)
-to let admins apply the latest signed release from the dashboard — the "update
+**One-click updates from the web UI (opt-in).** The easiest way to turn this
+on is `./bootstrap.sh`: when it detects Docker Compose it offers to enable
+one-click self-update and generates the shared token for you (writing
+`COMPOSE_PROFILES=updater` / `UPDATER_URL` / `UPDATER_TOKEN` into `.env`). To
+enable it by hand instead, start the stack with the `updater` profile and set
+`UPDATER_URL` / `UPDATER_TOKEN` (see `.env.example`). Either way admins can then
+apply the latest signed release from the dashboard — the "update
 available" badge opens a modal with the release notes and an **Update now**
 button. The update is delegated to an isolated `certdax-updater` helper that
 takes a full snapshot (rollback with `make restore`), cosign-verifies, pulls

@@ -74,6 +74,9 @@ STREAM_PROXY_ENABLED="false"
 STREAM_PROXY_TRUSTED_IPS=""
 STREAM_PROXY_BIND=""
 ACME_RESOLVER_IP=""
+ENABLE_UPDATER="false"
+UPDATER_URL=""
+UPDATER_TOKEN=""
 
 if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
   echo
@@ -220,6 +223,41 @@ if [ -t 0 ] && [ -t 1 ] && [ "${NON_INTERACTIVE:-0}" != "1" ]; then
     echo "Could not enumerate interfaces (ip/ifconfig missing). Skipping;"
     echo "set CERTDAX_ACME_RESOLVER_IP manually in .env."
   fi
+
+  # ── One-click self-update (docker-compose only) ───────────────────
+  # Enabling self-update normally means hand-editing .env to set
+  # UPDATER_URL/UPDATER_TOKEN and the `updater` compose profile. When
+  # Docker Compose is present on this host we detect it and let the
+  # operator opt in with a single keypress — the shared token is
+  # generated here so nothing has to be produced by hand.
+  if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+    echo
+    echo "Docker Compose detected. CertDax can expose a one-click"
+    echo "\"Update now\" button in the web UI that cosign-verifies, pulls"
+    echo "and recreates the app containers through an isolated helper"
+    echo "(certdax-updater). The helper stays on the internal network"
+    echo "and needs a shared token, which this wizard generates for you."
+    printf 'Enable one-click self-update? [y/N]: '
+    read -r reply
+    case "$reply" in
+      y|Y|yes|YES)
+        ENABLE_UPDATER="true"
+        UPDATER_URL="http://certdax-updater:9000"
+        UPDATER_TOKEN=$(gen_token 32)
+        echo
+        echo "Configured:"
+        echo "  One-click self-update: enabled (compose profile 'updater')"
+        echo "  Helper URL:            ${UPDATER_URL}"
+        echo "  Shared token:          generated and stored in .env"
+        echo "  A plain 'docker compose up -d' keeps the helper running."
+        echo
+        ;;
+      *)
+        echo "Skipping self-update; enable it later by uncommenting the"
+        echo "COMPOSE_PROFILES / UPDATER_* lines in .env."
+        ;;
+    esac
+  fi
 fi
 
 if [ -f "$TARGET" ]; then
@@ -242,6 +280,9 @@ INSTALL_BOOTSTRAP_URL_ESC=$(escape "$INSTALL_BOOTSTRAP_URL")
 STREAM_PROXY_ENABLED_ESC=$(escape "$STREAM_PROXY_ENABLED")
 STREAM_PROXY_TRUSTED_IPS_ESC=$(escape "$STREAM_PROXY_TRUSTED_IPS")
 STREAM_PROXY_BIND_ESC=$(escape "$STREAM_PROXY_BIND")
+ENABLE_UPDATER_ESC=$(escape "$ENABLE_UPDATER")
+UPDATER_URL_ESC=$(escape "$UPDATER_URL")
+UPDATER_TOKEN_ESC=$(escape "$UPDATER_TOKEN")
 
 awk \
   -v sk="$SECRET_KEY_ESC" \
@@ -255,6 +296,9 @@ awk \
   -v spt="$STREAM_PROXY_TRUSTED_IPS_ESC" \
   -v spb="$STREAM_PROXY_BIND_ESC" \
   -v arip="$(escape "$ACME_RESOLVER_IP")" \
+  -v eu="$ENABLE_UPDATER_ESC" \
+  -v uurl="$UPDATER_URL_ESC" \
+  -v utok="$UPDATER_TOKEN_ESC" \
   '
   /^SECRET_KEY=/             { print "SECRET_KEY=" sk; next }
   /^DB_PASSWORD=/            { print "DB_PASSWORD=" dbp; next }
@@ -268,6 +312,12 @@ awk \
   /^# *STREAM_PROXY_BIND=/   { if (spb != "") print "STREAM_PROXY_BIND=" spb; else print; next }
   /^STREAM_PROXY_BIND=/      { if (spb != "") print "STREAM_PROXY_BIND=" spb; else print; next }
   /^CERTDAX_ACME_RESOLVER_IP=/ { print "CERTDAX_ACME_RESOLVER_IP=" arip; next }
+  /^# *COMPOSE_PROFILES=updater/ { if (eu=="true") print "COMPOSE_PROFILES=updater"; else print; next }
+  /^COMPOSE_PROFILES=/         { if (eu=="true") print "COMPOSE_PROFILES=updater"; else print; next }
+  /^# *UPDATER_URL=/           { if (eu=="true") print "UPDATER_URL=" uurl; else print; next }
+  /^UPDATER_URL=/              { if (eu=="true") print "UPDATER_URL=" uurl; else print; next }
+  /^# *UPDATER_TOKEN=/         { if (eu=="true") print "UPDATER_TOKEN=" utok; else print; next }
+  /^UPDATER_TOKEN=/            { if (eu=="true") print "UPDATER_TOKEN=" utok; else print; next }
   { print }
   ' "$EXAMPLE" > "$TARGET"
 
