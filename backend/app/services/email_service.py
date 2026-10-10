@@ -1,3 +1,4 @@
+import html
 import json
 import logging
 import re
@@ -15,6 +16,49 @@ from app.models.user import User
 from app.services import secret_store
 
 logger = logging.getLogger(__name__)
+
+# Dashboard route prefixes per notification resource type, used to turn a
+# certificate / self-signed domain in an email into a deep-link to the item.
+_RESOURCE_PATHS = {
+    "certificates": "/certificates",
+    "certificate": "/certificates",
+    "self_signed": "/self-signed",
+    "selfsigned": "/self-signed",
+}
+
+
+def _dashboard_base_url(db) -> str:
+    """Resolve the public dashboard URL for absolute links in emails.
+
+    Prefers the Setup-wizard "Public URL" (``app_settings.api_base_url``), then
+    the ``API_BASE_URL`` / ``FRONTEND_URL`` env vars. Returns "" when none is
+    configured, in which case callers fall back to plain (non-linked) text.
+    """
+    from app.config import settings
+    from app.models.app_settings import AppSettings
+
+    try:
+        cfg = db.query(AppSettings).first()
+        if cfg and cfg.api_base_url:
+            return cfg.api_base_url.rstrip("/")
+    except Exception:
+        pass
+    return (settings.API_BASE_URL or settings.FRONTEND_URL or "").rstrip("/")
+
+
+def _item_url(resource_type: str, resource_id: int | None) -> str:
+    """Absolute dashboard URL to a certificate / self-signed item, or ""."""
+    if not resource_id:
+        return ""
+    path = _RESOURCE_PATHS.get(resource_type)
+    if not path:
+        return ""
+    db = SessionLocal()
+    try:
+        base = _dashboard_base_url(db)
+    finally:
+        db.close()
+    return f"{base}{path}/{resource_id}" if base else ""
 
 
 def send_email(
@@ -295,6 +339,23 @@ def _render_template(template_key: str, variables: dict[str, str]) -> tuple[str,
     finally:
         db.close()
 
+    # Derive a clickable {{common_name_link}}: an <a> to the item when an
+    # absolute item_url is available, otherwise the escaped plain domain. This
+    # keeps the templates' Domain row linkable without breaking contexts (e.g.
+    # the subject) that still use the plain {{common_name}}.
+    if "common_name" in variables:
+        cn = html.escape(str(variables.get("common_name", "")))
+        item_url = str(variables.get("item_url", "") or "").strip()
+        if item_url:
+            safe_url = html.escape(item_url, quote=True)
+            link = (
+                f'<a href="{safe_url}" style="color: #10b981; font-weight: 600; '
+                f'text-decoration: none;">{cn}</a>'
+            )
+        else:
+            link = cn
+        variables = {**variables, "common_name_link": link}
+
     # Replace {{variable}} placeholders — only allow known variable names
     def _replace(text: str) -> str:
         def _sub(match: re.Match) -> str:
@@ -350,11 +411,13 @@ def notify_certificate_requested(
     common_name: str,
     requested_by: str,
     requested_at: str = "",
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("certificate_requested", {
         "common_name": common_name,
         "requested_by": requested_by,
         "requested_at": requested_at,
+        "item_url": _item_url("certificates", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_requested")
 
@@ -365,12 +428,14 @@ def notify_certificate_issued(
     expires_at: str,
     issued_by: str = "",
     issued_at: str = "",
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("certificate_issued", {
         "common_name": common_name,
         "expires_at": expires_at,
         "issued_by": issued_by,
         "issued_at": issued_at,
+        "item_url": _item_url("certificates", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_issued")
 
@@ -382,6 +447,7 @@ def notify_certificate_renewed(
     renewed_by: str = "",
     renewed_at: str = "",
     validity_days: int | str = "",
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("certificate_renewed", {
         "common_name": common_name,
@@ -389,6 +455,7 @@ def notify_certificate_renewed(
         "renewed_by": renewed_by,
         "renewed_at": renewed_at,
         "validity_days": str(validity_days),
+        "item_url": _item_url("certificates", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_renewed")
 
@@ -407,10 +474,12 @@ def notify_certificate_error(
     group_id: int | None,
     common_name: str,
     error_message: str,
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("certificate_error", {
         "common_name": common_name,
         "error_message": error_message,
+        "item_url": _item_url("certificates", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_error")
 
@@ -418,9 +487,11 @@ def notify_certificate_error(
 def notify_certificate_expired(
     group_id: int | None,
     common_name: str,
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("certificate_expired", {
         "common_name": common_name,
+        "item_url": _item_url("certificates", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="certificates", template_key="certificate_expired")
 
@@ -430,11 +501,13 @@ def notify_selfsigned_created(
     common_name: str,
     created_by: str,
     created_at: str = "",
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("selfsigned_created", {
         "common_name": common_name,
         "created_by": created_by,
         "created_at": created_at,
+        "item_url": _item_url("self_signed", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_created")
 
@@ -442,9 +515,11 @@ def notify_selfsigned_created(
 def notify_selfsigned_expired(
     group_id: int | None,
     common_name: str,
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("selfsigned_expired", {
         "common_name": common_name,
+        "item_url": _item_url("self_signed", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_expired")
 
@@ -455,12 +530,14 @@ def notify_selfsigned_renewed(
     renewed_by: str = "",
     renewed_at: str = "",
     validity_days: int | str = "",
+    resource_id: int | None = None,
 ):
     subject, body_html = _render_template("selfsigned_renewed", {
         "common_name": common_name,
         "renewed_by": renewed_by,
         "renewed_at": renewed_at,
         "validity_days": str(validity_days),
+        "item_url": _item_url("self_signed", resource_id),
     })
     _send_notification(group_id, subject, body_html, resource_type="self_signed", template_key="selfsigned_renewed")
 

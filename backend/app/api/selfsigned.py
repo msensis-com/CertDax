@@ -574,6 +574,7 @@ def create_self_signed(
         common_name=record.common_name,
         created_by=user.display_name or user.username,
         created_at=format_now(),
+        resource_id=record.id,
     )
     create_notification(
         group_id=user.group_id,
@@ -889,6 +890,7 @@ def renew_self_signed(
         renewed_by=user.display_name or user.username,
         renewed_at=format_now(),
         validity_days=effective_days,
+        resource_id=cert.id,
     )
     create_notification(
         group_id=cert.group_id,

@@ -370,21 +370,21 @@ def list_timezones(admin: User = Depends(require_admin)):
 # Available variables per template (shown in UI for reference)
 _TEMPLATE_VARIABLES: dict[str, list[str]] = {
     "password_reset": ["username", "reset_url"],
-    "certificate_requested": ["common_name", "requested_by", "requested_at"],
-    "certificate_issued": ["common_name", "expires_at", "issued_by", "issued_at"],
-    "certificate_renewed": ["common_name", "expires_at", "renewed_by", "renewed_at", "validity_days"],
-    "certificate_revoked": ["common_name"],
-    "certificate_error": ["common_name", "error_message"],
-    "certificate_expired": ["common_name"],
-    "certificate_deleted": ["common_name", "deleted_by", "deleted_at"],
-    "selfsigned_created": ["common_name", "created_by", "created_at"],
-    "selfsigned_renewed": ["common_name", "renewed_by", "renewed_at", "validity_days"],
-    "selfsigned_expired": ["common_name"],
-    "selfsigned_deleted": ["common_name", "deleted_by", "deleted_at"],
+    "certificate_requested": ["common_name", "common_name_link", "requested_by", "requested_at"],
+    "certificate_issued": ["common_name", "common_name_link", "expires_at", "issued_by", "issued_at"],
+    "certificate_renewed": ["common_name", "common_name_link", "expires_at", "renewed_by", "renewed_at", "validity_days"],
+    "certificate_revoked": ["common_name", "common_name_link"],
+    "certificate_error": ["common_name", "common_name_link", "error_message"],
+    "certificate_expired": ["common_name", "common_name_link"],
+    "certificate_deleted": ["common_name", "common_name_link", "deleted_by", "deleted_at"],
+    "selfsigned_created": ["common_name", "common_name_link", "created_by", "created_at"],
+    "selfsigned_renewed": ["common_name", "common_name_link", "renewed_by", "renewed_at", "validity_days"],
+    "selfsigned_expired": ["common_name", "common_name_link"],
+    "selfsigned_deleted": ["common_name", "common_name_link", "deleted_by", "deleted_at"],
     "operator_outdated": ["operator_name", "operator_version", "current_version"],
     "new_version_available": ["current_version", "latest_version", "release_url"],
-    "deployment_succeeded": ["common_name", "target_name", "target_type", "deployed_at"],
-    "deployment_failed": ["common_name", "target_name", "target_type", "error_message", "failed_at"],
+    "deployment_succeeded": ["common_name", "common_name_link", "target_name", "target_type", "deployed_at"],
+    "deployment_failed": ["common_name", "common_name_link", "target_name", "target_type", "error_message", "failed_at"],
 }
 
 
@@ -412,7 +412,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p>A new SSL certificate has been requested:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Requested by</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{requested_by}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Requested at</td>'
@@ -426,7 +426,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p>An SSL certificate has been successfully issued:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Expires at</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{expires_at}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Issued by</td>'
@@ -442,7 +442,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p>An SSL certificate has been renewed:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Validity</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{validity_days}} days</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">New expiry date</td>'
@@ -460,7 +460,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #dc2626;">An SSL certificate has been revoked:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '</table>'
             ),
         },
@@ -470,7 +470,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #dc2626;">An error occurred with a certificate:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Error message</td>'
                 '  <td style="padding: 8px 0; color: #dc2626;">{{error_message}}</td></tr>'
                 '</table>'
@@ -482,7 +482,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #f59e0b;">An SSL certificate has expired:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '</table>'
                 '<p style="font-size: 14px;">Please renew this certificate as soon as possible.</p>'
             ),
@@ -493,7 +493,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #dc2626;">An SSL certificate has been deleted:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Deleted by</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{deleted_by}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Deleted at</td>'
@@ -507,7 +507,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p>A new self-signed certificate has been created:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Created by</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{created_by}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Created at</td>'
@@ -521,7 +521,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p>A self-signed certificate has been renewed:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Validity</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{validity_days}} days</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Renewed by</td>'
@@ -537,7 +537,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #dc2626;">A self-signed certificate has expired:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '</table>'
             ),
         },
@@ -547,7 +547,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #dc2626;">A self-signed certificate has been deleted:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Deleted by</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{deleted_by}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Deleted at</td>'
@@ -589,7 +589,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p>A certificate has been successfully deployed to a target:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Target</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{target_name}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Target type</td>'
@@ -605,7 +605,7 @@ def _default_templates() -> dict[str, dict]:
                 '<p style="color: #dc2626;">A certificate deployment to a target has failed:</p>'
                 '<table style="width: 100%; border-collapse: collapse;">'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Domain</td>'
-                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name}}</td></tr>'
+                '  <td style="padding: 8px 0; font-weight: 600;">{{common_name_link}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Target</td>'
                 '  <td style="padding: 8px 0; font-weight: 600;">{{target_name}}</td></tr>'
                 '  <tr><td style="padding: 8px 0; color: #64748b;">Target type</td>'
