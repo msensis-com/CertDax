@@ -4,6 +4,7 @@ import { Lock, LogIn, ShieldCheck, KeyRound, Fingerprint } from 'lucide-react';
 import { startAuthentication } from '@simplewebauthn/browser';
 import api from '../services/api';
 import { scheduleSessionExpiry } from '../services/session';
+import { takeRedirect } from '../services/postLoginRedirect';
 
 type TotpStage = 'none' | 'verify' | 'setup';
 
@@ -55,7 +56,7 @@ export default function Login() {
     if (token) {
       localStorage.setItem('token', token);
       scheduleSessionExpiry();
-      navigate('/', { replace: true });
+      navigate(takeRedirect() || '/', { replace: true });
       return;
     }
 
@@ -118,7 +119,7 @@ export default function Login() {
 
       localStorage.setItem('token', data.access_token);
       scheduleSessionExpiry();
-      navigate('/');
+      navigate(takeRedirect() || '/');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { detail?: string } } };
@@ -147,7 +148,7 @@ export default function Login() {
       );
       localStorage.setItem('token', data.access_token);
       scheduleSessionExpiry();
-      navigate('/');
+      navigate(takeRedirect() || '/');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'response' in err) {
         const axiosErr = err as { response?: { data?: { detail?: string } } };
@@ -174,7 +175,7 @@ export default function Login() {
       );
       localStorage.setItem('token', data.access_token);
       scheduleSessionExpiry();
-      navigate('/');
+      navigate(takeRedirect() || '/');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'NotAllowedError') {
         setTotpError('Passkey sign-in was cancelled.');
@@ -201,7 +202,7 @@ export default function Login() {
       );
       localStorage.setItem('token', data.access_token);
       scheduleSessionExpiry();
-      navigate('/');
+      navigate(takeRedirect() || '/');
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'NotAllowedError') {
         setError('Passkey sign-in was cancelled or no passkey was available.');

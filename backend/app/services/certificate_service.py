@@ -355,6 +355,7 @@ async def process_certificate_request(cert_id: int):
                     renewed_by=_username,
                     renewed_at=_now,
                     validity_days=_validity_days,
+                    resource_id=cert.id,
                 )
             else:
                 from app.services.email_service import notify_certificate_issued
@@ -364,6 +365,7 @@ async def process_certificate_request(cert_id: int):
                     expires_at=expires_at.strftime("%Y-%m-%d") if expires_at else "Unknown",
                     issued_by=_username,
                     issued_at=_now,
+                    resource_id=cert.id,
                 )
 
             logger.info(f"Certificate {cert_id} issued successfully for {domains}")

@@ -1,7 +1,8 @@
-import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useState, lazy, Suspense } from 'react';
 import api from './services/api';
 import { scheduleSessionExpiry } from './services/session';
+import { stashRedirect } from './services/postLoginRedirect';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
@@ -60,6 +61,7 @@ function StartingUpScreen() {
 
 function ProtectedRoute() {
   const token = localStorage.getItem('token');
+  const location = useLocation();
   const [checking, setChecking] = useState(true);
   const [starting, setStarting] = useState(false);
   const [redirect, setRedirect] = useState<string | null>(null);
@@ -76,6 +78,9 @@ function ProtectedRoute() {
             localStorage.removeItem('token');
             setRedirect('/setup');
           } else if (!token) {
+            // Remember where the user was headed (e.g. a notification
+            // deep-link) so login can return them there.
+            stashRedirect(location.pathname + location.search);
             setRedirect('/login');
           }
           setChecking(false);
@@ -87,7 +92,7 @@ function ProtectedRoute() {
         });
     };
     check();
-  }, [token]);
+  }, [token, location.pathname, location.search]);
 
   if (checking) return starting ? <StartingUpScreen /> : null;
   if (redirect) return <Navigate to={redirect} replace />;

@@ -277,6 +277,7 @@ def _do_check_expired():
             notify_certificate_expired(
                 group_id=cert.group_id,
                 common_name=cert.common_name,
+                resource_id=cert.id,
             )
 
             from app.services.notification_service import create_notification
@@ -307,6 +308,7 @@ def _do_check_expired():
             notify_selfsigned_expired(
                 group_id=cert.group_id,
                 common_name=cert.common_name,
+                resource_id=cert.id,
             )
 
             from app.services.notification_service import create_notification
@@ -436,6 +438,7 @@ def _auto_renew_selfsigned(db, cert):
             renewed_by="System (auto-renewal)",
             renewed_at=format_now(),
             validity_days=cert.validity_days,
+            resource_id=cert.id,
         )
 
         from app.services.notification_service import create_notification
