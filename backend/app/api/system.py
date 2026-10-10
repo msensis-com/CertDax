@@ -10,6 +10,8 @@ upgrade path and never set these.
 """
 from __future__ import annotations
 
+import os
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -29,6 +31,48 @@ DEFAULT_RETENTION_KEEP = 7
 
 def _enabled() -> bool:
     return bool(settings.UPDATER_URL and settings.UPDATER_TOKEN)
+
+
+def _is_docker() -> bool:
+    """Best-effort detection of a Docker / container runtime.
+
+    ``/.dockerenv`` is created by the Docker engine in every container and is
+    the most reliable signal for compose deployments; the cgroup check is a
+    fallback for setups where that file is absent.
+    """
+    if os.path.exists("/.dockerenv"):
+        return True
+    try:
+        with open("/proc/1/cgroup", "rt", encoding="utf-8") as fh:
+            return any(("docker" in line or "containerd" in line) for line in fh)
+    except OSError:
+        return False
+
+
+def self_update_environment() -> dict[str, object]:
+    """Summarise one-click self-update availability for the setup wizard.
+
+    Returns booleans only (safe to expose during first-run setup):
+
+    * ``is_docker``  — running under Docker/compose, where the updater applies.
+    * ``enabled``    — backend is wired to the certdax-updater helper
+      (``UPDATER_URL`` + ``UPDATER_TOKEN`` set via the ``updater`` profile).
+    * ``reachable``  — quick health probe of that helper when enabled; ``None``
+      when the feature is not configured.
+    """
+    enabled = _enabled()
+    reachable: bool | None = None
+    if enabled:
+        try:
+            with httpx.Client(timeout=2.0) as client:
+                resp = client.get(
+                    f"{settings.UPDATER_URL.rstrip('/')}/status",
+                    headers=_auth_headers(),
+                )
+                reachable = resp.status_code < 500
+        except httpx.HTTPError:
+            reachable = False
+    return {"is_docker": _is_docker(), "enabled": enabled, "reachable": reachable}
 
 
 def _auth_headers() -> dict[str, str]:

@@ -49,7 +49,9 @@ def setup_status(db: Session = Depends(get_db)):
     }
     if not has_users:
         from zoneinfo import available_timezones
+        from app.api.system import self_update_environment
         resp["timezones"] = sorted(available_timezones())
+        resp["self_update"] = self_update_environment()
     return resp
 
 
