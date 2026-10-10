@@ -1,5 +1,20 @@
 # Changelog
 
+## v6.2.12 — 2026-10-10
+
+### ✨ Features
+- feat(pwa): make push notifications alerting (vibrate) to help smartwatch bridging (38de675)
+- feat(pdf): cap preview width, centre it, and add zoom controls (a0ab576)
+
+### 🐛 Fixes
+- fix(audit): render audit-log & OpenBao PDF previews with PdfViewer (1c8d5dc)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.11...v6.2.12)
+
+---
+
+
 ## v6.2.11 — 2026-10-10
 
 ### 🐛 Fixes
