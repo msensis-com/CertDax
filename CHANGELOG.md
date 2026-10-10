@@ -1,5 +1,23 @@
 # Changelog
 
+## v6.2.10 — 2026-10-10
+
+### ✨ Features
+- feat(notifications): make the domain in notification emails a deep-link (3966d8b)
+- feat(notifications): land on the deep-linked item after logging in (2139ddc)
+- feat(notifications): add a "send test notification" push diagnostic (c19d842)
+
+### 🐛 Fixes
+- fix(pwa): regenerate app icons from the lock vector (clean shackle) (8b93850)
+- fix(pwa): render the notification badge from the lock vector (no seam) (6f270d7)
+- fix(pwa): use a monochrome badge icon so notifications show the lock, not a white square (8e3eb13)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.9...v6.2.10)
+
+---
+
+
 ## v6.2.9 — 2026-10-10
 
 ### ✨ Features
