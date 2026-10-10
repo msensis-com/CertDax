@@ -60,3 +60,6 @@ certdax-recovery-*.json
 # ─── OS ───────────────────────────────────────────────────────────────
 *.log
 *.pid
+
+# ─── Local agent memory (not shared) ──────────────────────────────────
+AGENTS.md
