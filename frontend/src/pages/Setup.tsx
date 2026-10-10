@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lock, User, Mail, ChevronRight, ChevronLeft, Check, Rocket, Globe } from 'lucide-react';
+import { Lock, User, Mail, ChevronRight, ChevronLeft, Check, Rocket, Globe, RefreshCw, AlertTriangle } from 'lucide-react';
 import api from '../services/api';
 import { scheduleSessionExpiry } from '../services/session';
 
-type Step = 'welcome' | 'domain' | 'admin' | 'smtp' | 'complete';
+type Step = 'welcome' | 'domain' | 'admin' | 'smtp' | 'updates' | 'complete';
+
+type SelfUpdateEnv = { is_docker: boolean; enabled: boolean; reachable: boolean | null };
 
 export default function Setup() {
   const navigate = useNavigate();
@@ -44,10 +46,14 @@ export default function Setup() {
   const [tzFilter, setTzFilter] = useState('');
   const [apiBaseUrlFromEnv, setApiBaseUrlFromEnv] = useState(false);
 
+  // One-click self-update environment (detected server-side during setup).
+  const [selfUpdate, setSelfUpdate] = useState<SelfUpdateEnv | null>(null);
+
   useEffect(() => {
     api.get('/setup/status').then(({ data }) => {
       setApiBaseUrlFromEnv(!!data.api_base_url_from_env);
       if (data.timezones) setTimezones(data.timezones);
+      if (data.self_update) setSelfUpdate(data.self_update as SelfUpdateEnv);
     }).catch(() => {});
     // Try to detect browser timezone as default
     try {
@@ -56,7 +62,7 @@ export default function Setup() {
     } catch {}
   }, []);
 
-  const steps: Step[] = ['welcome', 'domain', 'admin', 'smtp', 'complete'];
+  const steps: Step[] = ['welcome', 'domain', 'admin', 'smtp', 'updates', 'complete'];
   const stepIndex = steps.indexOf(step);
 
   const handleComplete = async () => {
@@ -120,7 +126,7 @@ export default function Setup() {
         {/* Progress bar */}
         {step !== 'complete' && (
           <div className="flex items-center justify-center gap-2 mb-8">
-            {['Welcome', 'Domain', 'Account', 'Settings', 'Done'].map((label, i) => (
+            {['Welcome', 'Domain', 'Account', 'Settings', 'Updates', 'Done'].map((label, i) => (
               <div key={label} className="flex items-center gap-2">
                 <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
                   i < stepIndex ? 'bg-emerald-500 text-white' :
@@ -132,7 +138,7 @@ export default function Setup() {
                 <span className={`text-xs hidden sm:block ${i <= stepIndex ? 'text-emerald-400' : 'text-slate-500'}`}>
                   {label}
                 </span>
-                {i < 4 && <div className={`w-8 h-0.5 ${i < stepIndex ? 'bg-emerald-500' : 'bg-slate-700'}`} />}
+                {i < 5 && <div className={`w-8 h-0.5 ${i < stepIndex ? 'bg-emerald-500' : 'bg-slate-700'}`} />}
               </div>
             ))}
           </div>
@@ -530,8 +536,110 @@ export default function Setup() {
                   Back
                 </button>
                 <button
-                  onClick={handleComplete}
+                  onClick={() => { setError(''); setStep('updates'); }}
                   disabled={!canProceedSmtp || loading}
+                  className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 text-white py-2.5 rounded-lg hover:bg-emerald-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Continue
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* Step: One-click self-update */}
+          {step === 'updates' && (
+            <>
+              <h2 className="text-xl font-semibold text-slate-900 mb-1">
+                One-click updates
+              </h2>
+              <p className="text-sm text-slate-500 mb-6">
+                Apply signed CertDax releases straight from the dashboard — no SSH required.
+              </p>
+
+              {(() => {
+                const su = selfUpdate;
+                if (su && su.enabled && su.reachable) {
+                  return (
+                    <div className="flex items-start gap-3 bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
+                      <Check className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="text-sm text-slate-700">
+                        <p className="font-medium text-emerald-800">One-click self-update is active.</p>
+                        <p className="mt-1">
+                          When a newer release is published you'll see an <strong>Update now</strong> button
+                          in the dashboard. It takes a full snapshot, verifies the signature, then pulls and
+                          recreates the CertDax containers.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                if (su && su.enabled && !su.reachable) {
+                  return (
+                    <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
+                      <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                      <div className="text-sm text-slate-700">
+                        <p className="font-medium text-amber-800">Self-update is configured but the helper isn't responding yet.</p>
+                        <p className="mt-1">
+                          Make sure the stack was started with the <code className="bg-amber-100 px-1 rounded">updater</code> profile:
+                        </p>
+                        <pre className="mt-2 bg-slate-900 text-slate-100 text-xs rounded-md p-3 overflow-x-auto">docker compose --profile updater up -d</pre>
+                      </div>
+                    </div>
+                  );
+                }
+                if (su && su.is_docker && !su.enabled) {
+                  return (
+                    <div className="flex items-start gap-3 bg-sky-50 border border-sky-200 rounded-lg px-4 py-3">
+                      <RefreshCw className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+                      <div className="text-sm text-slate-700">
+                        <p className="font-medium text-sky-800">Docker Compose detected — one-click updates aren't enabled yet.</p>
+                        <p className="mt-1">
+                          The easiest way is to re-run the setup helper, which offers to turn this on and
+                          generates the shared token for you:
+                        </p>
+                        <pre className="mt-2 bg-slate-900 text-slate-100 text-xs rounded-md p-3 overflow-x-auto">./bootstrap.sh --force</pre>
+                        <p className="mt-2">
+                          Or enable it by hand in <code className="bg-sky-100 px-1 rounded">.env</code> and restart:
+                        </p>
+                        <pre className="mt-2 bg-slate-900 text-slate-100 text-xs rounded-md p-3 overflow-x-auto">{`COMPOSE_PROFILES=updater
+UPDATER_URL=http://certdax-updater:9000
+UPDATER_TOKEN=$(openssl rand -hex 32)
+
+docker compose up -d`}</pre>
+                        <p className="mt-2 text-slate-500">
+                          You can finish setup now and enable this at any time — nothing here is required.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="flex items-start gap-3 bg-slate-50 border border-slate-200 rounded-lg px-4 py-3">
+                    <RefreshCw className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
+                    <div className="text-sm text-slate-700">
+                      <p className="font-medium text-slate-800">One-click updates aren't available for this deployment.</p>
+                      <p className="mt-1">
+                        This install doesn't look container-based, so keep using your platform's upgrade
+                        path — Helm for Kubernetes, or <code className="bg-slate-100 px-1 rounded">make upgrade</code> on
+                        a compose host.
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="flex gap-3 mt-8">
+                <button
+                  onClick={() => { setError(''); setStep('smtp'); }}
+                  className="flex items-center justify-center gap-1 px-4 py-2.5 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition-colors font-medium"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  Back
+                </button>
+                <button
+                  onClick={handleComplete}
+                  disabled={loading}
                   className="flex-1 flex items-center justify-center gap-2 bg-emerald-500 text-white py-2.5 rounded-lg hover:bg-emerald-600 transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {loading ? 'Working...' : 'Complete installation'}
