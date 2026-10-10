@@ -3,6 +3,7 @@ import { Bell, CheckCheck, ShieldCheck, AlertTriangle, XCircle, Info, X, BellRin
 import { formatDistanceToNow } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
+import { subscribeToPush } from '../services/push';
 import type { Notification } from '../types';
 
 const POLL_INTERVAL = 10_000;
@@ -49,11 +50,20 @@ export default function NotificationBell() {
     }
   }, []);
 
+  // If the user already granted notifications, make sure this browser is
+  // (still) registered for Web Push on the server. Idempotent + silent.
+  useEffect(() => {
+    if ('Notification' in window && window.Notification.permission === 'granted') {
+      subscribeToPush();
+    }
+  }, []);
+
   const handleAllowNotifications = () => {
     if ('Notification' in window) {
-      window.Notification.requestPermission().then(() => {
+      window.Notification.requestPermission().then((result) => {
         setShowPermissionPrompt(false);
         localStorage.setItem('certdax-notif-prompt-choice', 'allowed');
+        if (result === 'granted') subscribeToPush();
       });
     }
   };

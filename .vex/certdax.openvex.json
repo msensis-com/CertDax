@@ -3,8 +3,8 @@
   "@id": "https://cve.certdax.com/vex/certdax-images",
   "author": "CertDax Security",
   "role": "Project Maintainer",
-  "timestamp": "2026-08-09T00:00:00Z",
-  "version": 2,
+  "timestamp": "2026-10-07T00:00:00Z",
+  "version": 3,
   "tooling": "Manual reachability review of CertDax container images",
   "statements": [
     {
@@ -199,6 +199,18 @@
       "status": "not_affected",
       "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
       "impact_statement": "osslsigncode only signs CertDax agent binaries that are built by our own CI pipeline. No user-supplied or otherwise untrusted PE input is ever passed to osslsigncode, so the malicious-input code path is not reachable."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-85394",
+        "@id": "https://nvd.nist.gov/vuln/detail/CVE-2026-85394"
+      },
+      "products": [
+        { "@id": "pkg:pypi/python-jose" }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "The backend verifies JWTs with HS256 (symmetric HMAC) and a secret key only — no asymmetric/public key is ever used as a verification key, and every jwt.decode call explicitly restricts algorithms to a single configured value (algorithms=[settings.JWT_ALGORITHM]). The algorithm-confusion vector (forging HS256 tokens with a DER-encoded public key as the HMAC secret when algorithms are unrestricted) is therefore not reachable. The OIDC flow uses get_unverified_claims over a back-channel TLS token exchange and performs no jose signature verification."
     }
   ]
 }

@@ -957,7 +957,7 @@ export default function AgentDetailPage() {
         )}
 
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-clip">
-          {agent.assigned_certificates.length === 0 ? (
+          {agent.assigned_certificates.length === 0 && (agent.orphaned_removals?.length ?? 0) === 0 ? (
             <div className="px-6 py-8 text-center text-slate-400">
               <ShieldCheck className="w-10 h-10 mx-auto mb-2 text-slate-300" />
               <p>No certificates assigned yet</p>
@@ -1090,6 +1090,41 @@ export default function AgentDetailPage() {
                     </>
                   );
                 })()}
+
+                {/* Orphaned removals — source certificate was deleted but the
+                    agent still has files pending removal. Surfaced so the
+                    operator can see what is physically still on the box. */}
+                {(agent.orphaned_removals?.length ?? 0) > 0 && (
+                  <>
+                    <tr>
+                      <td colSpan={6} className="px-0 py-0">
+                        <div className="flex items-center gap-2 px-6 py-2 bg-rose-50 border-b border-rose-200 border-t border-t-slate-200">
+                          <AlertTriangle className="w-4 h-4 text-rose-600" />
+                          <span className="text-xs font-semibold text-rose-700 uppercase tracking-wide">
+                            Pending removal — source deleted ({agent.orphaned_removals.length})
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                    {agent.orphaned_removals.map((o) => (
+                      <tr key={`orphan-${o.id}`} className="hover:bg-slate-50">
+                        <td className="px-6 py-4">
+                          <div className="text-sm font-medium text-slate-700">{o.common_name || 'Unknown'}</div>
+                          <div className="text-xs text-rose-500 mt-0.5">Certificate deleted — awaiting agent removal</div>
+                        </td>
+                        <td className="px-6 py-4">
+                          <StatusBadge status="pending_removal" />
+                        </td>
+                        <td className="px-6 py-4 text-sm text-slate-400">-</td>
+                        <td className="px-6 py-4 text-sm text-slate-400">-</td>
+                        <td className="px-6 py-4 text-sm text-slate-500 uppercase">{o.deploy_format || 'crt'}</td>
+                        <td className="px-6 py-4 text-right text-xs text-slate-400">
+                          {agent.status === 'online' ? 'Removing…' : 'Agent offline'}
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                )}
               </tbody>
             </table>
             </div>
@@ -1229,19 +1264,19 @@ export default function AgentDetailPage() {
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
           <div className="bg-slate-900 rounded-2xl shadow-2xl w-full max-w-4xl flex flex-col max-h-[85vh]">
             {/* Modal header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-700 flex-shrink-0">
-              <h2 className="text-sm font-semibold text-slate-300 flex items-center gap-2">
-                <ScrollText className="w-4 h-4 text-emerald-400" />
-                Live Logs — {agent.name}
-                <span className="text-xs text-slate-500">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 py-4 border-b border-slate-700 flex-shrink-0">
+              <h2 className="text-sm font-semibold text-slate-300 flex items-center gap-2 min-w-0">
+                <ScrollText className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span className="truncate">Live Logs — {agent.name}</span>
+                <span className="text-xs text-slate-500 shrink-0">
                   ({logMode === 'live' ? (agent.recent_logs?.length || 0) : historyLogs.length} lines)
                 </span>
               </h2>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5">
+              <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+                <div className="flex items-center rounded-lg border border-slate-700 bg-slate-800 p-0.5 shrink-0">
                   <button
                     onClick={() => setLogMode('live')}
-                    className={`px-2 py-1 text-[11px] rounded ${logMode === 'live' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
+                    className={`px-2 py-1 text-[11px] rounded whitespace-nowrap ${logMode === 'live' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
                   >
                     Live
                   </button>
@@ -1250,12 +1285,12 @@ export default function AgentDetailPage() {
                       setLogMode('history');
                       loadLogHistory();
                     }}
-                    className={`px-2 py-1 text-[11px] rounded ${logMode === 'history' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
+                    className={`px-2 py-1 text-[11px] rounded whitespace-nowrap ${logMode === 'history' ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:text-white'}`}
                   >
                     Last 48h
                   </button>
                 </div>
-                <label className="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer">
+                <label className="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={autoScroll}
@@ -1272,14 +1307,14 @@ export default function AgentDetailPage() {
                       : historyLogs.map((l) => `${l.timestamp} ${l.line}`).join('\n');
                     copyToClipboard(text, 'logs');
                   }}
-                  className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1"
+                  className="text-xs text-slate-400 hover:text-slate-200 flex items-center gap-1 shrink-0"
                 >
                   {copied === 'logs' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   Copy
                 </button>
                 <button
                   onClick={() => setShowLogsModal(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors"
+                  className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>

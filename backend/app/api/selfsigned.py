@@ -659,11 +659,28 @@ def delete_self_signed(
     )
 
     if (assignments or active_deployments) and not force:
-        agent_names = []
-        for a in assignments:
-            target = db.query(DeploymentTarget).filter(DeploymentTarget.id == a.target_id).first()
-            if target:
-                agent_names.append(target.name)
+        # Resolve the agent name(s) from BOTH the assignment rows and any
+        # active deployment records. A cert can have a live deployment on an
+        # agent without a matching assignment row (e.g. group deployments),
+        # in which case the old assignment-only lookup returned an empty list
+        # and the UI could only show a bare number. Union + dedup the target
+        # ids so the conflict always names the agent(s) involved.
+        target_ids: set[int] = {a.target_id for a in assignments}
+        active_dep_rows = (
+            db.query(CertificateDeployment.target_id)
+            .filter(
+                CertificateDeployment.self_signed_certificate_id == cert_id,
+                CertificateDeployment.status.in_(["deployed", "pending"]),
+            )
+            .all()
+        )
+        target_ids.update(t[0] for t in active_dep_rows)
+        agent_names = sorted(
+            t.name
+            for t in db.query(DeploymentTarget)
+            .filter(DeploymentTarget.id.in_(target_ids))
+            .all()
+        )
         raise HTTPException(
             status_code=409,
             detail={

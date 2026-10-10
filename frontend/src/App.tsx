@@ -27,6 +27,7 @@ const SelfSignedDetail = lazy(() => import('./pages/SelfSignedDetail'));
 const Users = lazy(() => import('./pages/Users'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Backups = lazy(() => import('./pages/Backups'));
 const EmailTemplates = lazy(() => import('./pages/EmailTemplates'));
 const ApiDashboard = lazy(() => import('./pages/ApiDashboard'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -120,6 +121,7 @@ export default function App() {
             <Route path="/self-signed/:id" element={<SelfSignedDetail />} />
             <Route path="/users" element={<Users />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/backups" element={<Backups />} />
             <Route path="/email-templates" element={<EmailTemplates />} />
             <Route path="/api-keys" element={<ApiDashboard />} />
             <Route path="/reports" element={<Reports />} />

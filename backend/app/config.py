@@ -186,6 +186,14 @@ class Settings(BaseSettings):
     # Update check — checks the Forgejo releases API for newer versions
     UPDATE_CHECK_URL: str = "https://forgejo.certdax.com/api/v1/repos/certdax/certdax/releases?limit=1"
 
+    # One-click self-update (docker-compose only; opt-in). When both are set,
+    # the backend exposes an admin-only update action that delegates the
+    # verify→pull→recreate to the isolated certdax-updater helper. Kept empty
+    # by default so the feature stays off unless the operator enables the
+    # compose `updater` profile. Never enabled for Kubernetes deployments.
+    UPDATER_URL: str = ""
+    UPDATER_TOKEN: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
 

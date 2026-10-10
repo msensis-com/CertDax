@@ -55,6 +55,13 @@ env:
   # true  => fail the scan job if fixable HIGH/CRITICAL CVEs remain
   # false => report-only mode (default; release continues)
   CVE_FIXABLE_GATE: "false"
+  # Patch-availability guard: when enabled, block a release if fixable CRITICAL
+  # CVEs remain after remediation (a patched version exists, so publishing would
+  # knowingly ship a vulnerable critical). Default off: a fix may exist upstream
+  # while the distro/base image hasn't shipped it yet, which would otherwise make
+  # every release attempt fail until upstream catches up. Independent of
+  # CVE_FIXABLE_GATE, which also covers HIGH. Set to "true" to enforce.
+  CVE_FIXABLE_GATE_CRITICAL: "false"
   # --- Registry / image coordinates -----------------------------------------
   REGISTRY: ghcr.certdax.com
   BASE_REGISTRY: ghcr.certdax.com/certdax/certdax/library
@@ -105,7 +112,17 @@ jobs:
           git fetch origin --prune
 
           SOURCE_BRANCH="${RELEASE_SOURCE_BRANCH:-develop}"
-          TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+
+          TAG_REF="refs/tags/${CI_COMMIT_TAG}"
+          if ! git rev-parse --verify --quiet "${TAG_REF}^{commit}" >/dev/null; then
+            if ! git ls-remote --exit-code --tags origin "${TAG_REF}" >/dev/null 2>&1; then
+              echo "Tag ${CI_COMMIT_TAG} does not exist on origin." >&2
+              echo "Create/push the tag first (expected format: vX.Y.Z)." >&2
+              exit 1
+            fi
+            git fetch origin "${TAG_REF}:${TAG_REF}"
+          fi
+          TAG_SHA=$(git rev-parse "${TAG_REF}^{commit}")
 
           if ! git show-ref --verify --quiet "refs/remotes/origin/${SOURCE_BRANCH}"; then
             echo "Release source branch origin/${SOURCE_BRANCH} not found." >&2
@@ -145,7 +162,16 @@ jobs:
           git fetch origin --tags --prune --force
 
           # Resolve the commit the tag points to (CI checks out a detached HEAD).
-          TAG_SHA=$(git rev-parse "${CI_COMMIT_TAG}^{commit}")
+          TAG_REF="refs/tags/${CI_COMMIT_TAG}"
+          if ! git rev-parse --verify --quiet "${TAG_REF}^{commit}" >/dev/null; then
+            if ! git ls-remote --exit-code --tags origin "${TAG_REF}" >/dev/null 2>&1; then
+              echo "Tag ${CI_COMMIT_TAG} does not exist on origin." >&2
+              echo "Create/push the tag first (expected format: vX.Y.Z)." >&2
+              exit 1
+            fi
+            git fetch origin "${TAG_REF}:${TAG_REF}"
+          fi
+          TAG_SHA=$(git rev-parse "${TAG_REF}^{commit}")
           DEFAULT="$RELEASE_TARGET_BRANCH"
 
           git fetch origin "$DEFAULT" --prune
@@ -546,6 +572,19 @@ jobs:
             docker pull docker.io/library/nginx:alpine || true
             docker pull docker.io/library/node:24-alpine || true
 
+            # CVE rebuilds must not be capped by the monthly base-image mirror.
+            # The Go stdlib fixes (net/http, crypto/tls, ...) ship in the
+            # upstream golang:1.26-alpine tag, but the mirror only re-syncs
+            # once a month — so a rebuild off the mirror would keep shipping
+            # the vulnerable stdlib. Build the Go components straight from
+            # Docker Hub / the upstream distroless registry here; the regular
+            # monthly release path keeps using the pinned mirror via
+            # BASE_REGISTRY/DISTROLESS_REGISTRY.
+            GO_BASE_REGISTRY="docker.io/library"
+            GO_DISTROLESS_REGISTRY="gcr.io/distroless"
+            docker pull docker.io/library/golang:1.26-alpine || true
+            docker pull gcr.io/distroless/static:nonroot || true
+
             docker buildx build \
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
@@ -569,8 +608,8 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
-              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
-              --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
+              --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
+              --build-arg DISTROLESS_REGISTRY=${GO_DISTROLESS_REGISTRY} \
               --build-arg OPERATOR_VERSION=${version} \
               -t "${OPERATOR_RETRY_REF}" \
               kubernetes-operator/
@@ -579,7 +618,7 @@ jobs:
               --pull --no-cache \
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
-              --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+              --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
               -t "${ACME_RETRY_REF}" \
               certdax-acme-server/
 
@@ -894,6 +933,18 @@ jobs:
               fi
               ;;
             *)
+              # Patch-availability guard (opt-in): block only when fixable
+              # CRITICAL CVEs remain after remediation — a patched version is
+              # available. Default off to avoid failing every release while the
+              # distro/base image lags behind the advisory DB.
+              case "${CVE_FIXABLE_GATE_CRITICAL:-false}" in
+                true|TRUE|1|yes|YES)
+                  if [ "$TOTAL_FIX_CRIT" -gt 0 ]; then
+                    echo "Blocking release: ${TOTAL_FIX_CRIT} fixable CRITICAL CVE(s) remain after remediation (a patch is available)." >&2
+                    exit 1
+                  fi
+                  ;;
+              esac
               if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
                 echo "Report-only mode: ${TOTAL_FIX_CRIT} critical / ${TOTAL_FIX_HIGH} high fixable CVE(s) remain after remediation."
               fi
@@ -1731,6 +1782,11 @@ jobs:
           sort -u "$MATCHES" | while IFS="$(printf '\t')" read -r name version; do
             [ -n "$name" ] || continue
             echo "Deleting ${name}:${version}"
+            # Capture the HTTP status so failures are diagnosable instead of a
+            # silent warning. 204 = deleted. The route + %2F-encoded (nested)
+            # name are correct; a 401/403 here means CI_TOKEN lacks package
+            # delete permission (needs write:package scope on a user that can
+            # delete the owner's packages).
             code=$(curl -s -o /dev/null -w '%{http_code}' \
               --header "Authorization: token ${TOKEN}" \
               --request DELETE \
@@ -1750,7 +1806,7 @@ jobs:
               200|202|204)
                 echo "  deleted (HTTP ${code})" ;;
               401|403)
-                echo "  WARNING: not authorized to delete ${name}:${version} (HTTP ${code})." >&2 ;;
+                echo "  WARNING: not authorized to delete ${name}:${version} (HTTP ${code}). CI_TOKEN needs write:package / delete-package permission on ${REPO_OWNER}." >&2 ;;
               404)
                 echo "  already gone (HTTP 404)" ;;
               *)

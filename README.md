@@ -158,6 +158,43 @@ offsite replication, and optional manual-share hardening.
 docker compose pull && docker compose up -d
 ```
 
+Or verify image signatures first, then upgrade:
+
+```bash
+make upgrade
+```
+
+`make upgrade` takes a full snapshot of all state **before** touching
+anything, so a failed upgrade can be rolled back:
+
+```bash
+make snapshot                               # full hot backup -> backups/<stamp>.tar
+make restore FILE=backups/<stamp>.tar FORCE=1   # DESTRUCTIVE rollback
+```
+
+**One-click updates from the web UI (opt-in).** Start the stack with the
+`updater` profile and set `UPDATER_URL` / `UPDATER_TOKEN` (see `.env.example`)
+to let admins apply the latest signed release from the dashboard — the "update
+available" badge opens a modal with the release notes and an **Update now**
+button. The update is delegated to an isolated `certdax-updater` helper that
+takes a full snapshot (rollback with `make restore`), cosign-verifies, pulls
+and recreates the CertDax app containers:
+
+```bash
+docker compose --profile updater up -d
+```
+
+> Tip: add `COMPOSE_PROFILES=updater` to your `.env` so a plain
+> `docker compose up -d` keeps the helper running. Otherwise compose stops
+> `certdax-updater` whenever you run a compose command without
+> `--profile updater`. The helper image is built locally (not pulled).
+
+Kubernetes deployments intentionally keep the manual upgrade path.
+
+When the `updater` profile is enabled, **Settings → Backups & Restore** lets
+admins view snapshots, create one on demand, set the retention policy (keep
+last N), and copy the exact `make restore` command for any snapshot.
+
 ### Kubernetes / Helm
 
 Deploy CertDax to any Kubernetes cluster with a single Helm command. The chart includes the backend, frontend, and a PostgreSQL database. An Ingress resource is created automatically so your existing reverse proxy (Nginx, HAProxy, Apache, Traefik, etc.) can reach CertDax immediately.

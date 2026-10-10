@@ -21,6 +21,7 @@ import {
   Trash2,
   Copy,
   Download,
+  Archive,
 } from 'lucide-react';
 import api from '../services/api';
 
@@ -661,6 +662,16 @@ export default function Settings() {
       iconColor: 'text-sky-600',
       status: { label: 'Advanced', tone: 'on' },
       onClick: () => navigate('/dns'),
+    },
+    {
+      id: 'app',
+      title: 'Backups & Restore',
+      description: 'Full snapshots of all state, retention policy, and rollback — taken automatically before every update.',
+      icon: Archive,
+      iconBg: 'bg-indigo-100',
+      iconColor: 'text-indigo-600',
+      status: { label: 'Manage', tone: 'on' },
+      onClick: () => navigate('/backups'),
     },
     {
       id: 'internal_acme',

@@ -38,6 +38,20 @@ export default function Dashboard() {
   const axisColor = theme === 'dark' ? '#e2e8f0' : '#1e293b'; // slate-200 / slate-800
   const gridColor = theme === 'dark' ? '#334155' : '#e2e8f0'; // slate-700 / slate-200
 
+  // Narrow viewports get a tighter timeline so the bars keep usable room
+  // next to the domain labels instead of being squeezed off-screen.
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 640px)').matches : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const labelWidth = isMobile ? 132 : 220;
+
   useEffect(() => {
     Promise.all([
       api.get('/certificates/stats'),
@@ -243,7 +257,7 @@ export default function Dashboard() {
             </button>
           </div>
           <Link
-            to={view === 'self-signed' ? '/self-signed' : '/certificates/new'}
+            to={view === 'self-signed' ? '/self-signed?new=1' : '/certificates/new'}
             className={`flex items-center gap-2 text-white px-4 py-2.5 rounded-lg transition-colors font-medium text-sm ${
               view === 'self-signed'
                 ? 'bg-amber-500 hover:bg-amber-600'
@@ -323,14 +337,14 @@ export default function Dashboard() {
               <BarChart
                 data={visibleExpiryData}
                 layout="vertical"
-                margin={{ left: 20 }}
+                margin={{ left: isMobile ? 4 : 20, right: isMobile ? 8 : 0 }}
               >
                 <CartesianGrid stroke={gridColor} />
-                <XAxis type="number" tick={{ fontSize: 13, fill: axisColor }} stroke={axisColor} />
+                <XAxis type="number" tick={{ fontSize: isMobile ? 11 : 13, fill: axisColor }} stroke={axisColor} />
                 <YAxis
                   dataKey="name"
                   type="category"
-                  width={220}
+                  width={labelWidth}
                   interval={0}
                   tick={(props: { x?: number | string; y?: number | string; payload?: { value?: unknown } }) => {
                     const { x, y, payload } = props;
@@ -340,14 +354,24 @@ export default function Dashboard() {
                     const xPos = typeof x === 'number' ? x : Number(x);
                     const yPos = typeof y === 'number' ? y : Number(y);
                     if (!Number.isFinite(xPos) || !Number.isFinite(yPos)) return <g />;
-                    const indent = row.isChild ? 22 : 0;
+                    const indent = row.isChild ? (isMobile ? 14 : 22) : 0;
                     // Layout: [chevron-button] [domain label] — both
                     // left-anchored so the chevron always sits directly
                     // next to the domain name regardless of label
                     // length. The bars start at x=0; the YAxis area
-                    // spans x=-220..0.
-                    const chevronX = -220 + indent;
-                    const textX = chevronX + 30;
+                    // spans x=-labelWidth..0.
+                    const chevronX = -labelWidth + indent;
+                    const chevronGap = isMobile ? 22 : 30;
+                    const textX = chevronX + chevronGap;
+                    const labelFontSize = isMobile ? 12 : 14;
+                    // SVG <text> can't ellipsize, so trim long domains to
+                    // what fits the (narrower) mobile label column.
+                    const avgCharPx = labelFontSize * 0.58;
+                    const maxChars = Math.max(6, Math.floor((labelWidth - chevronGap - indent - 4) / avgCharPx));
+                    const label =
+                      row.fullName.length > maxChars
+                        ? `${row.fullName.slice(0, maxChars - 1)}…`
+                        : row.fullName;
                     // The whole label area (chevron + domain text)
                     // is wrapped in a single <g> with the click
                     // handler so users don't have to aim precisely
@@ -368,7 +392,7 @@ export default function Dashboard() {
                           <rect
                             x={chevronX - 4}
                             y={-16}
-                            width={224 - indent}
+                            width={labelWidth + 4 - indent}
                             height={32}
                             rx={4}
                             fill="transparent"
@@ -376,10 +400,10 @@ export default function Dashboard() {
                         )}
                         {row.expandable && (
                           <text
-                            x={chevronX + 10}
+                            x={chevronX + (isMobile ? 8 : 10)}
                             y={7}
                             textAnchor="middle"
-                            fontSize={22}
+                            fontSize={isMobile ? 18 : 22}
                             fontWeight={700}
                             fill={axisColor}
                           >
@@ -390,11 +414,12 @@ export default function Dashboard() {
                           x={textX}
                           y={5}
                           textAnchor="start"
-                          fontSize={14}
+                          fontSize={labelFontSize}
                           fill={axisColor}
                           fontWeight={row.isChild ? 400 : 600}
                         >
-                          {row.fullName}
+                          <title>{row.fullName}</title>
+                          {label}
                         </text>
                       </g>
                     );
@@ -403,19 +428,21 @@ export default function Dashboard() {
                 />
                 <Tooltip
                   cursor={{ fill: 'transparent' }}
+                  wrapperStyle={{ maxWidth: '92vw', zIndex: 30 }}
+                  allowEscapeViewBox={{ x: false, y: true }}
                   content={({ active, payload }) => {
                     if (!active || !payload?.[0]) return null;
                     const data = payload[0].payload as (typeof expiryData)[0];
                     return (
-                      <div className="bg-white rounded-lg border border-slate-200 shadow-lg p-3 max-w-xs">
+                      <div className="bg-white rounded-lg border border-slate-200 shadow-lg p-3 max-w-[min(20rem,88vw)]">
                         <p className="font-semibold text-slate-900 text-sm mb-2">
-                          {data.fullName}
+                          <span className="break-all">{data.fullName}</span>
                           <span className="text-slate-400 font-normal ml-1">({data.count} cert{data.count !== 1 ? 's' : ''})</span>
                         </p>
                         <div className="space-y-1.5">
                           {data.certs.map((cert, i) => (
                             <div key={i} className="flex items-center justify-between gap-4 text-xs">
-                              <span className="text-slate-700 truncate max-w-[160px]" title={cert.name}>{cert.name}</span>
+                              <span className="text-slate-700 truncate max-w-[55vw] sm:max-w-[160px]" title={cert.name}>{cert.name}</span>
                               <span className={`whitespace-nowrap font-medium ${
                                 cert.days <= 0 ? 'text-red-600' : cert.days <= 30 ? 'text-amber-600' : 'text-slate-500'
                               }`}>
@@ -432,6 +459,7 @@ export default function Dashboard() {
                   dataKey="days"
                   radius={[0, 4, 4, 0]}
                   barSize={26}
+                  activeBar={false}
                   onClick={(data) => {
                     // Clicking the bar of an expandable parent row
                     // toggles its expansion, so users can interact

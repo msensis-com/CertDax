@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, FileText, RefreshCw, Trash2, Eye, AlertCircle, CheckCircle2, ArrowLeft } from 'lucide-react';
 import api from '../services/api';
+import PdfViewer from '../components/PdfViewer';
 
 interface MonthlyReport {
   id: number;
@@ -211,21 +212,38 @@ export default function Reports() {
               page to keep this report in the archive.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={closePreview}
-            className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href={previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hidden sm:inline-flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Eye className="w-4 h-4" />
+              Open
+            </a>
+            <a
+              href={previewUrl}
+              download={`certdax-report-${previewLabel.replace(/\s+/g, '-').toLowerCase()}.pdf`}
+              className="inline-flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden sm:inline">Download</span>
+            </a>
+            <button
+              type="button"
+              onClick={closePreview}
+              className="flex items-center gap-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back
+            </button>
+          </div>
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <iframe
-            src={previewUrl}
-            title="Report preview"
-            className="w-full"
-            style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
+          <PdfViewer
+            url={previewUrl}
+            downloadName={`certdax-report-${previewLabel.replace(/\s+/g, '-').toLowerCase()}.pdf`}
           />
         </div>
       </div>

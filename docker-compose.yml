@@ -295,6 +295,13 @@ services:
       # resolver advertises so /api/acmedns/accounts can mint
       # ``<uuid>.<auth-zone>`` accounts that are actually answerable.
       CERTDAX_ACMEDNS_AUTH_ZONE: ${CERTDAX_ACMEDNS_AUTH_ZONE:-}
+      # One-click self-update (docker-compose only; opt-in). When the
+      # `updater` profile is enabled and these are set, the backend
+      # exposes an admin-only "Update now" action in the web UI that
+      # delegates the verify→pull→recreate to the isolated
+      # certdax-updater helper. Leave empty to keep the feature off.
+      UPDATER_URL: ${UPDATER_URL:-}
+      UPDATER_TOKEN: ${UPDATER_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
@@ -434,7 +441,55 @@ services:
       - ALL
     security_opt:
       - "no-new-privileges:true"
-    read_only: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-click self-update helper (docker-compose only; opt-in).
+  #
+  # Disabled by default: it only runs when explicitly enabled with the
+  # `updater` profile, e.g.
+  #     docker compose --profile updater up -d
+  # It performs exactly one operation — cosign-verify + pull + recreate the
+  # CertDax application containers — triggered by an admin from the web UI via
+  # the backend. It is NOT published to the host (no `ports:`), is reachable
+  # only on the internal compose network, and additionally requires the shared
+  # UPDATER_TOKEN. The Docker socket mount is what makes recreate possible;
+  # that privilege is the reason the feature is opt-in. Kubernetes deployments
+  # intentionally keep the manual upgrade path instead.
+  certdax-updater:
+    build:
+      context: ./updater
+    image: certdax-updater:local
+    # This image is built locally — it is not published to a registry.
+    # Force build (never pull) so `docker compose up` works without an
+    # explicit --build and doesn't try to pull certdax-updater:local.
+    pull_policy: build
+    profiles:
+      - updater
+    restart: unless-stopped
+    environment:
+      # Must match the backend's UPDATER_TOKEN. Generate with: openssl rand -hex 32
+      UPDATER_TOKEN: ${UPDATER_TOKEN:-}
+      # Application services to update (never the stateful infra or this helper).
+      UPDATER_SERVICES: ${UPDATER_SERVICES:-backend frontend certdax-acme-server}
+    expose:
+      - "9000"
+    volumes:
+      # Required to pull images and recreate sibling containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Read-only view of the compose project (compose file, .env,
+      # verify-images.sh, openbao/backup.sh). The helper never writes here.
+      - ./:/project:ro
+      # Writable, host-persisted location for the pre-upgrade snapshot so a
+      # failed update can be rolled back with `make restore FILE=... FORCE=1`.
+      # Only the host path is configurable; inside the container it is always
+      # /backups (what updater.py writes to).
+      - ${UPDATER_SNAPSHOT_HOST_DIR:-./backups}:/backups
+    security_opt:
+      - "no-new-privileges:true"
     logging:
       driver: json-file
       options:

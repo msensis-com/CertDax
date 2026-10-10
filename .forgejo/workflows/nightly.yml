@@ -214,14 +214,24 @@ jobs:
                     --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
                     -t "${PRE_FRONTEND}" frontend/
 
+                  # CVE rebuilds must not be capped by the monthly base-image
+                  # mirror: build the Go components from upstream golang /
+                  # distroless so the preflight scan reflects the fix that a
+                  # real rebuild would ship. Monthly releases keep using the
+                  # pinned mirror.
+                  GO_BASE_REGISTRY="docker.io/library"
+                  GO_DISTROLESS_REGISTRY="gcr.io/distroless"
+                  docker pull docker.io/library/golang:1.26-alpine || true
+                  docker pull gcr.io/distroless/static:nonroot || true
+
                   docker buildx build --pull --no-cache --provenance=false --load \
-                    --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
-                    --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
+                    --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
+                    --build-arg DISTROLESS_REGISTRY=${GO_DISTROLESS_REGISTRY} \
                     --build-arg OPERATOR_VERSION=${VERSION} \
                     -t "${PRE_OPERATOR}" kubernetes-operator/
 
                   docker buildx build --pull --no-cache --provenance=false --load \
-                    --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+                    --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
                     -t "${PRE_ACME}" certdax-acme-server/
 
                   PRE_IMAGES=("${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}")
@@ -241,12 +251,19 @@ jobs:
                   done
 
                   echo "Preflight rebuild totals: fixable critical=${PRE_FIX_CRIT} high=${PRE_FIX_HIGH}"
-                  if [ "$PRE_FIX_CRIT" -ge "$TOTAL_FIX_CRIT" ] && [ "$PRE_FIX_HIGH" -ge "$TOTAL_FIX_HIGH" ]; then
-                    echo "Preflight rebuild did not improve fixable findings. Skipping tag creation."
+                  # This rebuild path is triggered by fixable CRITICAL findings.
+                  # Only cut a patch release if the rebuild actually reduced the
+                  # fixable CRITICAL count. Trivy may report a CVE as fixable while
+                  # the fixed package is not installable yet (distro/base-image
+                  # lag, constrained transitive dep, etc.). If the critical could
+                  # not be applied this run, skip the release and let the monthly
+                  # dependency/base update cycle land the fix.
+                  if [ "$PRE_FIX_CRIT" -ge "$TOTAL_FIX_CRIT" ]; then
+                    echo "Preflight rebuild did not reduce fixable CRITICAL findings (${TOTAL_FIX_CRIT} -> ${PRE_FIX_CRIT}); the critical fix could not be applied this run. Skipping release; deferring to the monthly patch cycle."
                     exit 0
                   fi
 
-                  echo "Preflight rebuild improved fixable findings. Creating a new rebuild release tag..."
+                  echo "Preflight rebuild reduced fixable CRITICAL findings (${TOTAL_FIX_CRIT} -> ${PRE_FIX_CRIT}). Creating a new rebuild release tag..."
                   git config user.email "ci@certdax"
                   git config user.name "CertDax CI"
                   git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"

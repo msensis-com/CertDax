@@ -433,3 +433,23 @@ html.dark .text-gray-900 { color: #e2e8f0; }
 html.dark .text-gray-600,
 html.dark .text-gray-500 { color: #cbd5e1; }
 html.dark .text-gray-400 { color: #94a3b8; }
+
+/*
+ * Recharts touch behaviour. On touch devices tapping an interactive
+ * chart element (an expandable timeline row / bar) otherwise paints the
+ * browser's default tap-highlight and a focus outline — this showed up
+ * as a "weird white box" around the Expiry timeline on phones. Suppress
+ * both, and stop the SVG surface from grabbing a focus ring, without
+ * affecting keyboard focus elsewhere in the app.
+ */
+.recharts-wrapper,
+.recharts-surface,
+.recharts-wrapper * {
+  -webkit-tap-highlight-color: transparent;
+}
+.recharts-wrapper:focus,
+.recharts-surface:focus,
+.recharts-wrapper *:focus,
+.recharts-wrapper *:focus-visible {
+  outline: none;
+}

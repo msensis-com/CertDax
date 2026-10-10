@@ -7,6 +7,11 @@ from app.models.user import User
 from app.models.group import Group
 from app.models.group_share import GroupShare
 from app.models.webauthn_credential import WebauthnCredential
+from app.models.audit_log import AuditLog
+from app.models.certificate import Certificate
+from app.models.certificate_note import CertificateNote, SelfSignedCertificateNote
+from app.models.selfsigned import SelfSignedCertificate
+from app.models.monthly_report import MonthlyReport
 from app.api.deps import require_admin
 from app.services import audit_service, secret_store
 from app.schemas.auth import (
@@ -204,6 +209,46 @@ def delete_user(
     deleted_username = user.username
     if user.totp_secret_encrypted:
         secret_store.delete_totp_secret(user.id)
+
+    # Several tables keep a nullable reference to the user as provenance
+    # (who created/modified a resource, who authored a note, which user an
+    # audit entry belongs to). These foreign keys have no ON DELETE rule, so
+    # we must clear them before removing the user or Postgres rejects the
+    # delete with a ForeignKeyViolation. The audit log keeps a denormalised
+    # ``username`` column, so nulling ``user_id`` preserves the trail.
+    db.query(AuditLog).filter(AuditLog.user_id == user.id).update(
+        {AuditLog.user_id: None}, synchronize_session=False
+    )
+    db.query(Certificate).filter(Certificate.created_by_user_id == user.id).update(
+        {Certificate.created_by_user_id: None}, synchronize_session=False
+    )
+    db.query(Certificate).filter(Certificate.modified_by_user_id == user.id).update(
+        {Certificate.modified_by_user_id: None}, synchronize_session=False
+    )
+    db.query(SelfSignedCertificate).filter(
+        SelfSignedCertificate.created_by_user_id == user.id
+    ).update(
+        {SelfSignedCertificate.created_by_user_id: None}, synchronize_session=False
+    )
+    db.query(SelfSignedCertificate).filter(
+        SelfSignedCertificate.modified_by_user_id == user.id
+    ).update(
+        {SelfSignedCertificate.modified_by_user_id: None}, synchronize_session=False
+    )
+    db.query(CertificateNote).filter(CertificateNote.author_user_id == user.id).update(
+        {CertificateNote.author_user_id: None}, synchronize_session=False
+    )
+    db.query(SelfSignedCertificateNote).filter(
+        SelfSignedCertificateNote.author_user_id == user.id
+    ).update(
+        {SelfSignedCertificateNote.author_user_id: None}, synchronize_session=False
+    )
+    db.query(MonthlyReport).filter(
+        MonthlyReport.generated_by_user_id == user.id
+    ).update(
+        {MonthlyReport.generated_by_user_id: None}, synchronize_session=False
+    )
+
     db.delete(user)
     db.commit()
     audit_service.log_action(

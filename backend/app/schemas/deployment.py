@@ -103,6 +103,21 @@ class AgentGroupRef(BaseModel):
     name: str
 
 
+class OrphanedRemovalResponse(BaseModel):
+    """A deployment that is still being removed from an agent after its
+    source certificate was deleted. The certificate row is gone, so only
+    the stored ``common_name`` identifies what is still on the agent."""
+
+    id: int
+    common_name: str | None = None
+    certificate_type: str = "self-signed"
+    deploy_format: str = "crt"
+    status: str = "pending_removal"
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class AgentDetailResponse(DeploymentTargetResponse):
     assigned_certificates: list[AgentCertificateResponse] = []
     agent_groups: list[AgentGroupRef] = []
@@ -113,6 +128,9 @@ class AgentDetailResponse(DeploymentTargetResponse):
     # IDs of certs that still have a pending_removal deployment (agent hasn't confirmed removal yet)
     pending_removal_cert_ids: list[int] = []
     pending_removal_ss_ids: list[int] = []
+    # Deployments still being removed whose source certificate was deleted,
+    # so they no longer appear under assigned_certificates.
+    orphaned_removals: list[OrphanedRemovalResponse] = []
 
     @field_validator("recent_logs", mode="before")
     @classmethod

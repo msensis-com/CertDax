@@ -126,6 +126,15 @@ export interface AgentCertificate {
   created_at: string;
 }
 
+export interface OrphanedRemoval {
+  id: number;
+  common_name: string | null;
+  certificate_type: string;
+  deploy_format: string;
+  status: string;
+  created_at: string;
+}
+
 export interface AgentDetail extends DeploymentTarget {
   assigned_certificates: AgentCertificate[];
   agent_groups: { id: number; name: string }[];
@@ -135,6 +144,7 @@ export interface AgentDetail extends DeploymentTarget {
   recent_logs: string[];
   pending_removal_cert_ids: number[];
   pending_removal_ss_ids: number[];
+  orphaned_removals: OrphanedRemoval[];
 }
 
 export interface CertificateDeployment {

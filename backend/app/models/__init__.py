@@ -28,6 +28,8 @@ from app.models.domain_ownership import DomainOwnershipToken
 from app.models.acmedns_account import AcmeDnsAccount
 from app.models.agent_log import AgentLog
 from app.models.webauthn_credential import WebauthnCredential
+from app.models.push_subscription import PushSubscription
+from app.models.push_config import PushConfig
 
 __all__ = [
     "Group",
@@ -66,4 +68,6 @@ __all__ = [
     "AcmeDnsAccount",
     "AgentLog",
     "WebauthnCredential",
+    "PushSubscription",
+    "PushConfig",
 ]

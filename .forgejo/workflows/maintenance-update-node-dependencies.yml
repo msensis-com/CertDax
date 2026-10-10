@@ -42,10 +42,20 @@ jobs:
           else
             npm update --no-audit --no-fund
           fi
-          npm audit --omit=dev || true
+          # Gate: verify the updated tree carries no high/critical advisories
+          # before committing. Mirrors the govulncheck gate in the Go dependency
+          # job — if advisories remain because no patched release exists yet,
+          # skip the commit so no "fix" patch is released.
+          AUDIT_OK=true
+          if ! npm audit --omit=dev --audit-level=high; then
+            AUDIT_OK=false
+          fi
           cd ..
 
-          if git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
+          if [ "$AUDIT_OK" != "true" ]; then
+            echo "npm audit still reports high/critical advisories after the update; not committing (no effective patch available)."
+            git restore frontend/package.json frontend/package-lock.json 2>/dev/null || true
+          elif git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
             echo "No Node dependency updates available."
           else
             git add frontend/package.json frontend/package-lock.json 2>/dev/null || git add frontend/package.json

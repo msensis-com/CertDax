@@ -65,6 +65,14 @@ class AppSettings(Base):
     renewal_threshold_days: Mapped[int] = mapped_column(
         Integer, default=30, nullable=False
     )
+    # Backup retention: how many of the most recent snapshot tarballs to
+    # keep (docker-compose self-update / `make snapshot`). The pre-upgrade
+    # snapshot and manual snapshots prune older archives down to this many.
+    # Defaults to 7. 0 disables count-based pruning (falls back to the
+    # script's day-based retention).
+    backup_retention_keep: Mapped[int] = mapped_column(
+        Integer, default=7, nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )

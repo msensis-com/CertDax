@@ -53,6 +53,10 @@ agent/certdax-agent.exe
 # ─── Docker ───────────────────────────────────────────────────────────
 docker-compose.override.yml
 
+# Local snapshot/backup tarballs (make snapshot / pre-upgrade snapshots)
+backups/
+certdax-recovery-*.json
+
 # ─── OS ───────────────────────────────────────────────────────────────
 *.log
 *.pid

@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { Camera, Save, User as UserIcon, ShieldCheck, ShieldOff, KeyRound, Bell, Mail, ChevronDown, Fingerprint, Trash2, Plus, Users, Globe } from 'lucide-react';
 import { startRegistration } from '@simplewebauthn/browser';
 import api from '../services/api';
+import { subscribeToPush, unsubscribeFromPush } from '../services/push';
 import type { User } from '../types';
 
 interface TotpStatus {
@@ -255,6 +256,7 @@ export default function Profile() {
         if (result === 'granted') {
           localStorage.setItem('certdax-notif-prompt-choice', 'allowed');
           setNotifyBrowser(true);
+          subscribeToPush();
         } else {
           localStorage.setItem('certdax-notif-prompt-choice', 'dismissed');
           setNotifyBrowser(false);
@@ -266,6 +268,7 @@ export default function Profile() {
     } else {
       localStorage.setItem('certdax-notif-prompt-choice', 'dismissed');
       setNotifyBrowser(false);
+      unsubscribeFromPush();
       if (window.Notification.permission === 'granted') {
         setSuccess('In-app notifications disabled. To fully revoke the browser permission, remove it from your browser site settings.');
       }

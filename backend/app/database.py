@@ -393,6 +393,11 @@ def _migrate_db():
                 conn.execute(text(
                     "ALTER TABLE app_settings ADD COLUMN renewal_threshold_days INTEGER NOT NULL DEFAULT 30"
                 ))
+        if "backup_retention_keep" not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE app_settings ADD COLUMN backup_retention_keep INTEGER NOT NULL DEFAULT 7"
+                ))
 
     # --- TOTP / 2FA migration ---
     if "users" in existing_tables:

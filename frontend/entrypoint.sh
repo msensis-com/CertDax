@@ -227,6 +227,44 @@ location ~ ^/acme-dns/(register|update)$ {
     client_max_body_size 64k;
 }
 
+# PWA web app manifest. nginx's bundled mime.types has no webmanifest
+# entry, so without this it would be served as octet-stream. Set the
+# spec content-type explicitly and serve no-cache so a redeploy's
+# manifest (icons / colours / name) is picked up promptly. add_header in
+# a location{} overrides ALL server-level headers, so repeat the
+# security set to stay consistent with `location /`.
+location = /manifest.webmanifest {
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+}
+
+# ES module assets (.mjs — e.g. the pdf.js worker). nginx's bundled
+# mime.types has no .mjs entry, so without this it is served as
+# application/octet-stream and the browser rejects the module worker
+# (strict MIME checking), which breaks in-browser PDF rendering. Serve
+# it as JavaScript with the same immutable caching + security headers
+# as the other hashed build assets. Regex locations win over the
+# /assets/ prefix, so this also covers /assets/*.mjs.
+location ~* \.mjs$ {
+    default_type application/javascript;
+    expires 1y;
+    add_header Cache-Control "public, immutable" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" always;
+}
+
 # Cache static assets. NOTE: any add_header in a location{} block
 # overrides ALL server-level add_header directives, so we must
 # repeat the security headers here (and in `location /`) to keep
@@ -436,6 +474,20 @@ location /openbao/ {
     proxy_set_header X-SSL-Client-S-DN "";
     proxy_read_timeout 60s;
     client_max_body_size 1m;
+}
+
+location = /manifest.webmanifest {
+    default_type application/manifest+json;
+    add_header Cache-Control "no-cache";
+}
+
+# ES module assets (.mjs — e.g. the pdf.js worker). Served as JavaScript
+# so the browser accepts the module worker; without this nginx serves
+# .mjs as octet-stream and in-browser PDF rendering breaks.
+location ~* \.mjs$ {
+    default_type application/javascript;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
 }
 
 location /assets/ {

@@ -198,6 +198,8 @@ async def check_version():
     latest = current
     update_available = False
     release_url = ""
+    release_name = ""
+    release_notes = ""
     security_patch_recommended = False
     security_notice = ""
 
@@ -211,6 +213,8 @@ async def check_version():
                     release = data[0]
                     latest_tag = release.get("tag_name", current)
                     release_url = release.get("html_url", "")
+                    release_name = release.get("name", "") or latest_tag
+                    release_notes = release.get("body", "") or ""
                     latest = latest_tag.lstrip("v")
                     update_available = _version_gt(latest, current)
                     if update_available:
@@ -241,8 +245,11 @@ async def check_version():
         "latest": latest,
         "update_available": update_available,
         "release_url": release_url,
+        "release_name": release_name,
+        "release_notes": release_notes,
         "security_patch_recommended": security_patch_recommended,
         "security_notice": security_notice,
+        "self_update_available": bool(settings.UPDATER_URL and settings.UPDATER_TOKEN),
     }
     _version_cache["data"] = result
     _version_cache["expires"] = now + 3600  # cache for 1 hour
