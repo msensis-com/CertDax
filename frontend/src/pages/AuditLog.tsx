@@ -3,6 +3,7 @@ import { History, RefreshCw, AlertCircle, ChevronLeft, ChevronRight, Filter, Cal
 import api from '../services/api';
 import OpenBaoActivity from './OpenBaoActivity';
 import AuditUnlockGate from '../components/AuditUnlockGate';
+import PdfViewer from '../components/PdfViewer';
 
 interface AuditLogEntry {
   id: number;
@@ -411,12 +412,7 @@ function AuditLogInner() {
         </div>
       </div>
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <iframe
-          src={previewUrl}
-          title="Audit log preview"
-          className="w-full"
-          style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
-        />
+        <PdfViewer url={previewUrl} downloadName="certdax-audit-log.pdf" />
       </div>
     </div>
   ) : null;

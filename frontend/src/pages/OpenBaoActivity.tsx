@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, AlertCircle, Eye, X, Filter, Download, ArrowLeft, History } from 'lucide-react';
 import api from '../services/api';
+import PdfViewer from '../components/PdfViewer';
 
 // Mirrors backend app/models/openbao_event.py CATEGORIES tuple.
 // Kept in code for the chip ordering and labels; the canonical list
@@ -238,12 +239,7 @@ export default function OpenBaoActivity() {
           </div>
         </div>
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <iframe
-            src={previewUrl}
-            title="OpenBao activity preview"
-            className="w-full"
-            style={{ height: 'calc(100vh - 220px)', minHeight: '600px', border: 0 }}
-          />
+          <PdfViewer url={previewUrl} downloadName="certdax-openbao-activity.pdf" />
         </div>
       </div>
     );
