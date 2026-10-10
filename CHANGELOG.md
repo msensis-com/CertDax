@@ -1,5 +1,21 @@
 # Changelog
 
+## v6.2.7 — 2026-10-10
+
+### 🐛 Fixes
+- fix(users,pdf): allow deleting referenced users and load pdf worker reliably (3dcc35f)
+
+### 🏗️ Chores & maintenance
+- build(docker): retry `go mod download` up to 3 times in Go builders (865149f)
+- chore(gitignore): ignore local AGENTS.md agent memory file (54f496b)
+- ci(release): serialize release runs and scope candidate cleanup (3ce6196)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.6...v6.2.7)
+
+---
+
+
 ## v6.2.6 — 2026-10-09
 
 ### 🐛 Fixes
