@@ -44,6 +44,7 @@ export default function Profile() {
   const [notifyEmail, setNotifyEmail] = useState(true);
   const [notifyBrowser, setNotifyBrowser] = useState(true);
   const [notifyExpanded, setNotifyExpanded] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
@@ -272,6 +273,36 @@ export default function Profile() {
       if (window.Notification.permission === 'granted') {
         setSuccess('In-app notifications disabled. To fully revoke the browser permission, remove it from your browser site settings.');
       }
+    }
+  };
+
+  const handleTestNotification = async () => {
+    setError('');
+    setSuccess('');
+    setTestingPush(true);
+    try {
+      if ('Notification' in window && window.Notification.permission !== 'granted') {
+        const result = await window.Notification.requestPermission();
+        if (result !== 'granted') {
+          setError('Allow browser notifications first, then send a test again.');
+          return;
+        }
+      }
+      // Make sure this browser has a fresh subscription registered server-side
+      // before asking the server to push to it.
+      await subscribeToPush();
+      const { data } = await api.post('/notifications/push/test');
+      if (data.sent > 0) {
+        setSuccess(`Test notification sent to ${data.sent} device(s). It should appear within a few seconds.`);
+      } else if (!data.subscriptions) {
+        setError('No push subscription is registered for this browser yet. Allow notifications (and install the PWA on mobile), then try again.');
+      } else {
+        setError('A subscription exists but delivery failed. Check the backend logs and that VAPID/Web Push is configured.');
+      }
+    } catch {
+      setError('Could not send the test notification.');
+    } finally {
+      setTestingPush(false);
     }
   };
 
@@ -871,6 +902,21 @@ export default function Profile() {
                   <div className="w-11 h-6 bg-slate-200 peer-checked:bg-emerald-500 rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5" />
                 </div>
               </label>
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <p className="text-xs text-slate-500">
+                  Not sure if push works on this device? Send yourself a test.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleTestNotification}
+                  disabled={testingPush}
+                  className="flex items-center gap-2 border border-slate-300 hover:bg-slate-50 disabled:opacity-50 text-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors shrink-0"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  {testingPush ? 'Sending…' : 'Send test notification'}
+                </button>
+              </div>
             </div>
           )}
         </div>

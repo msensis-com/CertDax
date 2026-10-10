@@ -169,3 +169,39 @@ def push_unsubscribe(
     ).delete(synchronize_session="fetch")
     db.commit()
     return {"ok": True}
+
+
+@router.post("/push/test")
+def push_test(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Send a test Web Push to the current user's own subscriptions.
+
+    Lets an admin verify the end-to-end push path (VAPID keys + a registered
+    subscription + the service worker rendering it) without waiting for a real
+    certificate event. Returns how many subscriptions were found for this user
+    and how many deliveries the push services accepted, so the UI can give a
+    precise hint when something is misconfigured.
+    """
+    from app.services import webpush
+
+    subscriptions = (
+        db.query(PushSubscription)
+        .filter(PushSubscription.user_id == user.id)
+        .count()
+    )
+    sent = 0
+    if subscriptions:
+        sent = webpush.send_to_users(
+            db,
+            [user.id],
+            {
+                "title": "CertDax test notification",
+                "body": "Push notifications are working on this device. 🎉",
+                "type": "test",
+                "tag": "certdax-test",
+                "url": "/",
+            },
+        )
+    return {"subscriptions": subscriptions, "sent": sent}
