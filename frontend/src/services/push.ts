@@ -74,3 +74,25 @@ export async function unsubscribeFromPush(): Promise<void> {
     /* best-effort */
   }
 }
+
+/**
+ * Reflect the unread-notification count on the installed app icon via the
+ * Badging API. Platforms that support counts (e.g. desktop Chrome) show the
+ * number; Android launchers generally show a neutral dot. A count of 0 clears
+ * the badge. No-op and never throws when badging is unsupported.
+ */
+export function setAppBadge(count: number): void {
+  try {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (n?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (count > 0) {
+      nav.setAppBadge?.(count).catch(() => {});
+    } else {
+      nav.clearAppBadge?.().catch(() => {});
+    }
+  } catch {
+    /* badging unsupported — ignore */
+  }
+}
