@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { clearAuditUnlockToken, getAuditUnlockToken } from './auditUnlock';
+import { stashRedirect } from './postLoginRedirect';
 
 const api = axios.create({
   baseURL: '/api',
@@ -58,6 +59,9 @@ api.interceptors.response.use(
       }
       if (!url.startsWith('/auth/') && !url.startsWith('/setup/')) {
         localStorage.removeItem('token');
+        // Preserve the current location so the user returns here after a
+        // mid-session expiry (e.g. an open notification deep-link).
+        stashRedirect(window.location.pathname + window.location.search);
         window.location.href = '/login';
       }
     }
