@@ -7,9 +7,16 @@ ARG OPERATOR_VERSION=dev
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 
-# Download dependencies first — cached as long as go.mod/go.sum don't change
+# Download dependencies first — cached as long as go.mod/go.sum don't change.
+# Retry up to 3 times so a transient proxy.golang.org TLS/network blip does not
+# fail the whole release build.
 COPY go.mod go.sum ./
-RUN go mod download
+RUN n=0; until go mod download; do \
+        n=$((n+1)); \
+        if [ "$n" -ge 3 ]; then echo "go mod download failed after $n attempts" >&2; exit 1; fi; \
+        echo "go mod download failed; retry $n/3 in 5s..." >&2; \
+        sleep 5; \
+    done
 
 # Copy source code and cross-compile natively (no QEMU needed)
 COPY . .
