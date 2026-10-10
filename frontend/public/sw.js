@@ -111,6 +111,12 @@ self.addEventListener('push', (event) => {
     icon: '/icon-192.png',
     badge: '/badge-96.png',
     tag: data.tag || 'certdax',
+    // Mark the notification as alerting (vibration) and re-alert when a new
+    // one replaces an existing tag. Besides the buzz on the phone, this nudges
+    // Wear OS to treat it as important and bridge it to a paired smartwatch,
+    // which it tends to skip for silent/low-priority web notifications.
+    renotify: true,
+    vibrate: [200, 100, 200],
     data: { url: data.url || '/' },
     timestamp: Date.now(),
   };

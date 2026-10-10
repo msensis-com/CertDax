@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, ExternalLink, Loader2, AlertCircle } from 'lucide-react';
+import { Download, ExternalLink, Loader2, AlertCircle, ZoomIn, ZoomOut } from 'lucide-react';
 
 interface PdfViewerProps {
   /** Object URL (or any fetchable URL) of the PDF to render. */
@@ -15,6 +15,11 @@ interface PdfViewerProps {
  * Safari / Android Chrome) which have no built-in inline PDF viewer. pdf.js
  * is loaded lazily so it only ships in this route's chunk, and eval is
  * disabled to stay within the app's strict CSP (no 'unsafe-eval').
+ *
+ * Pages are capped at a readable width and centred, so on a wide desktop the
+ * document sits in a column with margins instead of stretching edge to edge;
+ * on narrow (mobile) screens it fills the width. A zoom control re-rasterises
+ * the pages (crisp at any level) and lets the viewer scroll when zoomed in.
  */
 
 // Load the pdf.js worker through Vite's `?worker` import instead of pointing
@@ -40,44 +45,81 @@ async function loadPdfjs() {
   return pdfjsModulePromise;
 }
 
+// Readable page column on wide screens; narrower viewports fill their width.
+const MAX_FIT_WIDTH = 900;
+const SIDE_PADDING = 40;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 3;
+const ZOOM_STEP = 0.25;
+
+type PdfDoc = Awaited<ReturnType<Awaited<ReturnType<typeof loadPdfjs>>['getDocument']>['promise']>;
+
 export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const pdfRef = useRef<PdfDoc | null>(null);
+  const renderTokenRef = useRef(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
 
+  // Load the document once per url (separate from rendering so zooming and
+  // resizing re-rasterise without re-fetching the PDF).
   useEffect(() => {
     let cancelled = false;
-    let renderToken = 0;
-
-    async function render() {
-      setStatus('loading');
+    let doc: PdfDoc | null = null;
+    setStatus('loading');
+    setLoadedUrl(null);
+    setZoom(1);
+    (async () => {
       try {
         const pdfjs = await loadPdfjs();
+        doc = await pdfjs.getDocument({ url }).promise;
+        if (cancelled) { (doc as { destroy?: () => void }).destroy?.(); return; }
+        pdfRef.current = doc;
+        setLoadedUrl(url);
+      } catch {
+        if (!cancelled) setStatus('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      pdfRef.current = null;
+      try { (doc as { destroy?: () => void } | null)?.destroy?.(); } catch { /* ignore */ }
+    };
+  }, [url]);
 
-        const loadingTask = pdfjs.getDocument({ url });
-        const pdf = await loadingTask.promise;
-        if (cancelled) return;
+  // Render (and re-render on zoom / resize) once the document is loaded.
+  useEffect(() => {
+    if (loadedUrl !== url || !pdfRef.current) return;
+    let cancelled = false;
 
-        const container = containerRef.current;
-        if (!container) return;
-
-        const token = ++renderToken;
-        container.innerHTML = '';
+    const renderPages = async () => {
+      const pdf = pdfRef.current;
+      const container = containerRef.current;
+      if (!pdf || !container) return;
+      const token = ++renderTokenRef.current;
+      try {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const targetWidth = container.clientWidth || 800;
+        const avail = Math.max(160, (container.clientWidth || 800) - SIDE_PADDING);
+        const fitWidth = Math.min(avail, MAX_FIT_WIDTH);
+        const displayWidth = Math.max(160, Math.round(fitWidth * zoom));
 
+        container.innerHTML = '';
         for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
+          if (cancelled || token !== renderTokenRef.current) return;
           const page = await pdf.getPage(pageNum);
-          if (cancelled || token !== renderToken) return;
+          if (cancelled || token !== renderTokenRef.current) return;
 
           const base = page.getViewport({ scale: 1 });
-          const cssScale = targetWidth / base.width;
+          const cssScale = displayWidth / base.width;
           const viewport = page.getViewport({ scale: cssScale * dpr });
 
           const canvas = document.createElement('canvas');
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
-          canvas.style.width = '100%';
+          canvas.style.width = `${displayWidth}px`;
           canvas.style.height = 'auto';
+          canvas.style.maxWidth = 'none';
           canvas.className = 'block mx-auto mb-3 rounded shadow-sm bg-white';
           const ctx = canvas.getContext('2d');
           if (!ctx) continue;
@@ -85,20 +127,18 @@ export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewe
           container.appendChild(canvas);
           await page.render({ canvasContext: ctx, viewport, canvas }).promise;
         }
-
-        if (!cancelled && token === renderToken) setStatus('ready');
+        if (!cancelled && token === renderTokenRef.current) setStatus('ready');
       } catch {
         if (!cancelled) setStatus('error');
       }
-    }
+    };
 
-    render();
+    renderPages();
 
-    // Re-fit pages when the viewport width changes (e.g. rotating a phone).
     let resizeTimer: number | undefined;
     const onResize = () => {
       window.clearTimeout(resizeTimer);
-      resizeTimer = window.setTimeout(render, 250);
+      resizeTimer = window.setTimeout(renderPages, 250);
     };
     window.addEventListener('resize', onResize);
 
@@ -107,7 +147,10 @@ export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewe
       window.clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
     };
-  }, [url]);
+  }, [loadedUrl, url, zoom]);
+
+  const changeZoom = (delta: number) =>
+    setZoom((z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round((z + delta) * 100) / 100)));
 
   if (status === 'error') {
     return (
@@ -141,6 +184,34 @@ export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewe
 
   return (
     <div className="relative">
+      <div className="flex items-center justify-end gap-1 px-2 py-1.5 border-b border-slate-200 bg-white">
+        <button
+          type="button"
+          onClick={() => changeZoom(-ZOOM_STEP)}
+          disabled={zoom <= MIN_ZOOM}
+          aria-label="Zoom out"
+          className="p-1.5 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <ZoomOut className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom(1)}
+          aria-label="Reset zoom"
+          className="min-w-[3rem] text-center text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-md py-1"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => changeZoom(ZOOM_STEP)}
+          disabled={zoom >= MAX_ZOOM}
+          aria-label="Zoom in"
+          className="p-1.5 rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          <ZoomIn className="w-4 h-4" />
+        </button>
+      </div>
       {status === 'loading' && (
         <div className="absolute inset-0 flex items-center justify-center gap-2 text-slate-500 py-12">
           <Loader2 className="w-5 h-5 animate-spin" />
@@ -150,7 +221,7 @@ export default function PdfViewer({ url, downloadName = 'report.pdf' }: PdfViewe
       <div
         ref={containerRef}
         className="w-full overflow-auto bg-slate-100 p-2 sm:p-4"
-        style={{ maxHeight: 'calc(100vh - 220px)', minHeight: '400px' }}
+        style={{ maxHeight: 'calc(100vh - 260px)', minHeight: '400px' }}
       />
     </div>
   );
