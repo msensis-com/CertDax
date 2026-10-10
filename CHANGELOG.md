@@ -1,5 +1,17 @@
 # Changelog
 
+## v6.2.8 — 2026-10-10
+
+### ✨ Features
+- feat(setup): add one-click self-update step to the web install wizard (6bf309d)
+- feat(bootstrap): offer one-click self-update when Docker Compose is detected (50fa4ba)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.7...v6.2.8)
+
+---
+
+
 ## v6.2.7 — 2026-10-10
 
 ### 🐛 Fixes
