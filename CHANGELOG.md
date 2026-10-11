@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.16 — 2026-10-11
+
+### 🐛 Fixes
+- fix(self-signed): redirect to dashboard when a deleted cert's detail 404s (1cd6f4c)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.15...v6.2.16)
+
+---
+
+
 ## v6.2.15 — 2026-10-11
 
 ### 🐛 Fixes
