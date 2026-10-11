@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.13 — 2026-10-11
+
+### 🐛 Fixes
+- fix(update): don't reload the self-update modal before the job finishes (85048ae)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.12...v6.2.13)
+
+---
+
+
 ## v6.2.12 — 2026-10-10
 
 ### ✨ Features
