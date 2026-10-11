@@ -47,9 +47,21 @@ export default function AgentGroupDetailPage() {
   const [editDescription, setEditDescription] = useState('');
 
   const fetchGroup = async () => {
-    const { data } = await api.get(`/agent-groups/${id}`);
-    setGroup(data);
-    setLoading(false);
+    try {
+      const { data } = await api.get(`/agent-groups/${id}`);
+      setGroup(data);
+      setLoading(false);
+    } catch (err: unknown) {
+      // The group no longer exists (e.g. opened via a stale deep-link after
+      // deletion). Bounce back to the overview instead of leaving the user on
+      // an endless spinner.
+      const e = err as { response?: { status?: number } };
+      if (e?.response?.status === 404) {
+        navigate('/agent-groups');
+        return;
+      }
+      throw err;
+    }
   };
 
   const fetchAgents = async () => {
