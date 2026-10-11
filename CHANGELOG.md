@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.15 — 2026-10-11
+
+### 🐛 Fixes
+- fix(notifications): point deletion pushes to the dashboard and harden click routing (021d23e)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.14...v6.2.15)
+
+---
+
+
 ## v6.2.14 — 2026-10-11
 
 ### 🐛 Fixes
