@@ -59,9 +59,13 @@ def create_notification(
         logger.exception("Web push dispatch failed")
 
 
-def _resource_url(resource_type: str, resource_id: int | None) -> str:
-    """Mirror the in-app bell's deep-link routing for push click targets."""
-    if not resource_id:
+def _resource_url(resource_type: str, resource_id: int | None, event_type: str = "") -> str:
+    """Mirror the in-app bell's deep-link routing for push click targets.
+
+    Deletion events reference a resource that no longer exists, so their click
+    target is the dashboard rather than a detail page that would 404.
+    """
+    if not resource_id or "deleted" in event_type:
         return "/"
     base = "/self-signed" if resource_type == "self_signed" else "/certificates"
     return f"{base}/{resource_id}"
@@ -107,7 +111,7 @@ def _dispatch_web_push(
             "body": message,
             "type": type,
             "tag": f"certdax-{resource_type}-{resource_id}" if resource_id else "certdax",
-            "url": _resource_url(resource_type, resource_id),
+            "url": _resource_url(resource_type, resource_id, type),
         }
         webpush.send_to_users(db, user_ids, payload)
     finally:

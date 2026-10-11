@@ -20,7 +20,7 @@
  *     background.
  */
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `certdax-shell-${VERSION}`;
 const ASSET_CACHE = `certdax-assets-${VERSION}`;
 const SHELL_URL = '/index.html';
@@ -143,24 +143,49 @@ self.addEventListener('push', (event) => {
 // open a new one when the user taps a push notification.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || '/';
+  const rawTarget = (event.notification.data && event.notification.data.url) || '/';
+  // Resolve against our own origin so navigate()/openWindow() always get an
+  // absolute, same-origin URL.
+  const targetUrl = new URL(rawTarget, self.location.origin);
   event.waitUntil(
     (async () => {
       const allClients = await self.clients.matchAll({
         type: 'window',
         includeUncontrolled: true,
       });
+      // Reuse an existing same-origin window: focus it and route it to the
+      // deep link. WindowClient.navigate() is unreliable across browsers
+      // (notably Firefox, where it rejects on uncontrolled clients), so on
+      // failure we postMessage the target and let the app route client-side.
       for (const client of allClients) {
-        if ('focus' in client) {
-          try {
-            if ('navigate' in client) await client.navigate(target);
-          } catch (_) {
-            /* cross-origin / navigation blocked — just focus. */
-          }
-          return client.focus();
+        let sameOrigin = false;
+        try {
+          sameOrigin = new URL(client.url).origin === targetUrl.origin;
+        } catch (_) {
+          sameOrigin = false;
         }
+        if (!sameOrigin) continue;
+        try { await client.focus(); } catch (_) { /* ignore */ }
+        let navigated = false;
+        if ('navigate' in client) {
+          try {
+            await client.navigate(targetUrl.href);
+            navigated = true;
+          } catch (_) { /* fall back to a client-side navigation message */ }
+        }
+        if (!navigated) {
+          try {
+            client.postMessage({
+              type: 'notification-navigate',
+              url: targetUrl.pathname + targetUrl.search,
+            });
+          } catch (_) { /* ignore */ }
+        }
+        return;
       }
-      if (self.clients.openWindow) return self.clients.openWindow(target);
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(targetUrl.href);
+      }
     })()
   );
 });
