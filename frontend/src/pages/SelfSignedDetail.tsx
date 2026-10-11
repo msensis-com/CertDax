@@ -64,6 +64,18 @@ export default function SelfSignedDetail() {
     api.get(`/self-signed/${id}`).then((res) => {
       setCert(res.data);
       setLoading(false);
+    }).catch((err: unknown) => {
+      // A deleted certificate — e.g. opened via a stale email/notification
+      // deep-link — 404s here. Send the user to the dashboard instead of
+      // leaving them stuck on a dead detail URL. `replace` keeps the gone
+      // URL out of history so Back doesn't return to it. Other errors fall
+      // through to the "Certificate not found" state.
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404) {
+        navigate('/', { replace: true });
+        return;
+      }
+      setLoading(false);
     });
   };
 
