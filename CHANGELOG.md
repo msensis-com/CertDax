@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.2.17 — 2026-10-11
+
+### 🐛 Fixes
+- fix(agent-groups): redirect to overview when a deleted group's detail 404s (6435012)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.16...v6.2.17)
+
+---
+
+
 ## v6.2.16 — 2026-10-11
 
 ### 🐛 Fixes
