@@ -189,6 +189,21 @@ export default function Layout() {
     return () => window.removeEventListener('profile-updated', handleProfileUpdate);
   }, []);
 
+  // Client-side navigation requested by the service worker when a push
+  // notification is tapped and WindowClient.navigate() isn't available/allowed
+  // (e.g. Firefox). Keeps the SPA in-app instead of forcing a full reload.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: string; url?: string } | null;
+      if (data?.type === 'notification-navigate' && typeof data.url === 'string') {
+        navigate(data.url);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [navigate]);
+
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
