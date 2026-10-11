@@ -93,6 +93,16 @@ export default function Layout() {
   // active so it doesn't reload the page out from under the progress modal.
   const updateJobRef = useRef(updateJob);
   useEffect(() => { updateJobRef.current = updateJob; }, [updateJob]);
+  // True while an update started from this UI is in flight. It suppresses the
+  // health-reconnect auto-reload so the modal's own completion flow owns the
+  // single reload — the stack goes offline and returns mid-update, and we must
+  // not reload before the new version has actually been pulled and applied.
+  const updateActiveRef = useRef(false);
+  // `started_at` of the job we started, used to anchor status polling to that
+  // exact job. The updater keeps its last job in memory, so without this a
+  // stale 'success'/'failed' from a previous run (or a transient first poll)
+  // could be mistaken for this update finishing and reload the page early.
+  const jobStartedAtRef = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -129,11 +139,12 @@ export default function Layout() {
               .then(d => {
                 setAppVersion(current => {
                   if (current && d.version && current !== d.version) {
-                    // Don't reload while an in-UI self-update is running or has
-                    // just succeeded — the update modal owns the reload so its
-                    // live output stays visible until it finishes.
+                    // Don't reload while a self-update started here is in
+                    // flight — the update modal owns the single reload once the
+                    // job actually completes, so its live output stays visible
+                    // and the page never reloads before the update is applied.
                     const job = updateJobRef.current?.state;
-                    if (job !== 'running' && job !== 'success') {
+                    if (!updateActiveRef.current && job !== 'running' && job !== 'success') {
                       window.location.reload();
                     }
                   }
@@ -199,15 +210,25 @@ export default function Layout() {
   };
 
   const startUpdate = async () => {
+    updateActiveRef.current = true;
+    jobStartedAtRef.current = null;
     setUpdateJob({ state: 'running', step: 'starting', log: [] });
     try {
-      await api.post('/system/update');
+      const { data } = await api.post('/system/update');
+      // Anchor polling to the job we just started (the updater returns the
+      // fresh job snapshot, including its started_at).
+      if (data && data.started_at != null) jobStartedAtRef.current = data.started_at;
     } catch (e: unknown) {
       const err = e as { response?: { status?: number; data?: { detail?: string } } };
       if (err?.response?.status === 409) {
-        // Already running — fall through to polling the existing job.
+        // Already running — adopt the in-flight job and keep polling it.
+        try {
+          const { data } = await api.get('/system/update/status');
+          if (data && data.started_at != null) jobStartedAtRef.current = data.started_at;
+        } catch { /* keep polling; status will catch up */ }
         return;
       }
+      updateActiveRef.current = false;
       setUpdateJob({ state: 'failed', error: err?.response?.data?.detail || 'Failed to start update' });
     }
   };
@@ -216,13 +237,31 @@ export default function Layout() {
   // are recreated mid-flight, so transient fetch failures are expected and
   // ignored; polling resumes once the stack is back.
   useEffect(() => {
-    if (!updateJob || updateJob.state !== 'running') return;
+    if (updateJob?.state !== 'running') return;
     let active = true;
     const poll = () => {
       api.get('/system/update/status')
         .then(({ data }) => {
           if (!active) return;
-          setUpdateJob({ state: data.state, step: data.step, log: data.log || [] });
+          const s = data.state;
+          // The updater only ever has one job, so any 'running' status is ours.
+          // 'idle' means the job isn't registered yet (first poll racing the
+          // POST) — ignore it so polling isn't torn down before it starts.
+          if (s === 'idle') return;
+          if (s === 'running') {
+            setUpdateJob({ state: 'running', step: data.step, log: data.log || [] });
+            return;
+          }
+          // Terminal (success/failed): only honour it for the job we started.
+          // The updater keeps its previous job in memory, so a stale result
+          // would otherwise reload the page before this update is applied.
+          if (
+            jobStartedAtRef.current != null &&
+            data.started_at != null &&
+            data.started_at === jobStartedAtRef.current
+          ) {
+            setUpdateJob({ state: s, step: data.step, log: data.log || [] });
+          }
         })
         .catch(() => { /* stack likely restarting; keep polling */ });
     };
@@ -231,13 +270,35 @@ export default function Layout() {
     return () => { active = false; clearInterval(iv); };
   }, [updateJob?.state]);
 
-  // On a successful update the stack is recreated; reload shortly after so the
-  // fresh frontend bundle is served. (The health-reconnect effect also reloads
-  // when the backend version changes; this covers same-version rebuilds too.)
+  // A failed job releases the auto-reload lock so external upgrades reload
+  // normally again and the admin can retry.
+  useEffect(() => {
+    if (updateJob?.state === 'failed') updateActiveRef.current = false;
+  }, [updateJob?.state]);
+
+  // On a successful update the stack is recreated; reload once the backend is
+  // actually back and serving the fresh bundle. Waiting for /health avoids
+  // reloading into a half-restarted stack (or before the update is applied).
   useEffect(() => {
     if (updateJob?.state !== 'success') return;
-    const t = setTimeout(() => window.location.reload(), 4000);
-    return () => clearTimeout(t);
+    let cancelled = false;
+    const startedAt = Date.now();
+    const reloadWhenReady = () => {
+      if (cancelled) return;
+      fetch('/health')
+        .then(r => {
+          if (cancelled) return;
+          if (r.ok || Date.now() - startedAt > 60000) {
+            window.location.reload();
+          } else {
+            setTimeout(reloadWhenReady, 1500);
+          }
+        })
+        .catch(() => { if (!cancelled) setTimeout(reloadWhenReady, 1500); });
+    };
+    // Brief delay so the "Update applied — reloading…" line is visible first.
+    const t = setTimeout(reloadWhenReady, 1500);
+    return () => { cancelled = true; clearTimeout(t); };
   }, [updateJob?.state]);
 
   return (
