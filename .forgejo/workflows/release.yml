@@ -314,8 +314,6 @@ jobs:
             --provenance=false \
             --push \
             --metadata-file backend-image-metadata.json \
-            --cache-from type=registry,ref=${BACKEND_IMAGE}:cache \
-            --cache-to type=registry,ref=${BACKEND_IMAGE}:cache,mode=max \
             --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --build-arg AGENT_VERSION=${VERSION} \
             --build-arg APP_VERSION=${VERSION} \
@@ -335,8 +333,6 @@ jobs:
             --provenance=false \
             --push \
             --metadata-file frontend-image-metadata.json \
-            --cache-from type=registry,ref=${FRONTEND_IMAGE}:cache \
-            --cache-to type=registry,ref=${FRONTEND_IMAGE}:cache,mode=max \
             --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --label org.opencontainers.image.title=certdax-frontend \
             --label org.opencontainers.image.version=${VERSION} \
@@ -354,8 +350,6 @@ jobs:
             --provenance=false \
             --push \
             --metadata-file operator-image-metadata.json \
-            --cache-from type=registry,ref=${OPERATOR_IMAGE}:cache \
-            --cache-to type=registry,ref=${OPERATOR_IMAGE}:cache,mode=max \
             --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --build-arg DISTROLESS_REGISTRY=${DISTROLESS_REGISTRY} \
             --build-arg OPERATOR_VERSION=${VERSION} \
@@ -375,8 +369,6 @@ jobs:
             --provenance=false \
             --push \
             --metadata-file acme-image-metadata.json \
-            --cache-from type=registry,ref=${ACME_SERVER_IMAGE}:cache \
-            --cache-to type=registry,ref=${ACME_SERVER_IMAGE}:cache,mode=max \
             --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
             --label org.opencontainers.image.title=certdax-acme-server \
             --label org.opencontainers.image.version=${VERSION} \
