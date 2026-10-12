@@ -9,6 +9,9 @@ RUN apk upgrade --no-cache
 
 WORKDIR /build
 
+# Optional "module@version ..." pins applied at build time (see operator Dockerfile).
+ARG GO_MODULE_UPGRADES=""
+
 COPY go.mod go.sum* ./
 # Retry up to 3 times so a transient proxy.golang.org TLS/network blip does not
 # fail the whole release build.
@@ -20,7 +23,11 @@ RUN n=0; until go mod download; do \
     done
 
 COPY *.go ./
-RUN CGO_ENABLED=0 go build -ldflags "-s -w" -o certdax-acme-server .
+RUN if [ -n "${GO_MODULE_UPGRADES}" ]; then \
+        echo "Applying Go module upgrades: ${GO_MODULE_UPGRADES}"; \
+        go get ${GO_MODULE_UPGRADES}; \
+    fi && \
+    CGO_ENABLED=0 go build -ldflags "-s -w" -o certdax-acme-server .
 
 FROM scratch
 COPY --from=builder /build/certdax-acme-server /certdax-acme-server

@@ -1,16 +1,26 @@
 ARG BASE_REGISTRY=docker.io/library
+# The Go toolchain image can come from a different registry than the Python base
+# (the CVE remediation pass builds it straight from Docker Hub for fresh stdlib).
+ARG GO_BASE_REGISTRY=${BASE_REGISTRY}
 # Stage 1: Build agent binaries for all architectures
 # Always run on the build machine (amd64) — Go cross-compiles natively, no QEMU needed
-FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.26-alpine AS agent-builder
+FROM --platform=$BUILDPLATFORM ${GO_BASE_REGISTRY}/golang:1.26-alpine AS agent-builder
 
 RUN apk upgrade --no-cache
 
 ARG AGENT_VERSION=v1.3.6
+# Optional "module@version ..." pins applied at build time (see operator Dockerfile).
+ARG GO_MODULE_UPGRADES=""
 
 WORKDIR /build
 COPY agent/go.mod agent/go.sum ./
 RUN go mod download
 COPY agent/*.go ./
+
+RUN if [ -n "${GO_MODULE_UPGRADES}" ]; then \
+        echo "Applying Go module upgrades: ${GO_MODULE_UPGRADES}"; \
+        go get ${GO_MODULE_UPGRADES}; \
+    fi
 
 RUN CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.version=${AGENT_VERSION}" -o /out/certdax-agent-linux-amd64   . && \
     CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build -ldflags "-s -w -X main.version=${AGENT_VERSION}" -o /out/certdax-agent-linux-arm64   . && \

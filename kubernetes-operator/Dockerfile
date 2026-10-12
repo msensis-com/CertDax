@@ -4,6 +4,10 @@ FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/golang:1.26-alpine AS builder
 WORKDIR /app
 
 ARG OPERATOR_VERSION=dev
+# Optional "module@version ..." pins applied at build time (set by the release
+# CVE remediation pass so fixable Go-module CVEs are cleared without a go.mod
+# commit). Empty = build exactly what go.mod says.
+ARG GO_MODULE_UPGRADES=""
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 
@@ -20,7 +24,11 @@ RUN n=0; until go mod download; do \
 
 # Copy source code and cross-compile natively (no QEMU needed)
 COPY . .
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "-X main.version=${OPERATOR_VERSION}" -o /operator ./main.go
+RUN if [ -n "${GO_MODULE_UPGRADES}" ]; then \
+        echo "Applying Go module upgrades: ${GO_MODULE_UPGRADES}"; \
+        go get ${GO_MODULE_UPGRADES}; \
+    fi && \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags "-X main.version=${OPERATOR_VERSION}" -o /operator ./main.go
 
 FROM ${DISTROLESS_REGISTRY}/static:nonroot
 COPY --from=builder /operator /operator

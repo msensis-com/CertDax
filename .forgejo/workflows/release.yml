@@ -588,9 +588,11 @@ jobs:
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
               --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
+              --build-arg GO_BASE_REGISTRY=${GO_BASE_REGISTRY} \
               --build-arg AGENT_VERSION=${version} \
               --build-arg APP_VERSION=${version} \
               --build-arg BACKEND_PY_FORCE_UPGRADES="${BACKEND_PY_FORCE_UPGRADES:-}" \
+              --build-arg GO_MODULE_UPGRADES="${AGENT_GO_UPGRADES:-}" \
               -t "${BACKEND_RETRY_REF}" \
               -f backend/Dockerfile .
 
@@ -609,6 +611,7 @@ jobs:
               --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
               --build-arg DISTROLESS_REGISTRY=${GO_DISTROLESS_REGISTRY} \
               --build-arg OPERATOR_VERSION=${version} \
+              --build-arg GO_MODULE_UPGRADES="${OPERATOR_GO_UPGRADES:-}" \
               -t "${OPERATOR_RETRY_REF}" \
               kubernetes-operator/
 
@@ -617,6 +620,7 @@ jobs:
               --platform linux/amd64,linux/arm64 \
               --provenance=false --push \
               --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
+              --build-arg GO_MODULE_UPGRADES="${ACME_GO_UPGRADES:-}" \
               -t "${ACME_RETRY_REF}" \
               certdax-acme-server/
 
@@ -663,6 +667,41 @@ jobs:
             fi
           }
 
+          # Fixable Go-module CVEs (e.g. golang.org/x/net) are not cleared by an
+          # apt/apk upgrade or a fresh golang image: go.mod pins the vulnerable
+          # version. Turn the Trivy "fixed in" versions into "module@vX.Y.Z" pins
+          # that the Dockerfiles apply with `go get` at build time. stdlib is
+          # skipped (it is fixed by the fresh golang base image instead). When a
+          # module has several fixed versions, the highest one wins.
+          derive_go_module_upgrades() {
+            local report
+            report=$(ls reports/"$1"*.json 2>/dev/null | head -n1 || true)
+            [ -n "$report" ] || return 0
+            jq -r '
+              [ .Results[]?
+                | select(.Type == "gobinary" or .Type == "gomod")
+                | .Vulnerabilities[]?
+                | select((.Severity == "HIGH" or .Severity == "CRITICAL") and ((.FixedVersion // "") != ""))
+                | select(.PkgName != "stdlib")
+                | { pkg: .PkgName,
+                    fv: ((.FixedVersion | split(", ")[0]) | ltrimstr("v")) }
+              ]
+              | group_by(.pkg)
+              | map(max_by(.fv | split(".") | map(tonumber? // 0)))
+              | .[]
+              | "\(.pkg)@v\(.fv)"
+            ' "$report" | paste -sd' ' -
+          }
+
+          derive_go_upgrades_all() {
+            OPERATOR_GO_UPGRADES=$(derive_go_module_upgrades operator)
+            ACME_GO_UPGRADES=$(derive_go_module_upgrades acme-server)
+            AGENT_GO_UPGRADES=$(derive_go_module_upgrades backend)
+            [ -z "$OPERATOR_GO_UPGRADES" ] || echo "Targeted operator Go module upgrades: $OPERATOR_GO_UPGRADES"
+            [ -z "$ACME_GO_UPGRADES" ]     || echo "Targeted acme-server Go module upgrades: $ACME_GO_UPGRADES"
+            [ -z "$AGENT_GO_UPGRADES" ]    || echo "Targeted agent Go module upgrades: $AGENT_GO_UPGRADES"
+          }
+
           scan_images reports
 
           if [ "$TOTAL_FIX_CRIT" -gt 0 ] || [ "$TOTAL_FIX_HIGH" -gt 0 ]; then
@@ -680,6 +719,7 @@ jobs:
             while [ "$pass" -le "$MAX_PASSES" ] && [ "$prev_fix_total" -gt 0 ]; do
               echo "--- remediation pass ${pass}/${MAX_PASSES} ---"
               derive_backend_python_force_upgrades
+              derive_go_upgrades_all
 
               # Rebuild even without Python pins: a --no-cache --pull rebuild runs
               # apt/apk upgrade, clearing fixable OS-package CVEs (e.g. an openssl
