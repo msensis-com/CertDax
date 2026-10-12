@@ -93,6 +93,9 @@ env:
   # key + known_hosts are mounted into the runner (see
   # forgejo-runner-release-container/README.md); leave empty for amd64 only.
   ARM_BUILDER_HOST: ssh://builder@10.8.3.100
+  # Optional external x86_64 builder (ssh://user@host). Empty = use the runner's
+  # local DinD daemon for linux/amd64.
+  AMD64_BUILDER_HOST: ""
 
 # NOTE: secrets are NOT referenced in this workflow-level env block. This
 # Forgejo runner does not evaluate ${{ secrets.* }} at workflow scope, so every
