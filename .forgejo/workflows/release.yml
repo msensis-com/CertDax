@@ -966,7 +966,7 @@ jobs:
 
           git fetch --tags --force --prune 2>/dev/null || true
           PREV_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname \
-            | awk -v cur="${CI_COMMIT_TAG}" '$0==cur{f=1;next} f{print;exit}')
+            | awk -v cur="${CI_COMMIT_TAG}" '$0==cur{f=1;next} f && !p{print;p=1}')
 
           : > fixed-cves.md
           if [ -z "$PREV_TAG" ]; then
@@ -1343,7 +1343,7 @@ jobs:
           }
 
           get_digest() {
-            docker buildx imagetools inspect "$1" | awk '/^Digest:/ {print $2; exit}'
+            docker buildx imagetools inspect "$1" | awk '/^Digest:/ && !d {print $2; d=1}'
           }
 
           : > published-signature-summary.md
@@ -1430,7 +1430,7 @@ jobs:
           set -eu
 
           RELEASED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          get_digest() { docker buildx imagetools inspect "$1" | awk '/^Digest:/ {print $2; exit}'; }
+          get_digest() { docker buildx imagetools inspect "$1" | awk '/^Digest:/ && !d {print $2; d=1}'; }
 
           BACKEND_TAG_REF="${BACKEND_IMAGE}:${CI_COMMIT_TAG}"
           FRONTEND_TAG_REF="${FRONTEND_IMAGE}:${CI_COMMIT_TAG}"
