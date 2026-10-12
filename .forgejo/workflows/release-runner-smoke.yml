@@ -27,6 +27,7 @@ jobs:
       - name: Validate multi-arch buildx builder (native amd64 + arm64)
         env:
           ARM_BUILDER_HOST: ssh://builder@10.8.3.100
+          AMD64_BUILDER_HOST: ssh://builder@10.8.3.12
         run: |
           set -eu
           sh .forgejo/scripts/setup-multiarch-builder.sh release-smoke
