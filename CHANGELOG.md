@@ -1,5 +1,22 @@
 # Changelog
 
+## v6.2.19 — 2026-10-12
+
+### 🔧 Other changes
+- Set version to v6.2.18 [skip ci] (609cb94)
+- Set version to v6.2.18 [skip ci] (bb59a6c)
+
+### 🏗️ Chores & maintenance
+- ci(release): remediate fixable Go-module CVEs in the CVE retry build (d465958)
+- docs(changelog): v6.2.18 [skip ci] (5dfd3d9)
+- ci(release): avoid SIGPIPE (exit 141) from awk exiting early in pipelines (6363bdc)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.18...v6.2.19)
+
+---
+
+
 ## v6.2.18 — 2026-10-12
 
 ### 🐛 Fixes
