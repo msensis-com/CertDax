@@ -63,3 +63,7 @@ certdax-recovery-*.json
 
 # ─── Local agent memory (not shared) ──────────────────────────────────
 AGENTS.md
+
+# ─── Local Forgejo runner setup (not part of the repo) ───────────────
+forgejo-runner-release-container/
+forgejo-runner-release-container.zip

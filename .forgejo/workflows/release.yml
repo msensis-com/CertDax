@@ -19,11 +19,15 @@
 #   COSIGN_PRIVATE_KEY_B64 / COSIGN_PUBLIC_KEY_B64 — base64 cosign keypair
 #   COSIGN_PASSWORD   — (optional) passphrase for an encrypted cosign key
 #
-# NOTE: jobs run on a self-hosted "native" (shell) runner. Docker, git, curl,
-# jq, yq and helm must be available on the runner host (helm is auto-installed
-# to the workspace if missing). The `concurrency` group below replaces the old
-# GitLab pipeline-queue gate — all release tag runs share one static group and
-# execute strictly one at a time (never in parallel across tags).
+# NOTE: jobs run on a dedicated self-hosted container runner label:
+# "release-container". Register a Forgejo act_runner in Docker mode and expose
+# a Docker daemon to that runner (Docker socket or remote daemon) so buildx,
+# imagetools, and multi-arch builds can run from the containerized environment.
+# Required tools in that runner image/environment: Docker CLI, git, curl, jq,
+# yq and helm (helm is auto-installed to the workspace if missing). The
+# `concurrency` group below replaces the old GitLab pipeline-queue gate — all
+# release tag runs share one static group and execute strictly one at a time
+# (never in parallel across tags).
 
 name: release
 
@@ -84,6 +88,11 @@ env:
   FORGEJO_API: ${{ github.server_url }}/api/v1
   FORGEJO_SERVER_URL: ${{ github.server_url }}
   REPO_OWNER: ${{ github.repository_owner }}
+  # --- Native arm64 builder (buildx over ssh, no qemu emulation) -----------
+  # amd64 builds on the local DinD daemon, arm64 on this remote daemon. The ssh
+  # key + known_hosts are mounted into the runner (see
+  # forgejo-runner-release-container/README.md); leave empty for amd64 only.
+  ARM_BUILDER_HOST: ssh://builder@10.8.3.100
 
 # NOTE: secrets are NOT referenced in this workflow-level env block. This
 # Forgejo runner does not evaluate ${{ secrets.* }} at workflow scope, so every
@@ -96,7 +105,7 @@ jobs:
   # branch (default: develop).
   # ---------------------------------------------------------------------------
   enforce-tag-source-branch:
-    runs-on: host
+    runs-on: release-container
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
@@ -143,7 +152,7 @@ jobs:
   # the release is built.
   # ---------------------------------------------------------------------------
   sync-to-default-branch:
-    runs-on: host
+    runs-on: release-container
     needs: enforce-tag-source-branch
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -203,7 +212,7 @@ jobs:
   # bump Helm chart versions, and export immutable image references.
   # ---------------------------------------------------------------------------
   update-version-and-build:
-    runs-on: host
+    runs-on: release-container
     needs: sync-to-default-branch
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -239,10 +248,7 @@ jobs:
             echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
           fi
 
-          docker run --privileged --rm tonistiigi/binfmt --install all
-          docker buildx rm multiarch 2>/dev/null || true
-          docker buildx create --use --name multiarch --driver docker-container
-          docker buildx inspect --bootstrap
+          sh .forgejo/scripts/setup-multiarch-builder.sh multiarch
 
       - name: Build, push, and export image refs
         id: build
@@ -448,7 +454,7 @@ jobs:
   # publish a status badge + HTML report. Report-only by default.
   # ---------------------------------------------------------------------------
   cve-scan:
-    runs-on: host
+    runs-on: release-container
     needs: update-version-and-build
     env:
       BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
@@ -475,10 +481,7 @@ jobs:
           if [ -n "${DOCKERHUB_USER:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
             echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USER" --password-stdin docker.io
           fi
-          docker run --privileged --rm tonistiigi/binfmt --install all
-          docker buildx rm cve-rebuild 2>/dev/null || true
-          docker buildx create --use --name cve-rebuild --driver docker-container
-          docker buildx inspect --bootstrap
+          sh .forgejo/scripts/setup-multiarch-builder.sh cve-rebuild
       - name: Scan, remediate, and report
         id: scan
         run: |
@@ -1033,7 +1036,7 @@ jobs:
   # Generate CycloneDX SBOM artifacts for all candidate release images.
   # ---------------------------------------------------------------------------
   generate-release-sbom:
-    runs-on: host
+    runs-on: release-container
     needs: update-version-and-build
     env:
       BACKEND_IMAGE_REF: ${{ needs.update-version-and-build.outputs.backend_ref }}
@@ -1086,7 +1089,7 @@ jobs:
   # Cosign key preflight: decode + sign-blob + verify-blob smoke test.
   # ---------------------------------------------------------------------------
   validate-cosign-keys:
-    runs-on: host
+    runs-on: release-container
     env:
       COSIGN_PRIVATE_KEY_B64: ${{ secrets.COSIGN_PRIVATE_KEY_B64 }}
       COSIGN_PUBLIC_KEY_B64: ${{ secrets.COSIGN_PUBLIC_KEY_B64 }}
@@ -1158,7 +1161,7 @@ jobs:
   # Promote approved candidate images to the release tags (:vX.Y.Z + :latest).
   # ---------------------------------------------------------------------------
   publish-release-images:
-    runs-on: host
+    runs-on: release-container
     needs: [cve-scan, generate-release-sbom, validate-cosign-keys, update-version-and-build]
     env:
       APPROVED_BACKEND_SOURCE: ${{ needs.cve-scan.outputs.approved_backend }}
@@ -1220,7 +1223,7 @@ jobs:
   # Package both Helm charts and upload them to the Forgejo Helm registry.
   # ---------------------------------------------------------------------------
   publish-helm-charts:
-    runs-on: host
+    runs-on: release-container
     needs: [publish-release-images, update-version-and-build]
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -1275,7 +1278,7 @@ jobs:
   # Sign and verify the *published* release references (:vX.Y.Z + :latest).
   # ---------------------------------------------------------------------------
   sign-and-verify-published-release-images:
-    runs-on: host
+    runs-on: release-container
     needs: publish-release-images
     env:
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
@@ -1415,7 +1418,7 @@ jobs:
   # Publish machine + human-readable release metadata (digests, refs, context).
   # ---------------------------------------------------------------------------
   publish-release-metadata:
-    runs-on: host
+    runs-on: release-container
     needs: [publish-release-images, sign-and-verify-published-release-images]
     env:
       REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
@@ -1500,7 +1503,7 @@ jobs:
   # Publish the CVE badge + report to the dedicated `cve-report` branch.
   # ---------------------------------------------------------------------------
   publish-cve-report:
-    runs-on: host
+    runs-on: release-container
     needs: [publish-release-images, cve-scan]
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -1551,7 +1554,7 @@ jobs:
   # notes to CHANGELOG.md on the release target branch.
   # ---------------------------------------------------------------------------
   create-release:
-    runs-on: host
+    runs-on: release-container
     needs: [publish-release-images, sign-and-verify-published-release-images]
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
@@ -1719,7 +1722,7 @@ jobs:
   # Remove temporary candidate/retry image tags. Runs even if earlier jobs fail.
   # ---------------------------------------------------------------------------
   cleanup-release-candidates:
-    runs-on: host
+    runs-on: release-container
     if: ${{ always() }}
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}

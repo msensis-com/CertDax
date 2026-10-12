@@ -24,13 +24,12 @@ jobs:
           docker version
           docker info
 
-      - name: Validate binfmt + buildx
+      - name: Validate multi-arch buildx builder (native amd64 + arm64)
+        env:
+          ARM_BUILDER_HOST: ssh://builder@10.8.3.100
         run: |
           set -eu
-          docker run --privileged --rm tonistiigi/binfmt --install all
-          docker buildx rm release-smoke 2>/dev/null || true
-          docker buildx create --use --name release-smoke --driver docker-container
-          docker buildx inspect --bootstrap
+          sh .forgejo/scripts/setup-multiarch-builder.sh release-smoke
           docker buildx ls
 
       - name: Build local smoke image
@@ -49,6 +48,12 @@ jobs:
             .
 
           docker run --rm release-runner-smoke:local sh -c 'echo container run ok'
+
+          # Native arm64 build on the remote builder (no --load: other daemon).
+          docker buildx build \
+            --platform linux/arm64 \
+            -f Dockerfile.smoke \
+            .
 
       - name: Cleanup buildx builder
         if: ${{ always() }}
