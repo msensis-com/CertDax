@@ -30,10 +30,22 @@ get_digest() {
   docker run --rm "$CRANE_IMAGE" digest "$1"
 }
 
-# Verify the signature via a disposable cosign container.
+# Verify the signature via a disposable cosign container. Retries a few times
+# so a transient registry/network hiccup is not reported as a bad signature;
+# the last cosign error is kept in VERIFY_ERR for the failure message.
+VERIFY_ERR=""
 verify_sig() {
-  docker run --rm "$COSIGN_IMAGE" \
-    verify --key "$COSIGN_KEY" "$1" >/dev/null 2>&1
+  local out attempt
+  VERIFY_ERR=""
+  for attempt in 1 2 3; do
+    if out="$(docker run --rm "$COSIGN_IMAGE" \
+        verify --key "$COSIGN_KEY" "$1" 2>&1)"; then
+      return 0
+    fi
+    VERIFY_ERR="$out"
+    sleep 2
+  done
+  return 1
 }
 
 FAIL=0
@@ -56,7 +68,8 @@ for image in "${IMAGES[@]}"; do
     echo "OK    ${ref}"
     OK_COUNT=$((OK_COUNT + 1))
   else
-    echo "FAIL  ${ref} (signature invalid for ${COSIGN_KEY})"
+    echo "FAIL  ${ref} (verification against ${COSIGN_KEY} failed)"
+    printf '%s\n' "$VERIFY_ERR" | tail -n 5 | sed 's/^/        /'
     FAIL=1
     FAIL_COUNT=$((FAIL_COUNT + 1))
   fi
