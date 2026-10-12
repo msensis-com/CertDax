@@ -1,0 +1,56 @@
+name: release-runner-smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: release-container
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify required tools
+        run: |
+          set -eu
+          for t in docker git jq yq helm node npm; do
+            command -v "$t" >/dev/null 2>&1 || { echo "Missing required tool: $t" >&2; exit 1; }
+            printf '%s -> %s\n' "$t" "$(command -v "$t")"
+          done
+
+      - name: Validate Docker daemon connectivity
+        run: |
+          set -eu
+          docker version
+          docker info
+
+      - name: Validate binfmt + buildx
+        run: |
+          set -eu
+          docker run --privileged --rm tonistiigi/binfmt --install all
+          docker buildx rm release-smoke 2>/dev/null || true
+          docker buildx create --use --name release-smoke --driver docker-container
+          docker buildx inspect --bootstrap
+          docker buildx ls
+
+      - name: Build local smoke image
+        run: |
+          set -eu
+          cat > Dockerfile.smoke <<'EOF'
+          FROM alpine:3.20
+          RUN echo "release-runner-smoke ok"
+          EOF
+
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            -t release-runner-smoke:local \
+            -f Dockerfile.smoke \
+            .
+
+          docker run --rm release-runner-smoke:local sh -c 'echo container run ok'
+
+      - name: Cleanup buildx builder
+        if: ${{ always() }}
+        run: |
+          docker buildx rm release-smoke 2>/dev/null || true
