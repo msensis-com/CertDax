@@ -1250,6 +1250,33 @@ def _get_ca_cert_and_key(ca_id: int, db: Session):
     return ca.certificate_pem, secret_store.decrypt_private_key(ca.private_key_pem_encrypted)
 
 
+def _resolve_agent_api_url(request: Request, db: Session) -> str:
+    """URL the installed agent uses to reach the backend (embedded as ``backend_url``).
+
+    Agents trust only the internal Vault CA for the backend's server cert, so this
+    must be the agent (mTLS) endpoint, not the public dashboard URL. Order:
+    AGENT_BACKEND_URL (mTLS port), then the DB setting (frontend URL from the
+    Setup Wizard), then API_BASE_URL, then the request's own origin. The Linux and
+    PowerShell install scripts use the same order.
+    """
+    from app.config import settings as _settings
+    from app.models.app_settings import AppSettings
+
+    if _settings.AGENT_BACKEND_URL:
+        return _settings.AGENT_BACKEND_URL.rstrip("/")
+    _app = db.query(AppSettings).first()
+    db_base_url = (_app.api_base_url or "").strip().rstrip("/") if _app else ""
+    if db_base_url:
+        return db_base_url
+    if _settings.API_BASE_URL:
+        return _settings.API_BASE_URL.rstrip("/")
+    forwarded_proto = request.headers.get("x-forwarded-proto", "https")
+    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    if forwarded_host:
+        return f"{forwarded_proto}://{forwarded_host}"
+    return str(request.base_url).rstrip("/")
+
+
 def _generate_codesign_cert(ca_cert_pem: str, ca_key_pem: str, agent_name: str) -> tuple[str, str]:
     """Generate a code-signing certificate signed by the given CA. Returns (cert_pem, key_pem)."""
     from cryptography import x509 as cx509
@@ -1911,16 +1938,8 @@ def download_windows_installer(
     ca_cert_pem, ca_key_pem = _get_ca_cert_and_key(ca_id, db)
     cs_cert_pem, cs_key_pem = _generate_codesign_cert(ca_cert_pem, ca_key_pem, target.name)
 
-    # Determine API URL
-    if settings.API_BASE_URL:
-        api_url = settings.API_BASE_URL.rstrip("/")
-    else:
-        forwarded_proto = request.headers.get("x-forwarded-proto", "https")
-        forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-        if forwarded_host:
-            api_url = f"{forwarded_proto}://{forwarded_host}"
-        else:
-            api_url = str(request.base_url).rstrip("/")
+    # Determine API URL (same resolution as the install scripts: agent mTLS endpoint first)
+    api_url = _resolve_agent_api_url(request, db)
 
     # Mint a fresh enrolment bundle for this installer (drops any old AppRole).
     bundle = agent_enrolment.enrol_agent(target)
