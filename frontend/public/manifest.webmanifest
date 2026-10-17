@@ -7,7 +7,7 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#f8fafc",
+  "background_color": "#0f172a",
   "theme_color": "#1a3d2e",
   "orientation": "any",
   "categories": ["security", "productivity", "utilities"],
