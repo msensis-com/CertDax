@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.0.1 — 2026-10-17
+
+### 🐛 Fixes
+- fix(agents): point the Windows NSIS installer at the agent mTLS endpoint (d09c054)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.0...v7.0.1)
+
+---
+
+
 ## v7.0.0 — 2026-10-17
 
 ### 🔐 Security — CVEs fixed since v6.3.0
