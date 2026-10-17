@@ -1,5 +1,33 @@
 # Changelog
 
+## v7.0.0 — 2026-10-17
+
+### 🔐 Security — CVEs fixed since v6.3.0
+
+| Severity | CVE | Package | Was | Fixed in | Image |
+|---|---|---|---|---|---|
+| CRITICAL | CVE-2025-70888 | osslsigncode | 2.9-2 | - | backend |
+| HIGH | CVE-2025-69720 | libncursesw6 | 6.5+20250216-2 | - | backend |
+| HIGH | CVE-2026-16742 | libsystemd0 | 257.13-1~deb13u1 | - | backend |
+| HIGH | CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | - | backend |
+| HIGH | CVE-2026-76642 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-78408 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-78409 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-78410 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-9538 | perl-base | 5.40.1-6+deb13u1 | - | backend |
+
+### 🏗️ Chores & maintenance
+- ci(maintenance): weekly check for new NSIS/osslsigncode releases (e168d4f)
+- ci(scripts): add updater and smoke test for source-built signing tools (1be1a29)
+- ci(mirror): mirror python:3.13-alpine instead of python:3.13-slim (187441c)
+- build(backend): move backend image from Debian to Alpine (ed69d8a)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.3.0...v7.0.0)
+
+---
+
+
 ## v6.3.0 — 2026-10-17
 
 ### 🐛 Fixes
