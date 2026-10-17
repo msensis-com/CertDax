@@ -1996,6 +1996,14 @@ if ($existing) {{
     Start-Sleep -Seconds 2
 }}
 
+# Fresh enrolment bundle implies fresh Vault/AppRole identity. Remove stale
+# state from previous installs (now that the old service is stopped) so the
+# agent does not reuse an old cert/vault_token bound to an outdated identity.
+$StateDir = 'C:\\ProgramData\\CertDax\\state'
+foreach ($stateFile in 'vault_token', 'cert.pem', 'cert.key', 'cert.serial', 'ca.pem') {{
+    Remove-Item -Path (Join-Path $StateDir $stateFile) -Force -ErrorAction SilentlyContinue
+}}
+
 $binPathArg = "`"$BinaryPath`" --config `"$ConfigPath`""
 New-Service -Name $ServiceName `
             -BinaryPathName $binPathArg `
