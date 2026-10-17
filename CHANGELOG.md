@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.0.3 — 2026-10-17
+
+### 🐛 Fixes
+- fix(agent): remove certificate from the Windows store when a deployment is removed (0b44f15)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.2...v7.0.3)
+
+---
+
+
 ## v7.0.2 — 2026-10-17
 
 ### 🐛 Fixes
