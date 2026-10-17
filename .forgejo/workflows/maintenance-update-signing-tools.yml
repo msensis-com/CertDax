@@ -1,0 +1,65 @@
+name: maintenance-update-signing-tools
+
+# Weekly check for new upstream releases of the source-built Windows signing
+# tools (NSIS makensis, osslsigncode). Not covered by `apk upgrade` or Trivy.
+# A bump is only committed after the backend image builds and the signing
+# smoke test passes (see .forgejo/scripts/update-signing-tools.sh).
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only report available updates, do not change anything'
+        required: false
+        default: 'false'
+  schedule:
+    - cron: '0 3 * * 1'
+
+env:
+  CI_PROJECT_PATH: ${{ github.repository }}
+  RELEASE_SOURCE_BRANCH: develop
+  FORGEJO_SERVER_URL: ${{ github.server_url }}
+  BASE_REGISTRY: ghcr.certdax.com/certdax/certdax/library
+
+jobs:
+  update-signing-tools:
+    runs-on: host
+    env:
+      FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
+      DRY_RUN_INPUT: ${{ github.event.inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check and bump signing tools
+        run: |
+          set -eu
+          git config user.email "ci@certdax"
+          git config user.name "CertDax CI"
+          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git fetch origin
+          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          DRY_RUN=0
+          [ "${DRY_RUN_INPUT:-false}" = "true" ] && DRY_RUN=1
+
+          LOG=$(mktemp)
+          set +e
+          DRY_RUN="$DRY_RUN" .forgejo/scripts/update-signing-tools.sh 2>&1 | tee "$LOG"
+          RC=${PIPESTATUS[0]}
+          set -e
+
+          # 10 = nothing to do (or dry run); anything else but 0 = failure.
+          if [ "$RC" -eq 10 ]; then
+            echo "No signing tool updates to commit."
+            exit 0
+          elif [ "$RC" -ne 0 ]; then
+            echo "update-signing-tools.sh failed (exit $RC); nothing committed."
+            exit "$RC"
+          fi
+
+          SUMMARY=$(sed -n 's/^BUMP_SUMMARY=//p' "$LOG" | tail -n1)
+          git add backend/Dockerfile
+          git commit -m "chore(backend): bump signing tools to ${SUMMARY} [skip ci]"
+          git push origin "$RELEASE_SOURCE_BRANCH"
+          echo "Signing tools bumped and pushed: ${SUMMARY}"
