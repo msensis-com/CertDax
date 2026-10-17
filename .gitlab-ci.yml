@@ -377,10 +377,10 @@ prune-helm-charts:
 # Scheduled job that bumps the patch version and pushes a new release
 # tag. The tag-pipeline (update-version-and-build) builds with --pull,
 # refreshing all base image layers and picking up upstream OS security
-# patches (apt-get upgrade / apk upgrade run as part of each Dockerfile).
+# patches (apk upgrade runs as part of each Dockerfile).
 #
 # Set up a pipeline schedule with variable REBUILD_IMAGES=true running
-# weekly. Combined with apt/apk upgrade in the Dockerfiles this keeps
+# weekly. Combined with apk upgrade in the Dockerfiles this keeps
 # the published images patched against the latest known CVEs without
 # requiring code changes.
 rebuild-images:
@@ -447,7 +447,7 @@ mirror-base-images:
         "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.24-alpine"
         "docker.io/library/golang:1.26-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.26-alpine"
         "docker.io/library/node:24-alpine|ghcr.certdax.com/certdax/certdax/library/node:24-alpine"
-        "docker.io/library/python:3.13-slim|ghcr.certdax.com/certdax/certdax/library/python:3.13-slim"
+        "docker.io/library/python:3.13-alpine|ghcr.certdax.com/certdax/certdax/library/python:3.13-alpine"
         "docker.io/library/nginx:alpine|ghcr.certdax.com/certdax/certdax/library/nginx:alpine"
         "gcr.io/distroless/static:nonroot|ghcr.certdax.com/certdax/certdax/distroless/static:nonroot"
       )

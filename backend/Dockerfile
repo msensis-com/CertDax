@@ -31,47 +31,99 @@ RUN CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.vers
     CGO_ENABLED=0 GOOS=windows GOARCH=386   go build -ldflags "-s -w -X main.version=${AGENT_VERSION}" -o /out/certdax-agent-windows-386.exe && \
     printf '%s' "${AGENT_VERSION}" > /out/VERSION
 
-# Stage 2: Backend application
-FROM ${BASE_REGISTRY}/python:3.13-slim
+# Stage 2: Build makensis (NSIS) and osslsigncode from pinned upstream sources.
+# Neither is packaged for Alpine. The builder reuses the python:alpine base so
+# musl/OpenSSL match the runtime stage exactly. Nothing from this stage except
+# /opt/nsis and /opt/osslsigncode reaches the final image.
+FROM ${BASE_REGISTRY}/python:3.13-alpine AS tools-builder
 
-ENV DEBIAN_FRONTEND=noninteractive \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+ARG NSIS_VERSION=3.13
+ARG NSIS_SRC_SHA256=a8ffe024602d46b6d766f9e1ce30c324ad2a24daeacd3efc2642d436a0c157ac
+ARG NSIS_BIN_SHA256=ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8
+ARG OSSLSIGNCODE_VERSION=2.14
+ARG OSSLSIGNCODE_SHA256=0f033fd6069387d2e489fbd2187e62f624764eb8c2758ee94e3e793e5150b5c5
+
+RUN apk upgrade --no-cache && \
+    apk add --no-cache build-base scons zlib-dev gnu-libiconv-dev cmake openssl-dev unzip curl
+
+WORKDIR /tmp/build
+
+# makensis is compiled from source. On POSIX it converts text via iconv using the
+# "wchar_t" encoding, which musl's built-in iconv lacks (it fails at startup with
+# "NSISRT_Initialize failed!"), so it is linked against GNU libiconv instead.
+# The Windows-side pieces it needs to emit an
+# installer (Stubs, Plugins, Include, Contrib/Modern UI) are prebuilt PE files
+# from the official NSIS release zip of the same version; building them would
+# need a full mingw cross toolchain for no benefit.
+RUN curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o nsis-src.tar.bz2 "https://downloads.sourceforge.net/project/nsis/NSIS%203/${NSIS_VERSION}/nsis-${NSIS_VERSION}-src.tar.bz2" && \
+    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o nsis-bin.zip "https://downloads.sourceforge.net/project/nsis/NSIS%203/${NSIS_VERSION}/nsis-${NSIS_VERSION}.zip" && \
+    echo "${NSIS_SRC_SHA256}  nsis-src.tar.bz2" | sha256sum -c - && \
+    echo "${NSIS_BIN_SHA256}  nsis-bin.zip" | sha256sum -c - && \
+    tar -xjf nsis-src.tar.bz2 && unzip -q nsis-bin.zip && \
+    cd nsis-${NSIS_VERSION}-src && \
+    scons -j"$(nproc)" \
+        SKIPSTUBS=all SKIPPLUGINS=all SKIPUTILS=all SKIPMISC=all \
+        NSIS_CONFIG_CONST_DATA_PATH=no \
+        VERSION=${NSIS_VERSION} \
+        APPEND_CPPPATH=/usr/include/gnu-libiconv APPEND_LIBPATH=/usr/lib APPEND_LINKFLAGS=-liconv \
+        PREFIX=/opt/nsis \
+        install-compiler && \
+    mkdir -p /opt/nsis/bin /opt/nsis/share/nsis && \
+    mv /opt/nsis/makensis /opt/nsis/bin/makensis && \
+    strip /opt/nsis/bin/makensis && \
+    cp -r ../nsis-${NSIS_VERSION}/Stubs ../nsis-${NSIS_VERSION}/Plugins \
+          ../nsis-${NSIS_VERSION}/Include ../nsis-${NSIS_VERSION}/Contrib \
+          /opt/nsis/share/nsis/
+
+# osslsigncode: only used for sign operations, no timestamping, so libcurl is
+# deliberately left out (smaller attack surface, one runtime lib fewer).
+RUN curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o osslsigncode.tar.gz "https://github.com/mtrojnar/osslsigncode/archive/refs/tags/${OSSLSIGNCODE_VERSION}.tar.gz" && \
+    echo "${OSSLSIGNCODE_SHA256}  osslsigncode.tar.gz" | sha256sum -c - && \
+    tar -xzf osslsigncode.tar.gz && \
+    cd osslsigncode-${OSSLSIGNCODE_VERSION} && \
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/opt/osslsigncode \
+        -DCMAKE_DISABLE_FIND_PACKAGE_CURL=ON && \
+    cmake --build build -j"$(nproc)" && \
+    cmake --install build && \
+    strip /opt/osslsigncode/bin/osslsigncode
+
+# Stage 3: Backend application (Alpine)
+FROM ${BASE_REGISTRY}/python:3.13-alpine
+
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    NSISDIR=/opt/nsis/share/nsis \
+    PATH="/opt/nsis/bin:/opt/osslsigncode/bin:${PATH}"
 
 WORKDIR /app
 
-# Apply security updates from the base image's distribution before
-# installing additional packages so that any known CVEs in the base
-# layer (e.g. openssl, glibc, zlib) are patched at build time.
-#
-# Only osslsigncode + nsis are needed at *runtime* (Windows agent
-# signing / installer building). `gcc + libc6-dev + libpq-dev` are
-# build-only: they compile Python C-extensions during `pip install`
-# (and pull in `linux-libc-dev` kernel headers, a frequent source of
-# HIGH-severity CVEs). We keep the runtime lib `libpq5` but purge the
-# `-dev` headers + compilers right after pip is done. `curl` is NOT
-# installed — nothing in the running container needs it (health checks
-# use Python's urllib; the curl one-liners are client-side scripts).
-RUN apt-get update && \
-    apt-get -y upgrade && \
-    apt-get install -y --no-install-recommends osslsigncode nsis libpq5 libpq-dev gcc libc6-dev && \
-    rm -rf /var/lib/apt/lists/*
+# Apply Alpine security updates, then install only the runtime libs that the
+# two signing tools need (libstdc++ and GNU libiconv for makensis; zlib/OpenSSL
+# come with the base). No compiler is needed: every Python dependency installs from a
+# musllinux wheel (psycopg-binary bundles libpq), so there is no gcc, no
+# -dev package and nothing to purge afterwards.
+RUN apk upgrade --no-cache && \
+    apk add --no-cache libstdc++ zlib gnu-libiconv-libs
+
+COPY --from=tools-builder /opt/nsis /opt/nsis
+COPY --from=tools-builder /opt/osslsigncode /opt/osslsigncode
 
 COPY backend/requirements.txt .
 ARG BACKEND_PY_FORCE_UPGRADES=""
+# --only-binary=:all: makes the build fail loudly instead of silently pulling
+# in a compiler if a dependency ever loses its musllinux wheel.
 # setuptools is upgraded LAST so its vendored wheel/jaraco.context bundles keep
 # fixed versions and are not downgraded by a pinned force-upgrade. pip is then
-# removed: it is not used at runtime, and its bundled pip/_vendor (msgpack,
-# setuptools) otherwise surfaces as HIGH CVEs that no upgrade can fix.
+# removed: it is not used at runtime, and its bundled pip/_vendor otherwise
+# surfaces as HIGH CVEs that no upgrade can fix.
 RUN pip install --upgrade pip --root-user-action=ignore && \
-    pip install --no-cache-dir --root-user-action=ignore -r requirements.txt && \
+    pip install --no-cache-dir --only-binary=:all: --root-user-action=ignore -r requirements.txt && \
         if [ -n "$BACKEND_PY_FORCE_UPGRADES" ]; then \
             echo "Applying forced Python security upgrades: $BACKEND_PY_FORCE_UPGRADES"; \
-            pip install --no-cache-dir --root-user-action=ignore --upgrade --upgrade-strategy eager $BACKEND_PY_FORCE_UPGRADES; \
+            pip install --no-cache-dir --only-binary=:all: --root-user-action=ignore --upgrade --upgrade-strategy eager $BACKEND_PY_FORCE_UPGRADES; \
         fi && \
     pip install --no-cache-dir --root-user-action=ignore --upgrade setuptools && \
-    python -m pip uninstall -y pip && \
-    apt-get purge -y --auto-remove libpq-dev gcc libc6-dev linux-libc-dev && \
-    rm -rf /var/lib/apt/lists/*
+    python -m pip uninstall -y pip
 
 COPY backend/app/ ./app/
 
@@ -83,7 +135,7 @@ COPY agent/ansible/install.sh agent/ansible/install.ps1 \
 # Copy agent binaries from builder stage
 COPY --from=agent-builder /out/ ./agent-dist/
 
-RUN useradd --create-home --no-log-init appuser
+RUN adduser -D appuser
 
 # Pre-create the ACME runtime dir owned by appuser. This is the
 # mount point for the shared `acme-runtime` volume; when Docker
