@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.0.2 — 2026-10-17
+
+### 🐛 Fixes
+- fix(agents): clear stale enrolment state when the NSIS installer reinstalls (05e16b9)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.1...v7.0.2)
+
+---
+
+
 ## v7.0.1 — 2026-10-17
 
 ### 🐛 Fixes
