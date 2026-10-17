@@ -1,5 +1,16 @@
 # Changelog
 
+## v6.3.0 — 2026-10-17
+
+### 🐛 Fixes
+- fix(mobile): keep layout within visible viewport and darken PWA nav bar (2fcf108)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.20...v6.3.0)
+
+---
+
+
 ## v6.2.19 — 2026-10-12
 
 ### 🔧 Other changes
