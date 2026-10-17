@@ -1019,6 +1019,13 @@ type RemovalData struct {
 	PostDeployScript string `json:"post_deploy_script"`
 	PostRemoveScript string `json:"post_remove_script"`
 	DeployFormat     string `json:"deploy_format"`
+
+	// WindowsCerts lists the certificates deployed into the Windows
+	// certificate store; absent when talking to an older backend.
+	WindowsCerts []struct {
+		Thumbprint string `json:"thumbprint"`
+		IsCA       bool   `json:"is_ca"`
+	} `json:"windows_certs"`
 }
 
 func (a *Agent) getRemovalInfo(deploymentID int) (*RemovalData, error) {
@@ -1115,6 +1122,26 @@ func (a *Agent) undeployCertificate(deploymentID int) {
 	}
 
 	log.Printf("[INFO] Removal %d: removed %d certificate files from %s", deploymentID, removed, deployPath)
+
+	// On Windows the certificate was also installed into the certificate
+	// store on deploy; take it out again. A failure here is only a warning
+	// (like the install side), e.g. when the cert was already removed by hand.
+	if runtime.GOOS == "windows" {
+		for _, wc := range info.WindowsCerts {
+			if wc.Thumbprint == "" {
+				continue
+			}
+			if err := removeFromWindowsStore(wc.Thumbprint, wc.IsCA); err != nil {
+				log.Printf("[WARN] Removal %d: could not remove certificate %s from Windows store: %v", deploymentID, wc.Thumbprint, err)
+				continue
+			}
+			storeName := "Personal (My)"
+			if wc.IsCA {
+				storeName = "Trusted Root Certification Authorities"
+			}
+			log.Printf("[INFO] Removal %d: certificate %s removed from Windows store: %s", deploymentID, wc.Thumbprint, storeName)
+		}
+	}
 
 	// Execute the dedicated post-remove script when configured.
 	// We intentionally do not fall back to post_deploy_script here:

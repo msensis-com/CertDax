@@ -519,6 +519,23 @@ def agent_get_removal_info(
     # Use stored common_name on deployment, fall back to certificate
     common_name = deployment.common_name or (cert.common_name if cert else None) or (ss_cert.common_name if ss_cert else "unknown")
 
+    # Thumbprints of the certificate the agent installed into the Windows
+    # certificate store on deploy (Personal for leaf certs, Trusted Root for
+    # CA certs), so the agent can remove it again. Issuer chain certificates
+    # are deliberately not listed: intermediates are shared between
+    # certificates and removing them could break other deployments.
+    windows_certs: list[dict] = []
+    if cert:
+        windows_certs = [
+            {"thumbprint": tp, "is_ca": False}
+            for tp in _sha1_thumbprints_from_pem(cert.certificate_pem or "")
+        ]
+    elif ss_cert:
+        windows_certs = [
+            {"thumbprint": tp, "is_ca": bool(ss_cert.is_ca)}
+            for tp in _sha1_thumbprints_from_pem(ss_cert.certificate_pem or "")
+        ]
+
     return {
         "common_name": common_name,
         "deploy_path": target.deploy_path,
@@ -527,6 +544,7 @@ def agent_get_removal_info(
         "post_deploy_script": target.post_deploy_script,
         "post_remove_script": target.post_remove_script,
         "deploy_format": deployment.deploy_format or "crt",
+        "windows_certs": windows_certs,
     }
 
 
