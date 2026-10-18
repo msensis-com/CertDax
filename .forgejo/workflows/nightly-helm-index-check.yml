@@ -13,6 +13,9 @@ name: nightly-helm-index-check
 # Forgejo serving a stale index. The index is fetched exactly as
 # `helm repo update` does it, without cache-busting, to catch that.
 #
+# Both Forgejo's own index and the public chart repository URL (README:
+# helm repo add certdax https://charts.certdax.com) are checked.
+#
 # Read-only: the job never changes anything.
 
 on:
@@ -23,6 +26,9 @@ on:
 env:
   FORGEJO_SERVER_URL: ${{ github.server_url }}
   REPO_OWNER: ${{ github.repository_owner }}
+  # Public chart repository users add with `helm repo add` (nginx proxy in front of
+  # the Forgejo package registry); checked in addition to Forgejo's own index.
+  HELM_REPO_URL: https://charts.certdax.com
 
 jobs:
   check-helm-index:
@@ -41,7 +47,11 @@ jobs:
           server = os.environ["FORGEJO_SERVER_URL"].rstrip("/")
           owner = os.environ["REPO_OWNER"]
           token = os.environ.get("FORGEJO_TOKEN", "")
-          index_url = f"{server}/api/packages/{owner}/helm/index.yaml"
+          # The index served by Forgejo itself, plus (optionally) the public chart repo URL
+          # users add with `helm repo add`, which may sit behind a proxy/cache.
+          sources = {"forgejo": f"{server}/api/packages/{owner}/helm/index.yaml"}
+          if os.environ.get("HELM_REPO_URL"):
+              sources["public"] = os.environ["HELM_REPO_URL"].rstrip("/") + "/index.yaml"
 
 
           def fetch(url, method="GET", headers=None, auth=False):
@@ -51,6 +61,20 @@ jobs:
               req = urllib.request.Request(url, method=method, headers=h)
               with urllib.request.urlopen(req, timeout=30) as r:
                   return r.status, r.read()
+
+
+          def parse_index(raw):
+              indexed = collections.defaultdict(set)
+              urls = {}
+              for entry in re.split(r"\n\s+- apiVersion", raw.decode())[1:]:
+                  name = re.search(r"\n\s+name:\s*\"?([\w.\-]+)\"?", entry)
+                  ver = re.search(r"\n\s+version:\s*\"?([\w.\-+]+)\"?", entry)
+                  url = re.search(r"\n\s+urls:\s*\n\s+-\s*(\S+)", entry)
+                  if name and ver:
+                      indexed[name.group(1)].add(ver.group(1))
+                      if url:
+                          urls[(name.group(1), ver.group(1))] = url.group(1)
+              return indexed, urls
 
 
           # 1) What Forgejo says exists (package registry).
@@ -67,34 +91,33 @@ jobs:
               if page > 200:
                   break
 
-          # 2) What users get from the chart repository, fetched exactly as `helm repo update` does.
-          _, raw = fetch(index_url)
-          indexed = collections.defaultdict(set)
-          urls = {}
-          for entry in re.split(r"\n\s+- apiVersion", raw.decode())[1:]:
-              name = re.search(r"\n\s+name:\s*\"?([\w.\-]+)\"?", entry)
-              ver = re.search(r"\n\s+version:\s*\"?([\w.\-+]+)\"?", entry)
-              url = re.search(r"\n\s+urls:\s*\n\s+-\s*(\S+)", entry)
-              if name and ver:
-                  indexed[name.group(1)].add(ver.group(1))
-                  if url:
-                      urls[(name.group(1), ver.group(1))] = url.group(1)
-
           problems = []
           if not packages:
               problems.append("no Helm packages found via the API (is the owner/token right?)")
-          for chart in sorted(set(packages) | set(indexed)):
-              gone = sorted(indexed[chart] - packages[chart])
-              missing = sorted(packages[chart] - indexed[chart])
-              print(f"{chart}: packages={len(packages[chart])} index={len(indexed[chart])}")
-              if gone:
-                  problems.append(f"{chart}: in index.yaml but NOT in the package registry ({len(gone)}): {gone[:10]}")
-              if missing:
-                  problems.append(f"{chart}: in the package registry but NOT in index.yaml ({len(missing)}): {missing[:10]}")
 
-          # 3) Every chart the index advertises must actually be downloadable.
+          # 2) What users get from each chart repository, fetched exactly as `helm repo update`
+          #    does it (plain GET, no cache-busting).
+          all_urls = {}
+          for label, index_url in sources.items():
+              try:
+                  _, raw = fetch(index_url)
+              except Exception as e:
+                  problems.append(f"[{label}] cannot fetch {index_url}: {e}")
+                  continue
+              indexed, urls = parse_index(raw)
+              all_urls.update(urls)
+              for chart in sorted(set(packages) | set(indexed)):
+                  gone = sorted(indexed[chart] - packages[chart])
+                  missing = sorted(packages[chart] - indexed[chart])
+                  print(f"[{label}] {chart}: packages={len(packages[chart])} index={len(indexed[chart])}")
+                  if gone:
+                      problems.append(f"[{label}] {chart}: in index.yaml but NOT in the package registry ({len(gone)}): {gone[:10]}")
+                  if missing:
+                      problems.append(f"[{label}] {chart}: in the package registry but NOT in index.yaml ({len(missing)}): {missing[:10]}")
+
+          # 3) Every chart an index advertises must actually be downloadable.
           broken = []
-          for (chart, ver), url in sorted(urls.items()):
+          for (chart, ver), url in sorted(all_urls.items()):
               try:
                   try:
                       status, _ = fetch(url, method="HEAD")
@@ -108,7 +131,7 @@ jobs:
                   broken.append(f"{chart} {ver}: HTTP {e.code}")
               except Exception as e:
                   broken.append(f"{chart} {ver}: {e}")
-          print(f"checked {len(urls)} chart download URLs, {len(broken)} not downloadable")
+          print(f"checked {len(all_urls)} chart download URLs, {len(broken)} not downloadable")
           if broken:
               problems.append(f"{len(broken)} chart(s) listed in index.yaml cannot be downloaded: {broken[:10]}")
 
@@ -117,5 +140,5 @@ jobs:
               for p in problems:
                   print(" -", p)
               sys.exit(1)
-          print("OK: index.yaml matches the package registry and every listed chart is downloadable.")
+          print("OK: every index matches the package registry and every listed chart is downloadable.")
           PY
