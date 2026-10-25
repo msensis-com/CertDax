@@ -35,19 +35,29 @@ jobs:
           git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
 
           command -v npm >/dev/null || { echo "npm not installed on runner"; exit 1; }
+          echo "node $(node -v), runner npm $(npm -v)"
           cd frontend
+          # npm 10.8.x crashes in arborist's #loadPeerSet ("Cannot read
+          # properties of null (reading 'edgesOut')") on the optional peers of
+          # vitest. Use the runner's npm when it is new enough, otherwise run
+          # npm 11 via npx without touching the host install.
+          NPM=npm
+          if [ "$(npm -v | cut -d. -f1)" -lt 11 ]; then
+            echo "runner npm is older than 11; using npx npm@11"
+            NPM="npx -y npm@11"
+          fi
           if [ "${NPM_AGGRESSIVE_UPDATE:-false}" = "true" ]; then
             npx -y npm-check-updates -u
-            npm install --no-audit --no-fund
+            $NPM install --no-audit --no-fund
           else
-            npm update --no-audit --no-fund
+            $NPM update --no-audit --no-fund
           fi
           # Gate: verify the updated tree carries no high/critical advisories
           # before committing. Mirrors the govulncheck gate in the Go dependency
           # job — if advisories remain because no patched release exists yet,
           # skip the commit so no "fix" patch is released.
           AUDIT_OK=true
-          if ! npm audit --omit=dev --audit-level=high; then
+          if ! $NPM audit --omit=dev --audit-level=high; then
             AUDIT_OK=false
           fi
           cd ..
