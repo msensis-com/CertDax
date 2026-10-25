@@ -60,10 +60,17 @@ jobs:
           if ! $NPM audit --omit=dev --audit-level=high; then
             AUDIT_OK=false
           fi
+          # Gate: the updated tree must still typecheck and build, otherwise a
+          # major bump (React, router, TypeScript, ...) would break the release.
+          if [ "$AUDIT_OK" = "true" ] && ! $NPM run build; then
+            echo "Frontend build fails with the updated dependencies; not committing."
+            AUDIT_OK=false
+          fi
+          rm -rf dist
           cd ..
 
           if [ "$AUDIT_OK" != "true" ]; then
-            echo "npm audit still reports high/critical advisories after the update; not committing (no effective patch available)."
+            echo "Dependency update rejected (npm audit advisories or failing build); not committing."
             git restore frontend/package.json frontend/package-lock.json 2>/dev/null || true
           elif git diff --quiet frontend/package.json frontend/package-lock.json 2>/dev/null; then
             echo "No Node dependency updates available."
