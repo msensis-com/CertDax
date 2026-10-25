@@ -1,5 +1,67 @@
 # Changelog
 
+## v7.0.4 — 2026-10-25
+
+### 🔐 Security — CVEs fixed since v7.0.3
+
+| Severity | CVE | Package | Was | Fixed in | Image |
+|---|---|---|---|---|---|
+| CRITICAL | CVE-2026-112393 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-112398 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-112403 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-112900 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-96639 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | GHSA-6q48-6c7w-9gw2 | certifi | 2026.7.22 | 2026.10.19 | backend |
+| HIGH | CVE-2026-111497 | brotli-libs | 1.2.0-r1 | 1.2.1-r0 | frontend |
+| HIGH | CVE-2026-111943 | stdlib | v1.26.9 | 1.26.10, 1.27.3 | acme-server |
+| HIGH | CVE-2026-111943 | stdlib | v1.26.9 | 1.26.10, 1.27.3 | backend |
+| HIGH | CVE-2026-111943 | stdlib | v1.26.9 | 1.26.10, 1.27.3 | operator |
+| HIGH | CVE-2026-112390 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112392 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112397 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112399 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112400 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112402 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112404 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112405 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112406 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112892 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112893 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112894 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112895 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112896 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112897 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112902 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-88806 | libx11 | 1.8.13-r0 | 1.8.14-r0 | frontend |
+| HIGH | CVE-2026-96637 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96640 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96642 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96643 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96644 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96778 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | GHSA-78g4-xqwv-q3g8 | pillow | 12.3.0 | 13.0.0 | backend |
+
+### 🐛 Fixes
+- fix(backend): bump pillow to 13.0.0 and certifi to 2026.10.23 (2a4ea73)
+
+### 🔧 Other changes
+- Revert "chore(frontend): update Node dependencies [skip ci]" (4f1a28c)
+
+### 🏗️ Chores & maintenance
+- ci(maintenance): gate Node dependency updates on a successful build (21bfd77)
+- ci(maintenance): actually upgrade pinned Python dependencies (c3f674c)
+- chore(frontend): update Node dependencies [skip ci] (c326a3f)
+- ci(maintenance): use npm 11 for Node dependency updates (c256ee3)
+- ci(maintenance): drop the Helm chart prune workflow (e445dfc)
+- ci(nightly): also check the public chart repository URL (215501d)
+- ci(nightly): check that the Helm index matches the package registry (c6ed514)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.3...v7.0.4)
+
+---
+
+
 ## v7.0.3 — 2026-10-17
 
 ### 🐛 Fixes
