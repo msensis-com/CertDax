@@ -72,7 +72,13 @@ jobs:
               pip-compile --upgrade --quiet requirements.txt
             fi
           else
-            pip install --quiet --upgrade -r requirements.txt
+            # requirements.txt is a fully pinned freeze (name==version), so
+            # `pip install --upgrade -r` would keep every pin and change
+            # nothing. Strip the pins to let pip resolve the latest releases.
+            sed -E 's/[[:space:]]*(==|~=|>=|<=|!=|<|>).*$//; /^[[:space:]]*(#|$)/d' \
+              requirements.txt > requirements.unpinned
+            pip install --quiet --upgrade -r requirements.unpinned
+            rm -f requirements.unpinned
             pip freeze --exclude pip --exclude pip-tools --exclude setuptools --exclude wheel \
               | sort -f > requirements.txt.new
             mv requirements.txt.new requirements.txt
