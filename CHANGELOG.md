@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.1.2 — 2026-10-26
+
+### 🐛 Fixes
+- fix(dns): make IONOS TXT cleanup stateless (41579fa)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.1...v7.1.2)
+
+---
+
+
 ## v7.1.1 — 2026-10-26
 
 ### 🐛 Fixes
