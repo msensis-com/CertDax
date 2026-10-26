@@ -39,7 +39,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from app.api.deps import get_current_user, get_user_for_totp_pending
+from app.api.deps import get_current_user, get_user_for_totp_required
 from app.config import settings
 from app.database import get_db
 from app.models.user import User
@@ -323,7 +323,7 @@ def delete_credential(
 
 # ---------------------------------------------------------------------------
 # Login with a passkey (replaces the TOTP step). The caller must present
-# the short-lived ``totp_pending`` token, i.e. the password was already
+# the short-lived ``totp_required`` token, i.e. the password was already
 # verified.
 # ---------------------------------------------------------------------------
 
@@ -331,7 +331,7 @@ def delete_credential(
 @router.post("/login/options", response_model=OptionsResponse)
 def login_options(
     request: Request,
-    user: User = Depends(get_user_for_totp_pending),
+    user: User = Depends(get_user_for_totp_required),
     db: Session = Depends(get_db),
 ):
     rp_id, origin = _rp_params(request)
@@ -358,7 +358,7 @@ def login_options(
 def login_verify(
     req: LoginVerifyRequest,
     request: Request,
-    user: User = Depends(get_user_for_totp_pending),
+    user: User = Depends(get_user_for_totp_required),
     db: Session = Depends(get_db),
 ):
     # Imported here to avoid a circular import at module load.

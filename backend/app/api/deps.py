@@ -57,15 +57,7 @@ def get_current_user(
     raise HTTPException(status_code=401, detail="Invalid token")
 
 
-def get_user_for_totp_pending(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db),
-) -> User:
-    """Resolve the user from a short-lived ``totp_pending`` JWT.
-
-    Used by the TOTP setup/verify endpoints that complete the login flow.
-    """
-    token = credentials.credentials
+def _user_from_purpose_token(token: str, purpose: str, db: Session) -> User:
     try:
         payload = jwt.decode(
             token,
@@ -75,7 +67,7 @@ def get_user_for_totp_pending(
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid or expired token")
 
-    if payload.get("purpose") != "totp_pending":
+    if payload.get("purpose") != purpose:
         raise HTTPException(status_code=401, detail="Invalid token for this action")
 
     user_id = payload.get("sub")
@@ -85,6 +77,36 @@ def get_user_for_totp_pending(
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
     return user
+
+
+def get_user_for_totp_pending(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
+) -> User:
+    """Resolve the user from a short-lived ``totp_pending`` JWT.
+
+    Used by the TOTP *enrolment* endpoints (setup/enable) for users who have no
+    TOTP configured yet. A user that already has TOTP enabled is refused even
+    with a valid token, so the shared secret cannot be replaced with just a
+    password (MFA bypass).
+    """
+    user = _user_from_purpose_token(credentials.credentials, "totp_pending", db)
+    if user.totp_enabled and user.totp_secret_encrypted:
+        raise HTTPException(status_code=401, detail="Invalid token for this action")
+    return user
+
+
+def get_user_for_totp_required(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
+) -> User:
+    """Resolve the user from a short-lived ``totp_required`` JWT.
+
+    Issued after the password step to users that already have TOTP enabled.
+    Only grants the second-factor *verification* endpoints (TOTP code or
+    passkey), never enrolment.
+    """
+    return _user_from_purpose_token(credentials.credentials, "totp_required", db)
 
 
 def resolve_user_from_raw_token(raw_token: str, db: Session) -> User | None:
