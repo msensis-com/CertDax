@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.1.0 — 2026-10-26
+
+### ✨ Features
+- feat(dns): add IONOS DNS provider (82472a4)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.5...v7.1.0)
+
+---
+
+
 ## v7.0.5 — 2026-10-26
 
 ### 🐛 Fixes
