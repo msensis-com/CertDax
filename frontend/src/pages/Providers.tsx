@@ -19,6 +19,7 @@ export default function Providers() {
   const [transipLogin, setTransipLogin] = useState('');
   const [transipPrivateKey, setTransipPrivateKey] = useState('');
   const [hetznerApiToken, setHetznerApiToken] = useState('');
+  const [ionosApiKey, setIonosApiKey] = useState('');
   const [doApiToken, setDoApiToken] = useState('');
   const [vultrApiKey, setVultrApiKey] = useState('');
   const [ovhEndpoint, setOvhEndpoint] = useState('ovh-eu');
@@ -94,6 +95,7 @@ export default function Providers() {
     setTransipLogin('');
     setTransipPrivateKey('');
     setHetznerApiToken('');
+    setIonosApiKey('');
     setDoApiToken('');
     setVultrApiKey('');
     setOvhEndpoint('ovh-eu');
@@ -130,6 +132,9 @@ export default function Providers() {
     } else if (dnsType === 'hetzner') {
       if (!hetznerApiToken.trim()) { alert('API Token is required'); return; }
       credentials = { api_token: hetznerApiToken.trim() };
+    } else if (dnsType === 'ionos') {
+      if (!ionosApiKey.trim()) { alert('API Key is required'); return; }
+      credentials = { api_key: ionosApiKey.trim() };
     } else if (dnsType === 'digitalocean') {
       if (!doApiToken.trim()) { alert('API Token is required'); return; }
       credentials = { api_token: doApiToken.trim() };
@@ -610,6 +615,7 @@ export default function Providers() {
                   >
                     <option value="cloudflare">Cloudflare</option>
                     <option value="hetzner">Hetzner</option>
+                    <option value="ionos">IONOS</option>
                     <option value="digitalocean">DigitalOcean</option>
                     <option value="vultr">Vultr</option>
                     <option value="ovh">OVH</option>
@@ -637,6 +643,15 @@ export default function Providers() {
                   <label className="block text-sm font-medium text-slate-700 mb-1">API Token</label>
                   <input type="password" value={hetznerApiToken} onChange={(e) => setHetznerApiToken(e.target.value)}
                     placeholder="Hetzner DNS API token"
+                    autoComplete="off"
+                    className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
+                </div>
+              )}
+              {dnsType === 'ionos' && (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">API Key</label>
+                  <input type="password" value={ionosApiKey} onChange={(e) => setIonosApiKey(e.target.value)}
+                    placeholder="IONOS API key (prefix.secret)"
                     autoComplete="off"
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                 </div>
