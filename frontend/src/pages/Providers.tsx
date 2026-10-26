@@ -3,6 +3,22 @@ import { Plus, Server, Globe, Trash2, Mail, Check } from 'lucide-react';
 import api from '../services/api';
 import type { CertificateAuthority, DnsProvider } from '../types';
 
+const DNS_TYPE_LABELS: Record<string, string> = {
+  cloudflare: 'Cloudflare',
+  hetzner: 'Hetzner',
+  ionos: 'IONOS',
+  digitalocean: 'DigitalOcean',
+  vultr: 'Vultr',
+  ovh: 'OVH',
+  route53: 'AWS Route53',
+  gcloud: 'Google Cloud DNS',
+  transip: 'TransIP',
+  acmedns: 'ACME-DNS',
+  technitium: 'Technitium DNS',
+  rfc2136: 'RFC 2136',
+  manual: 'manual DNS',
+};
+
 export default function Providers() {
   const [cas, setCas] = useState<CertificateAuthority[]>([]);
   const [dnsProviders, setDnsProviders] = useState<DnsProvider[]>([]);
@@ -599,7 +615,7 @@ export default function Providers() {
                     type="text"
                     value={dnsName}
                     onChange={(e) => setDnsName(e.target.value)}
-                    placeholder="My Cloudflare account"
+                    placeholder={`My ${DNS_TYPE_LABELS[dnsType] ?? dnsType} account`}
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
                     required
                   />
