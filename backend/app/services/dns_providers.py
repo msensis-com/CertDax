@@ -328,7 +328,6 @@ class IonosDnsProvider(DnsProviderBase):
             timeout=30.0,
             headers={"X-API-Key": self.api_key},
         )
-        self._record_ids: dict[str, tuple[str, str]] = {}
 
     async def _get_zone_id(self, domain: str) -> str:
         resp = await self.client.get(f"{self.base_url}/zones")
@@ -357,19 +356,33 @@ class IonosDnsProvider(DnsProviderBase):
                 }
             ],
         )
-        data = resp.json() if resp.content else None
-        if resp.status_code not in (200, 201) or not data or "id" not in data[0]:
+        if resp.status_code not in (200, 201):
             raise RuntimeError(f"IONOS DNS create failed: {resp.text}")
-        self._record_ids[f"{name}:{value}"] = (zone_id, data[0]["id"])
         logger.info(f"Created IONOS TXT record: {name}")
 
     async def delete_txt_record(self, domain: str, name: str, value: str):
-        ids = self._record_ids.get(f"{name}:{value}")
-        if not ids:
-            return
-        zone_id, record_id = ids
-        await self.client.delete(f"{self.base_url}/zones/{zone_id}/records/{record_id}")
-        logger.info(f"Deleted IONOS TXT record: {name}")
+        # Stateless: look the record up by name and content, so cleanup works
+        # even when this provider instance did not create the record. Other
+        # TXT values on the same name (e.g. wildcard + base domain) are kept.
+        zone_id = await self._get_zone_id(domain)
+        resp = await self.client.get(
+            f"{self.base_url}/zones/{zone_id}", params={"recordType": "TXT"}
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"IONOS DNS record lookup failed: {resp.text}")
+        fqdn = name.rstrip(".").lower()
+        for rec in resp.json().get("records", []):
+            # IONOS returns TXT content wrapped in double quotes.
+            if (
+                rec.get("name", "").rstrip(".").lower() == fqdn
+                and rec.get("content", "").strip('"') == value
+            ):
+                del_resp = await self.client.delete(
+                    f"{self.base_url}/zones/{zone_id}/records/{rec['id']}"
+                )
+                if del_resp.status_code not in (200, 204):
+                    raise RuntimeError(f"IONOS DNS delete failed: {del_resp.text}")
+                logger.info(f"Deleted IONOS TXT record: {name}")
 
 
 class DigitalOceanDnsProvider(DnsProviderBase):
