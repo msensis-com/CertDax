@@ -1140,10 +1140,12 @@ Generate a key pair in the TransIP control panel.
 ### Hetzner
 ```json
 {
-  "api_token": "your-hetzner-dns-api-token"
+  "api_token": "your-hetzner-cloud-api-token"
 }
 ```
-Create an API token in the Hetzner DNS Console.
+Create an API token with **Read & Write** permission in the Hetzner Console: select the project that holds the DNS zone, then go to Security → API Tokens. Tokens from the old DNS Console (dns.hetzner.com) no longer work, because Hetzner shut down that API in May 2026.
+
+An existing Hetzner provider keeps failing until its token is replaced. The dashboard has no edit form for DNS provider credentials, so update the token through the API: `PUT /api/providers/dns/{id}` with `{"credentials": {"api_token": "<cloud-api-token>"}}`.
 
 ### IONOS
 ```json

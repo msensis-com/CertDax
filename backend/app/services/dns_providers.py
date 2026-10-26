@@ -1,9 +1,24 @@
 import abc
+import asyncio
 import logging
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+
+def _raise_for_delete(provider: str, resp: httpx.Response) -> None:
+    """Raise when a provider rejected a record delete.
+
+    404 means the record is already gone, which is the outcome we want.
+    Raising lets the caller report a failed cleanup instead of logging it
+    as deleted.
+    """
+    if resp.status_code in (200, 202, 204, 404):
+        return
+    raise RuntimeError(
+        f"{provider} DNS delete failed: HTTP {resp.status_code} {resp.text}"
+    )
 
 
 class DnsProviderBase(abc.ABC):
@@ -156,9 +171,10 @@ class CloudflareDnsProvider(DnsProviderBase):
         if not record_id:
             return
         zone_id = await self._get_zone_id(domain)
-        await self.client.delete(
+        resp = await self.client.delete(
             f"{self.base_url}/zones/{zone_id}/dns_records/{record_id}"
         )
+        _raise_for_delete("Cloudflare", resp)
         logger.info(f"Deleted Cloudflare TXT record: {name}")
 
 
@@ -223,30 +239,9 @@ class TransIPDnsProvider(DnsProviderBase):
         token = await self._get_token()
         zone, record_name = self._get_zone_and_record(name)
 
-        resp = await self.client.get(
-            f"{self.base_url}/domains/{zone}/dns",
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        current_entries = resp.json().get("dnsEntries", [])
-
-        current_entries.append(
-            {"name": record_name, "expire": 60, "type": "TXT", "content": value}
-        )
-
-        resp = await self.client.put(
-            f"{self.base_url}/domains/{zone}/dns",
-            json={"dnsEntries": current_entries},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        if resp.status_code not in (200, 204):
-            raise RuntimeError(f"TransIP DNS update failed: {resp.text}")
-        logger.info(f"Created TransIP TXT record: {name}")
-
-    async def delete_txt_record(self, domain: str, name: str, value: str):
-        token = await self._get_token()
-        zone, record_name = self._get_zone_and_record(name)
-
-        resp = await self.client.delete(
+        # Add a single entry. A PUT of the full entry list replaces the whole
+        # zone, so a failed or partial read would wipe unrelated records.
+        resp = await self.client.post(
             f"{self.base_url}/domains/{zone}/dns",
             json={
                 "dnsEntry": {
@@ -258,62 +253,148 @@ class TransIPDnsProvider(DnsProviderBase):
             },
             headers={"Authorization": f"Bearer {token}"},
         )
+        if resp.status_code not in (200, 201, 204):
+            raise RuntimeError(f"TransIP DNS create failed: {resp.text}")
+        logger.info(f"Created TransIP TXT record: {name}")
+
+    async def delete_txt_record(self, domain: str, name: str, value: str):
+        token = await self._get_token()
+        zone, record_name = self._get_zone_and_record(name)
+
+        # httpx's delete() takes no body, so send the DELETE via request().
+        resp = await self.client.request(
+            "DELETE",
+            f"{self.base_url}/domains/{zone}/dns",
+            json={
+                "dnsEntry": {
+                    "name": record_name,
+                    "expire": 60,
+                    "type": "TXT",
+                    "content": value,
+                }
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        _raise_for_delete("TransIP", resp)
         logger.info(f"Deleted TransIP TXT record: {name}")
 
 
 class HetznerDnsProvider(DnsProviderBase):
-    """Hetzner DNS API — requires an API token from https://dns.hetzner.com/settings/api-token"""
+    """Hetzner DNS via the Hetzner Cloud API — requires a Cloud API token with
+    Read & Write permission (Hetzner Console → project → Security → API Tokens).
+
+    The legacy DNS Console API (dns.hetzner.com) was shut down in May 2026;
+    tokens created there no longer work.
+    """
 
     def __init__(self, api_token: str):
         self.api_token = api_token
-        self.base_url = "https://dns.hetzner.com/api/v1"
+        self.base_url = "https://api.hetzner.cloud/v1"
         self.client = httpx.AsyncClient(
             timeout=30.0,
-            headers={"Auth-API-Token": self.api_token},
+            headers={"Authorization": f"Bearer {self.api_token}"},
         )
-        self._record_ids: dict[str, str] = {}
 
-    async def _get_zone_id(self, domain: str) -> str:
-        parts = domain.split(".")
+    async def _get_zone(self, domain: str) -> str:
+        parts = domain.rstrip(".").lower().split(".")
         for i in range(len(parts) - 1):
             zone_name = ".".join(parts[i:])
             resp = await self.client.get(
                 f"{self.base_url}/zones", params={"name": zone_name}
             )
-            data = resp.json()
-            for z in data.get("zones", []):
-                if z["name"] == zone_name:
-                    return z["id"]
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"Hetzner DNS zone lookup failed: HTTP {resp.status_code} {resp.text}"
+                )
+            if resp.json().get("zones"):
+                return zone_name
         raise RuntimeError(f"Could not find Hetzner DNS zone for {domain}")
 
-    async def create_txt_record(self, domain: str, name: str, value: str):
-        zone_id = await self._get_zone_id(domain)
-        # name relative to zone
-        zone_resp = await self.client.get(f"{self.base_url}/zones/{zone_id}")
-        zone_name = zone_resp.json()["zone"]["name"]
-        record_name = name[: -(len(zone_name) + 1)] if name.endswith(f".{zone_name}") else name
+    @staticmethod
+    def _rrset_name(name: str, zone: str) -> str:
+        # RRSet names are relative to the zone, lower case, "@" for the apex.
+        fqdn = name.rstrip(".").lower()
+        if fqdn == zone:
+            return "@"
+        return fqdn[: -(len(zone) + 1)] if fqdn.endswith(f".{zone}") else fqdn
 
-        resp = await self.client.post(
-            f"{self.base_url}/records",
-            json={
-                "zone_id": zone_id,
-                "type": "TXT",
-                "name": record_name,
-                "value": value,
-                "ttl": 60,
-            },
+    async def _get_txt_rrset(self, zone: str, rrset: str) -> dict | None:
+        resp = await self.client.get(
+            f"{self.base_url}/zones/{zone}/rrsets/{rrset}/TXT"
         )
-        data = resp.json()
-        if "record" not in data:
-            raise RuntimeError(f"Hetzner DNS create failed: {data}")
-        self._record_ids[f"{name}:{value}"] = data["record"]["id"]
+        if resp.status_code == 404:
+            return None
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"Hetzner DNS record lookup failed: HTTP {resp.status_code} {resp.text}"
+            )
+        return resp.json()["rrset"]
+
+    async def _wait_for_action(self, resp: httpx.Response, what: str) -> None:
+        # RRSet changes run as asynchronous actions; wait until the change
+        # has been applied so errors surface here.
+        if resp.status_code not in (200, 201):
+            raise RuntimeError(
+                f"Hetzner DNS {what} failed: HTTP {resp.status_code} {resp.text}"
+            )
+        action = resp.json().get("action")
+        for _ in range(30):
+            if not action or action.get("status") == "success":
+                return
+            if action.get("status") == "error":
+                raise RuntimeError(f"Hetzner DNS {what} failed: {action.get('error')}")
+            await asyncio.sleep(2)
+            poll = await self.client.get(
+                f"{self.base_url}/zones/actions/{action['id']}"
+            )
+            if poll.status_code != 200:
+                raise RuntimeError(
+                    f"Hetzner DNS action lookup failed: HTTP {poll.status_code} {poll.text}"
+                )
+            action = poll.json()["action"]
+        raise RuntimeError(
+            f"Hetzner DNS {what} did not finish in time (action {action['id']})"
+        )
+
+    async def create_txt_record(self, domain: str, name: str, value: str):
+        zone = await self._get_zone(domain)
+        rrset = self._rrset_name(name, zone)
+        txt = f'"{value}"'  # Hetzner requires quoted TXT values
+
+        existing = await self._get_txt_rrset(zone, rrset)
+        if existing and txt in [r.get("value") for r in existing.get("records", [])]:
+            logger.info(f"Hetzner TXT record already present: {name}")
+            return
+        # add_records creates the RRSet when it is missing. A TTL sent for an
+        # existing RRSet must equal its current TTL, so reuse that one.
+        body: dict = {"records": [{"value": txt}]}
+        if existing is None:
+            body["ttl"] = 60
+        elif existing.get("ttl") is not None:
+            body["ttl"] = existing["ttl"]
+        resp = await self.client.post(
+            f"{self.base_url}/zones/{zone}/rrsets/{rrset}/TXT/actions/add_records",
+            json=body,
+        )
+        await self._wait_for_action(resp, "create")
         logger.info(f"Created Hetzner TXT record: {name}")
 
     async def delete_txt_record(self, domain: str, name: str, value: str):
-        record_id = self._record_ids.get(f"{name}:{value}")
-        if not record_id:
+        # Stateless: look the record up by value, so cleanup also works from a
+        # provider instance that did not create it. Other values are kept.
+        zone = await self._get_zone(domain)
+        rrset = self._rrset_name(name, zone)
+        txt = f'"{value}"'
+
+        existing = await self._get_txt_rrset(zone, rrset)
+        if not existing or txt not in [r.get("value") for r in existing.get("records", [])]:
             return
-        await self.client.delete(f"{self.base_url}/records/{record_id}")
+        # remove_records deletes the RRSet itself once it is empty.
+        resp = await self.client.post(
+            f"{self.base_url}/zones/{zone}/rrsets/{rrset}/TXT/actions/remove_records",
+            json={"records": [{"value": txt}]},
+        )
+        await self._wait_for_action(resp, "delete")
         logger.info(f"Deleted Hetzner TXT record: {name}")
 
 
@@ -380,8 +461,7 @@ class IonosDnsProvider(DnsProviderBase):
                 del_resp = await self.client.delete(
                     f"{self.base_url}/zones/{zone_id}/records/{rec['id']}"
                 )
-                if del_resp.status_code not in (200, 204):
-                    raise RuntimeError(f"IONOS DNS delete failed: {del_resp.text}")
+                _raise_for_delete("IONOS", del_resp)
                 logger.info(f"Deleted IONOS TXT record: {name}")
 
 
@@ -424,9 +504,10 @@ class DigitalOceanDnsProvider(DnsProviderBase):
         if not record_id:
             return
         zone, _ = self._get_zone_and_record(name)
-        await self.client.delete(
+        resp = await self.client.delete(
             f"{self.base_url}/domains/{zone}/records/{record_id}"
         )
+        _raise_for_delete("DigitalOcean", resp)
         logger.info(f"Deleted DigitalOcean TXT record: {name}")
 
 
@@ -469,9 +550,10 @@ class VultrDnsProvider(DnsProviderBase):
         if not record_id:
             return
         zone, _ = self._get_zone_and_record(name)
-        await self.client.delete(
+        resp = await self.client.delete(
             f"{self.base_url}/domains/{zone}/records/{record_id}"
         )
+        _raise_for_delete("Vultr", resp)
         logger.info(f"Deleted Vultr TXT record: {name}")
 
 
@@ -549,51 +631,119 @@ class OvhDnsProvider(DnsProviderBase):
         if not record_id:
             return
         zone, _ = self._get_zone_and_subdomain(name)
-        await self._request("DELETE", f"/domain/zone/{zone}/record/{record_id}")
-        await self._request("POST", f"/domain/zone/{zone}/refresh")
+        resp = await self._request("DELETE", f"/domain/zone/{zone}/record/{record_id}")
+        _raise_for_delete("OVH", resp)
+        # OVH only applies record changes after a zone refresh.
+        resp = await self._request("POST", f"/domain/zone/{zone}/refresh")
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"OVH DNS zone refresh failed: HTTP {resp.status_code} {resp.text}"
+            )
         logger.info(f"Deleted OVH TXT record: {name}")
 
 
 class Route53DnsProvider(DnsProviderBase):
     """AWS Route53 DNS — requires access_key_id and secret_access_key."""
 
+    host = "route53.amazonaws.com"
+    service = "route53"
+
     def __init__(self, access_key_id: str, secret_access_key: str, region: str = "us-east-1"):
         self.access_key_id = access_key_id
         self.secret_access_key = secret_access_key
+        # Route 53 is a global service; its requests are signed for us-east-1.
         self.region = region
-        self.base_url = "https://route53.amazonaws.com/2013-04-01"
         self.client = httpx.AsyncClient(timeout=30.0)
 
-    async def _get_hosted_zone_id(self, domain: str) -> str:
-        import hmac
+    def _sign(
+        self,
+        method: str,
+        path: str,
+        query: str,
+        body: bytes,
+        headers: dict[str, str],
+        now=None,
+    ) -> None:
+        """Add AWS Signature Version 4 headers to ``headers`` (lower-case keys)."""
         import hashlib
+        import hmac
         from datetime import datetime, timezone
 
-        now = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
-        sig = hmac.new(
-            self.secret_access_key.encode(), now.encode(), hashlib.sha256
-        ).digest()
+        now = now or datetime.now(timezone.utc)
+        amz_date = now.strftime("%Y%m%dT%H%M%SZ")
+        date_stamp = now.strftime("%Y%m%d")
+        headers["host"] = self.host
+        headers["x-amz-date"] = amz_date
 
-        import base64
+        signed_headers = ";".join(sorted(headers))
+        canonical_headers = "".join(
+            f"{k}:{headers[k].strip()}\n" for k in sorted(headers)
+        )
+        canonical_request = "\n".join(
+            [
+                method,
+                path,
+                query,
+                canonical_headers,
+                signed_headers,
+                hashlib.sha256(body).hexdigest(),
+            ]
+        )
+        scope = f"{date_stamp}/{self.region}/{self.service}/aws4_request"
+        string_to_sign = "\n".join(
+            [
+                "AWS4-HMAC-SHA256",
+                amz_date,
+                scope,
+                hashlib.sha256(canonical_request.encode()).hexdigest(),
+            ]
+        )
 
-        signature = base64.b64encode(sig).decode()
+        key = ("AWS4" + self.secret_access_key).encode()
+        for part in (date_stamp, self.region, self.service, "aws4_request"):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        signature = hmac.new(key, string_to_sign.encode(), hashlib.sha256).hexdigest()
 
-        headers = {
-            "X-Amz-Date": now,
-            "Authorization": f"AWS3-HTTPS AWSAccessKeyId={self.access_key_id},Algorithm=HmacSHA256,Signature={signature}",
-        }
+        headers["authorization"] = (
+            f"AWS4-HMAC-SHA256 Credential={self.access_key_id}/{scope}, "
+            f"SignedHeaders={signed_headers}, Signature={signature}"
+        )
+
+    async def _request(
+        self, method: str, path: str, params: dict[str, str] | None = None, body: str = ""
+    ) -> httpx.Response:
+        from urllib.parse import quote
+
+        # Build the query string ourselves so the signed and the sent query
+        # are byte-for-byte identical.
+        query = "&".join(
+            f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}"
+            for k, v in sorted((params or {}).items())
+        )
+        headers: dict[str, str] = {}
+        if body:
+            headers["content-type"] = "application/xml"
+        self._sign(method, path, query, body.encode(), headers)
+        url = f"https://{self.host}{path}" + (f"?{query}" if query else "")
+        return await self.client.request(
+            method, url, content=body.encode() if body else None, headers=headers
+        )
+
+    async def _get_hosted_zone_id(self, domain: str) -> str:
+        import xml.etree.ElementTree as ET
 
         parts = domain.split(".")
         for i in range(len(parts) - 1):
             zone_name = ".".join(parts[i:]) + "."
-            resp = await self.client.get(
-                f"{self.base_url}/hostedzonesbyname",
-                params={"dnsname": zone_name, "maxitems": "1"},
-                headers=headers,
+            resp = await self._request(
+                "GET",
+                "/2013-04-01/hostedzonesbyname",
+                {"dnsname": zone_name, "maxitems": "1"},
             )
-            # Parse XML
-            import xml.etree.ElementTree as ET
-
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"Route53 hosted zone lookup failed: HTTP {resp.status_code} {resp.text}"
+                )
             root = ET.fromstring(resp.text)
             ns = {"r53": "https://route53.amazonaws.com/doc/2013-04-01/"}
             for hz in root.findall(".//r53:HostedZone", ns):
@@ -603,24 +753,7 @@ class Route53DnsProvider(DnsProviderBase):
         raise RuntimeError(f"Could not find Route53 hosted zone for {domain}")
 
     async def _change_record(self, action: str, domain: str, name: str, value: str):
-        import hmac
-        import hashlib
-        import base64
-        from datetime import datetime, timezone
-
         zone_id = await self._get_hosted_zone_id(domain)
-
-        now = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S GMT")
-        sig = hmac.new(
-            self.secret_access_key.encode(), now.encode(), hashlib.sha256
-        ).digest()
-        signature = base64.b64encode(sig).decode()
-
-        headers = {
-            "X-Amz-Date": now,
-            "Authorization": f"AWS3-HTTPS AWSAccessKeyId={self.access_key_id},Algorithm=HmacSHA256,Signature={signature}",
-            "Content-Type": "application/xml",
-        }
 
         body = f"""<?xml version="1.0" encoding="UTF-8"?>
 <ChangeResourceRecordSetsRequest xmlns="https://route53.amazonaws.com/doc/2013-04-01/">
@@ -643,10 +776,8 @@ class Route53DnsProvider(DnsProviderBase):
   </ChangeBatch>
 </ChangeResourceRecordSetsRequest>"""
 
-        resp = await self.client.post(
-            f"{self.base_url}/hostedzone/{zone_id}/rrset",
-            content=body,
-            headers=headers,
+        resp = await self._request(
+            "POST", f"/2013-04-01/hostedzone/{zone_id}/rrset", body=body
         )
         if resp.status_code >= 400:
             raise RuntimeError(f"Route53 DNS {action} failed: {resp.text}")
@@ -658,9 +789,12 @@ class Route53DnsProvider(DnsProviderBase):
     async def delete_txt_record(self, domain: str, name: str, value: str):
         try:
             await self._change_record("DELETE", domain, name, value)
-            logger.info(f"Deleted Route53 TXT record: {name}")
-        except Exception:
-            logger.warning(f"Failed to delete Route53 TXT record: {name}")
+        except RuntimeError as e:
+            # Already gone, e.g. removed by hand; nothing left to clean up.
+            if "but it was not found" in str(e):
+                return
+            raise
+        logger.info(f"Deleted Route53 TXT record: {name}")
 
 
 class GoogleCloudDnsProvider(DnsProviderBase):
@@ -741,52 +875,74 @@ class GoogleCloudDnsProvider(DnsProviderBase):
                     return mz["name"]
         raise RuntimeError(f"Could not find Google Cloud DNS zone for {domain}")
 
+    async def _get_txt_rrset(self, token: str, zone_name: str, fqdn: str) -> dict | None:
+        resp = await self.client.get(
+            f"{self.base_url}/projects/{self.project_id}/managedZones/{zone_name}/rrsets",
+            params={"name": fqdn, "type": "TXT"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"Google Cloud DNS record lookup failed: {resp.text}")
+        rrsets = resp.json().get("rrsets", [])
+        return rrsets[0] if rrsets else None
+
+    async def _apply_change(self, token: str, zone_name: str, change: dict, what: str):
+        resp = await self.client.post(
+            f"{self.base_url}/projects/{self.project_id}/managedZones/{zone_name}/changes",
+            json=change,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Google Cloud DNS {what} failed: {resp.text}")
+
     async def create_txt_record(self, domain: str, name: str, value: str):
         token = await self._get_access_token()
         zone_name = await self._get_managed_zone(domain)
         fqdn = name if name.endswith(".") else name + "."
+        txt = f'"{value}"'
 
-        resp = await self.client.post(
-            f"{self.base_url}/projects/{self.project_id}/managedZones/{zone_name}/changes",
-            json={
-                "additions": [
-                    {
-                        "name": fqdn,
-                        "type": "TXT",
-                        "ttl": 60,
-                        "rrdatas": [f'"{value}"'],
-                    }
-                ]
-            },
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        if resp.status_code >= 400:
-            raise RuntimeError(f"Google Cloud DNS create failed: {resp.text}")
+        # Adding a TXT set that already exists (e.g. one a failed cleanup
+        # left behind) fails with 409, so replace it with a set that also
+        # holds the new value.
+        existing = await self._get_txt_rrset(token, zone_name, fqdn)
+        rrdatas = existing.get("rrdatas", []) if existing else []
+        if txt in rrdatas:
+            logger.info(f"Google Cloud DNS TXT record already present: {name}")
+            return
+        change: dict = {
+            "additions": [
+                {"name": fqdn, "type": "TXT", "ttl": 60, "rrdatas": rrdatas + [txt]}
+            ]
+        }
+        if existing:
+            change["deletions"] = [existing]
+        await self._apply_change(token, zone_name, change, "create")
         logger.info(f"Created Google Cloud DNS TXT record: {name}")
 
     async def delete_txt_record(self, domain: str, name: str, value: str):
         token = await self._get_access_token()
         zone_name = await self._get_managed_zone(domain)
         fqdn = name if name.endswith(".") else name + "."
+        txt = f'"{value}"'
 
-        try:
-            resp = await self.client.post(
-                f"{self.base_url}/projects/{self.project_id}/managedZones/{zone_name}/changes",
-                json={
-                    "deletions": [
-                        {
-                            "name": fqdn,
-                            "type": "TXT",
-                            "ttl": 60,
-                            "rrdatas": [f'"{value}"'],
-                        }
-                    ]
-                },
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            logger.info(f"Deleted Google Cloud DNS TXT record: {name}")
-        except Exception:
-            logger.warning(f"Failed to delete Google Cloud DNS TXT record: {name}")
+        existing = await self._get_txt_rrset(token, zone_name, fqdn)
+        if not existing or txt not in existing.get("rrdatas", []):
+            return
+        # Deletions must match the existing set exactly; put any other
+        # values back in the same atomic change.
+        change: dict = {"deletions": [existing]}
+        remaining = [r for r in existing["rrdatas"] if r != txt]
+        if remaining:
+            change["additions"] = [
+                {
+                    "name": fqdn,
+                    "type": "TXT",
+                    "ttl": existing.get("ttl", 60),
+                    "rrdatas": remaining,
+                }
+            ]
+        await self._apply_change(token, zone_name, change, "delete")
+        logger.info(f"Deleted Google Cloud DNS TXT record: {name}")
 
 
 class Rfc2136DnsProvider(DnsProviderBase):
@@ -973,11 +1129,10 @@ class Rfc2136DnsProvider(DnsProviderBase):
         zone = self._get_zone(name)
         update = dns.update.UpdateMessage(zone + ".")
         update.delete(name + ".", dns.rdatatype.TXT, f'"{value}"')
-        try:
-            await self._send_update(update)
-            logger.info(f"RFC 2136 TXT record deleted: {name}")
-        except Exception as exc:
-            logger.warning(f"RFC 2136 TXT delete best-effort failed: {exc}")
+        # Deleting an RR that does not exist is a no-op (NOERROR), so any
+        # error here is a real failure; let the caller report it.
+        await self._send_update(update)
+        logger.info(f"RFC 2136 TXT record deleted: {name}")
 
 
 class TechnitiumDnsProvider(Rfc2136DnsProvider):
