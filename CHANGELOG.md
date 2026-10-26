@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.0.5 — 2026-10-26
+
+### 🐛 Fixes
+- fix(auth): close MFA bypass and password-reset link forgery (5adcc4b)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.4...v7.0.5)
+
+---
+
+
 ## v7.0.4 — 2026-10-25
 
 ### 🔐 Security — CVEs fixed since v7.0.3
