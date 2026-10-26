@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.1.3 — 2026-10-26
+
+### 🐛 Fixes
+- fix(dns): repair TXT record cleanup and broken provider APIs (3bf9075)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.2...v7.1.3)
+
+---
+
+
 ## v7.1.2 — 2026-10-26
 
 ### 🐛 Fixes
