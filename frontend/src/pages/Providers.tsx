@@ -658,7 +658,7 @@ export default function Providers() {
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1">API Token</label>
                   <input type="password" value={hetznerApiToken} onChange={(e) => setHetznerApiToken(e.target.value)}
-                    placeholder="Hetzner DNS API token"
+                    placeholder="Hetzner Cloud API token (Read & Write)"
                     autoComplete="off"
                     className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none text-sm" required />
                 </div>

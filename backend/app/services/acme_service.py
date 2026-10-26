@@ -418,19 +418,23 @@ class AcmeClient:
                 record_name = f"_acme-challenge.{clean_domain}"
                 logger.info(f"Creating DNS TXT record: {record_name}")
                 await dns_provider.create_txt_record(clean_domain, record_name, dns_value)
-                await asyncio.sleep(30)
 
-            await self.respond_to_challenge(challenge["url"])
-            await self.poll_authorization(authz_url)
-            logger.info(f"Authorization valid for {domain}")
-
-            if challenge_type == "dns-01" and dns_provider:
-                try:
-                    await dns_provider.delete_txt_record(
-                        clean_domain, record_name, dns_value
-                    )
-                except Exception as e:
-                    logger.warning(f"Failed to cleanup DNS record: {e}")
+            # Clean up in ``finally`` so a failed or timed-out validation does
+            # not leave the TXT record behind in the zone.
+            try:
+                if challenge_type == "dns-01":
+                    await asyncio.sleep(30)
+                await self.respond_to_challenge(challenge["url"])
+                await self.poll_authorization(authz_url)
+                logger.info(f"Authorization valid for {domain}")
+            finally:
+                if challenge_type == "dns-01":
+                    try:
+                        await dns_provider.delete_txt_record(
+                            clean_domain, record_name, dns_value
+                        )
+                    except Exception as e:
+                        logger.warning(f"Failed to cleanup DNS record: {e}")
 
         # Default to ECDSA P-256 — Let's Encrypt and every other ACME CA
         # in production support it, handshakes are ~10x cheaper, and the
