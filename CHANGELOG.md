@@ -1,5 +1,16 @@
 # Changelog
 
+## v7.1.1 — 2026-10-26
+
+### 🐛 Fixes
+- fix(frontend): match DNS provider name placeholder to selected type (25da947)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.0...v7.1.1)
+
+---
+
+
 ## v7.1.0 — 2026-10-26
 
 ### ✨ Features
