@@ -317,6 +317,61 @@ class HetznerDnsProvider(DnsProviderBase):
         logger.info(f"Deleted Hetzner TXT record: {name}")
 
 
+class IonosDnsProvider(DnsProviderBase):
+    """IONOS DNS API — requires an API key ("<prefix>.<secret>") from
+    https://developer.hosting.ionos.com/keys"""
+
+    def __init__(self, api_key: str):
+        self.api_key = api_key
+        self.base_url = "https://api.hosting.ionos.com/dns/v1"
+        self.client = httpx.AsyncClient(
+            timeout=30.0,
+            headers={"X-API-Key": self.api_key},
+        )
+        self._record_ids: dict[str, tuple[str, str]] = {}
+
+    async def _get_zone_id(self, domain: str) -> str:
+        resp = await self.client.get(f"{self.base_url}/zones")
+        if resp.status_code != 200:
+            raise RuntimeError(f"IONOS DNS zone lookup failed: {resp.text}")
+        zones = {z["name"].rstrip(".").lower(): z["id"] for z in resp.json()}
+        parts = domain.rstrip(".").lower().split(".")
+        for i in range(len(parts) - 1):
+            zone_name = ".".join(parts[i:])
+            if zone_name in zones:
+                return zones[zone_name]
+        raise RuntimeError(f"Could not find IONOS DNS zone for {domain}")
+
+    async def create_txt_record(self, domain: str, name: str, value: str):
+        zone_id = await self._get_zone_id(domain)
+        resp = await self.client.post(
+            f"{self.base_url}/zones/{zone_id}/records",
+            json=[
+                {
+                    "name": name.rstrip("."),
+                    "type": "TXT",
+                    "content": value,
+                    "ttl": 60,
+                    "prio": 0,
+                    "disabled": False,
+                }
+            ],
+        )
+        data = resp.json() if resp.content else None
+        if resp.status_code not in (200, 201) or not data or "id" not in data[0]:
+            raise RuntimeError(f"IONOS DNS create failed: {resp.text}")
+        self._record_ids[f"{name}:{value}"] = (zone_id, data[0]["id"])
+        logger.info(f"Created IONOS TXT record: {name}")
+
+    async def delete_txt_record(self, domain: str, name: str, value: str):
+        ids = self._record_ids.get(f"{name}:{value}")
+        if not ids:
+            return
+        zone_id, record_id = ids
+        await self.client.delete(f"{self.base_url}/zones/{zone_id}/records/{record_id}")
+        logger.info(f"Deleted IONOS TXT record: {name}")
+
+
 class DigitalOceanDnsProvider(DnsProviderBase):
     """DigitalOcean DNS API — requires a personal access token."""
 
@@ -952,6 +1007,8 @@ def get_dns_provider(provider_type: str, credentials: dict) -> DnsProviderBase:
         )
     elif provider_type == "hetzner":
         return HetznerDnsProvider(api_token=credentials["api_token"])
+    elif provider_type == "ionos":
+        return IonosDnsProvider(api_key=credentials["api_key"])
     elif provider_type == "digitalocean":
         return DigitalOceanDnsProvider(api_token=credentials["api_token"])
     elif provider_type == "vultr":

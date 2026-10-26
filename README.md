@@ -44,6 +44,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
   - [Cloudflare](#cloudflare)
   - [TransIP](#transip)
   - [Hetzner](#hetzner)
+  - [IONOS](#ionos)
   - [DigitalOcean](#digitalocean)
   - [Vultr](#vultr)
   - [OVH](#ovh)
@@ -77,7 +78,7 @@ A complete SSL certificate management platform with web dashboard, ACME integrat
 - **Internal ACME Server** — Optional CertDax-hosted ACME endpoint that lets clients (cert-manager, certbot, Caddy, ...) request certificates from your internal CAs over standard ACME, including External Account Binding (EAB). See [docs/rfcs/0002-certdax-acme-server.md](docs/rfcs/0002-certdax-acme-server.md).
 - **Auto-Grouping** — Certificates and self-signed certificates auto-group by registered domain in the dashboard for cleaner overviews of large fleets
 - **Audit Log** — Password-gated audit log of every privileged action (logins, certificate issue/renew/delete, agent enrol/revoke, settings changes) with a 5-minute idle relock
-- **DNS Providers** — Cloudflare, TransIP, Hetzner, DigitalOcean, Vultr, OVH, AWS Route 53, Google Cloud DNS, and manual validation
+- **DNS Providers** — Cloudflare, TransIP, Hetzner, IONOS, DigitalOcean, Vultr, OVH, AWS Route 53, Google Cloud DNS, and manual validation
 - **Multi-Tenant** — Group-based resource isolation with inter-group sharing
 - **SSO / OIDC** — Single sign-on via Authentik, Keycloak, Entra ID, or any OpenID Connect provider with auto-provisioning and admin group mapping
 - **Email Notifications** — Customizable HTML email templates for certificate events (expiry, renewal, creation, deletion); admins are automatically notified when a new CertDax version is available; group members are reminded when their Kubernetes Operator is a major version behind
@@ -1143,6 +1144,14 @@ Generate a key pair in the TransIP control panel.
 }
 ```
 Create an API token in the Hetzner DNS Console.
+
+### IONOS
+```json
+{
+  "api_key": "your-ionos-api-key"
+}
+```
+Create an API key in the IONOS developer portal (https://developer.hosting.ionos.com/keys). Use the full key in `prefix.secret` form.
 
 ### DigitalOcean
 ```json
