@@ -26,6 +26,7 @@ from app.api.deps import (
     AUDIT_UNLOCK_TTL_SECONDS,
     get_current_user,
     get_user_for_totp_pending,
+    get_user_for_totp_required,
     require_audit_unlock,
 )
 from app.services import audit_service, secret_store
@@ -59,6 +60,15 @@ def _create_totp_pending_token(user_id: int) -> str:
     )
 
 
+def _create_totp_required_token(user_id: int) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=TOTP_PENDING_TTL_MINUTES)
+    return jwt.encode(
+        {"sub": str(user_id), "exp": expire, "purpose": "totp_required"},
+        settings.SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
 def _is_totp_required(db: Session) -> bool:
     s = db.query(AppSettings).first()
     if s is None:
@@ -76,7 +86,7 @@ def _build_login_response(user: User, db: Session) -> TokenResponse:
             is not None
         )
         return TokenResponse(
-            access_token=_create_totp_pending_token(user.id),
+            access_token=_create_totp_required_token(user.id),
             totp_required=True,
             passkey_available=has_passkey,
         )
@@ -173,7 +183,7 @@ def _create_reset_token(user_id: int) -> str:
 
 
 @router.post("/forgot-password")
-def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+def forgot_password(req: ForgotPasswordRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == req.email).first()
     # Always return success to prevent email enumeration
     if not user:
@@ -183,25 +193,16 @@ def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = 
     user.password_reset_token = reset_token
     db.commit()
 
-    # Derive frontend URL: browser Origin/Referer first, then the public URL
-    # configured in the Setup Wizard (app_settings.api_base_url), finally
-    # the FRONTEND_URL env var as a last resort.
+    # Build the link from server-side configuration only: the public URL from
+    # the Setup Wizard (app_settings.api_base_url), falling back to the
+    # FRONTEND_URL env var. Never derive it from request headers (Origin/
+    # Referer/Host are attacker-controlled and would leak the reset token).
     frontend_url = ""
-    origin = request.headers.get("origin")
-    referer = request.headers.get("referer")
-    if origin:
-        frontend_url = origin.rstrip("/")
-    elif referer:
-        from urllib.parse import urlparse
-        parsed = urlparse(referer)
-        frontend_url = f"{parsed.scheme}://{parsed.netloc}"
+    app_cfg = db.query(AppSettings).first()
+    if app_cfg and app_cfg.api_base_url:
+        frontend_url = app_cfg.api_base_url.rstrip("/")
     if not frontend_url:
-        from app.models.app_settings import AppSettings
-        app_cfg = db.query(AppSettings).first()
-        if app_cfg and app_cfg.api_base_url:
-            frontend_url = app_cfg.api_base_url.rstrip("/")
-    if not frontend_url:
-        frontend_url = settings.FRONTEND_URL
+        frontend_url = settings.FRONTEND_URL.rstrip("/")
 
     reset_url = f"{frontend_url}/reset-password?token={reset_token}"
 
@@ -505,7 +506,7 @@ def totp_enable(
 @router.post("/totp/verify", response_model=TokenResponse)
 def totp_verify(
     req: TOTPCodeRequest,
-    user: User = Depends(get_user_for_totp_pending),
+    user: User = Depends(get_user_for_totp_required),
     db: Session = Depends(get_db),
 ):
     """Verify a TOTP code during login and exchange the pending token."""
