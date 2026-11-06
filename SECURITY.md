@@ -10,7 +10,7 @@ If you discover a security vulnerability or incident, please notify us as soon a
 
 ## Response Policy
 
-- Response times: **We respond to security reports exclusively on weekends (Saturday and Sunday)**. Please allow for delays if you report an issue during the week.
+- Response times: **We respond to security reports exclusively on weekends (Saturday and Sunday) but when spare time allows also during the week itself.**. Please allow for delays if you report an issue during the week.
 - We will make every effort to resolve security issues as quickly as possible once we are aware of them.
 
 ## Responsible Disclosure Guidelines
