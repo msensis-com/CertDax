@@ -12,6 +12,7 @@ keywords:
   - letsencrypt
   - certificate-management
 home: https://certdax.com
+icon: https://forgejo.certdax.com/CertDax/CertDax/raw/branch/main/frontend/public/icon-512.png
 sources:
   - https://forgejo.certdax.com/CertDax/CertDax
 maintainers:
