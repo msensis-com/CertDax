@@ -47,6 +47,19 @@ spec:
               value: {{ .Values.ingress.host | default "localhost" | quote }}
             - name: FRONTEND_ALT_NAMES
               value: "frontend,frontend.certdax.internal,localhost,{{ .Values.ingress.host | default "localhost" }}"
+            {{- $extraEnvNames := list }}
+            {{- range .Values.frontend.extraEnv }}
+            {{- $extraEnvNames = append $extraEnvNames .name }}
+            {{- end }}
+            {{- if and .Values.ingress.enabled (not (has "BEHIND_REVERSE_PROXY" $extraEnvNames)) }}
+            # The Ingress terminates TLS and forwards to the plain-HTTP
+            # listener (Service port 80). Without this flag that listener
+            # 301-redirects to https://<host>:10443 (the docker-compose
+            # host port), which does not exist in Kubernetes. Override
+            # via frontend.extraEnv if you need the redirect behaviour.
+            - name: BEHIND_REVERSE_PROXY
+              value: "true"
+            {{- end }}
             {{- with .Values.frontend.extraEnv }}
             # Extra env from values.yaml frontend.extraEnv (e.g.
             # BEHIND_REVERSE_PROXY, STREAM_PROXY_ENABLED for

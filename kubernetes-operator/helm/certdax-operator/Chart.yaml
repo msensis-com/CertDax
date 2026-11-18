@@ -11,6 +11,7 @@ keywords:
   - ingress
   - certdax
 home: https://certdax.com
+icon: https://forgejo.certdax.com/CertDax/CertDax/raw/branch/main/frontend/public/icon-512.png
 sources:
   - https://forgejo.certdax.com/CertDax/CertDax/src/branch/main/kubernetes-operator
 maintainers:
