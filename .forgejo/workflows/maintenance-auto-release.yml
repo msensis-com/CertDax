@@ -20,6 +20,11 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+          # Without this, checkout pins the automatic Actions token as an
+          # http.extraheader that overrides the CI_TOKEN remote URL below.
+          # The tag push would then be attributed to the Actions user, and
+          # Forgejo never triggers workflows (release.yml) for its events.
+          persist-credentials: false
       - name: Cut a patch release if develop advanced
         run: |
           set -eu
