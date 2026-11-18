@@ -62,7 +62,7 @@ env:
 
 jobs:
   nightly-cve-patch-check:
-    runs-on: host
+    runs-on: release-container
     env:
       # Secret name cannot start with FORGEJO_/GITEA_/GITHUB_; stored as CI_TOKEN.
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}

@@ -17,7 +17,7 @@ env:
 
 jobs:
   update-node-dependencies:
-    runs-on: host
+    runs-on: release-container
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       NPM_AGGRESSIVE_UPDATE: ${{ inputs.npm_aggressive_update && 'true' || 'false' }}
