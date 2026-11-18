@@ -29,7 +29,7 @@ env:
 
 jobs:
   debug-cleanup-auth:
-    runs-on: host
+    runs-on: release-container
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       FORGEJO_TOKEN_VAR: ${{ vars.CI_TOKEN }}

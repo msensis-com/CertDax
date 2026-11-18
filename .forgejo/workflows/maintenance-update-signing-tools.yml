@@ -23,7 +23,7 @@ env:
 
 jobs:
   update-signing-tools:
-    runs-on: host
+    runs-on: release-container
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       DRY_RUN_INPUT: ${{ github.event.inputs.dry_run }}
