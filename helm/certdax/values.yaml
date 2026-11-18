@@ -85,6 +85,10 @@ frontend:
   # -- Extra environment variables for the frontend Pod.
   # See examples/values-reverse-proxy.yaml for a full example.
   #
+  # When ingress.enabled is true the chart sets BEHIND_REVERSE_PROXY=true
+  # automatically (the Ingress forwards to the plain-HTTP listener on
+  # port 80). Setting BEHIND_REVERSE_PROXY here overrides that default.
+  #
   # Recommended hardening for deployments where a public reverse proxy
   # (Let's Encrypt) terminates TLS for the dashboard and the mTLS port
   # is publicly reachable:
