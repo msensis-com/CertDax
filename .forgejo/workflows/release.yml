@@ -743,8 +743,16 @@ jobs:
                 rm -rf reports
                 scan_images reports
               else
-                echo "Remediation rebuild pass ${pass} failed (or no newer base available). Stopping loop."
-                break
+                # A failed rebuild is a broken pipeline, not a CVE state: stop
+                # instead of silently publishing the unremediated candidates.
+                # CVE_REMEDIATION_ALLOW_BUILD_FAILURE=true restores the old
+                # fall-back for an emergency release.
+                echo "Remediation rebuild pass ${pass} failed; see 'CVE retry build failed' above." >&2
+                if [ "${CVE_REMEDIATION_ALLOW_BUILD_FAILURE:-false}" = "true" ]; then
+                  echo "CVE_REMEDIATION_ALLOW_BUILD_FAILURE=true: continuing with the candidate images." >&2
+                  break
+                fi
+                exit 1
               fi
 
               current_fix_total=$((TOTAL_FIX_CRIT + TOTAL_FIX_HIGH))
