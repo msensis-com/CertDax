@@ -1,5 +1,16 @@
 {{- if .Values.agentService.enabled }}
 {{- $type := .Values.agentService.type | default "LoadBalancer" }}
+{{- if .Values.agentService.proxyProtocol.enabled }}
+{{- $streamProxy := false }}
+{{- range .Values.frontend.extraEnv }}
+{{- if and (eq .name "STREAM_PROXY_ENABLED") (eq (toString .value | lower) "true") }}
+{{- $streamProxy = true }}
+{{- end }}
+{{- end }}
+{{- if not $streamProxy }}
+{{- fail "agentService.proxyProtocol.enabled needs the frontend PROXY-protocol listener: add STREAM_PROXY_ENABLED=true (and STREAM_PROXY_TRUSTED_IPS) to frontend.extraEnv" }}
+{{- end }}
+{{- end }}
 # Agent-only entry point: exposes just the mTLS listener (container 8443,
 # ssl_verify_client on) on its own IP, e.g. a fixed MetalLB address, so
 # agents connect directly while the dashboard stays behind the Ingress.

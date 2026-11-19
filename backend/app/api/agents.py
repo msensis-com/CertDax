@@ -44,31 +44,59 @@ OFFLINE_THRESHOLD_SECONDS = 120
 # agent host doesn't yet trust. The frontend uses this endpoint to
 # discover the URL it should embed in the snippet.
 @router.get("/install-bootstrap-url")
-def install_bootstrap_url(request: Request):
+def install_bootstrap_url(request: Request, db: Session = Depends(get_db)):
     """Return the URL the dashboard should put in the install one-liner.
 
-    Resolution order:
+    ``bootstrap_url`` (where a new host downloads the install script)
+    resolution order, matching the script's own binary download URL:
       1) ``INSTALL_BOOTSTRAP_URL`` env var (explicit override)
-      2) If ``BOOTSTRAP_OVER_HTTP=true`` is set on the *frontend*
-         container, the dashboard already detects that itself; we
-         still return AGENT_BACKEND_URL so the script body uses
-         HTTPS for everything after the trust import.
-      3) ``AGENT_BACKEND_URL`` (the canonical URL agents talk to)
-      4) The request's own origin
+      2) ``API_BASE_URL`` env var
+      3) The dashboard URL saved by the Setup Wizard
+      4) The request's own origin (the dashboard the operator is using)
+
+    It never falls back to ``AGENT_BACKEND_URL``: that is the mTLS port,
+    which rejects the TLS handshake of a host that has no client
+    certificate yet (``MTLS_ONLY_LISTENER``, the default).
+
+    ``canonical_url`` is the URL agents use at runtime: AGENT_BACKEND_URL
+    when set, otherwise the same as the bootstrap URL.
     """
-    bootstrap = (settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/")
-    canonical = (settings.AGENT_BACKEND_URL or settings.API_BASE_URL or "").strip().rstrip("/")
-    if not canonical:
-        forwarded_proto = request.headers.get("x-forwarded-proto", "https")
-        forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
-        if forwarded_host:
-            canonical = f"{forwarded_proto}://{forwarded_host}"
-        else:
-            canonical = str(request.base_url).rstrip("/")
+    from app.models.app_settings import AppSettings
+
+    app_settings = db.query(AppSettings).first()
+    db_base_url = (app_settings.api_base_url or "").strip().rstrip("/") if app_settings else ""
+
+    bootstrap = _resolve_bootstrap_url(request, db_base_url)
+    canonical = (settings.AGENT_BACKEND_URL or "").strip().rstrip("/") or bootstrap
     return {
-        "bootstrap_url": bootstrap or canonical,
+        "bootstrap_url": bootstrap,
         "canonical_url": canonical,
     }
+
+
+def _request_origin(request: Request) -> str:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "https")
+    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    if forwarded_host:
+        return f"{forwarded_proto}://{forwarded_host}"
+    return str(request.base_url).rstrip("/")
+
+
+def _resolve_bootstrap_url(request: Request, db_base_url: str) -> str:
+    """URL a new host downloads the install script, CA cert and binary from.
+
+    Never AGENT_BACKEND_URL: that is the mTLS-only port, which rejects the
+    handshake of a host that has no client certificate yet. Order:
+    INSTALL_BOOTSTRAP_URL, API_BASE_URL, the Setup Wizard URL, then the
+    request's own origin (reachable without a client certificate, since
+    the caller just used it).
+    """
+    return (
+        (settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/")
+        or (settings.API_BASE_URL or "").strip().rstrip("/")
+        or (db_base_url or "").strip().rstrip("/")
+        or _request_origin(request)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1205,16 +1233,11 @@ def get_install_script(
     )
 
     # Bootstrap URL for the binary download — must NOT be the mTLS
-    # pass-through port. Prefer INSTALL_BOOTSTRAP_URL, fall back to
-    # API_BASE_URL / DB api_base_url, and only as a last resort the
-    # mTLS api_url (works iff caller used the same FQDN for both).
-    bootstrap_url = (_settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/")
-    if not bootstrap_url:
-        bootstrap_url = (_settings.API_BASE_URL or "").strip().rstrip("/")
-    if not bootstrap_url:
-        bootstrap_url = _db_base_url
-    if not bootstrap_url:
-        bootstrap_url = api_url
+    # pass-through port: the host has no client certificate yet. Prefer
+    # INSTALL_BOOTSTRAP_URL, fall back to API_BASE_URL / DB api_base_url,
+    # and last to the origin this script was fetched from (which the
+    # host evidently can reach without a client certificate).
+    bootstrap_url = _resolve_bootstrap_url(request, _db_base_url)
 
     script = INSTALL_SCRIPT_TEMPLATE.format(
         agent_name=target.name,
@@ -1556,13 +1579,12 @@ def get_windows_install_script(
     db.commit()
 
     auth_header = f'Authorization: Bearer {install_token}'
-    # The CA cert + binary are downloaded BEFORE the trust import on
-    # the agent host. If a separate plain-HTTP bootstrap URL is set
-    # (dev / self-hosted with self-signed dashboard cert) use that
-    # for those two downloads. All other URLs in the script body —
-    # the agent runtime URL, future API calls — keep using the
+    # The CA cert + binary are downloaded BEFORE the trust import and
+    # before the host has a client certificate, so never from the mTLS
+    # api_url (see _resolve_bootstrap_url). All other URLs in the script
+    # body — the agent runtime URL, future API calls — keep using the
     # canonical HTTPS api_url.
-    bootstrap_url = (_settings.INSTALL_BOOTSTRAP_URL or "").strip().rstrip("/") or api_url
+    bootstrap_url = _resolve_bootstrap_url(request, _db_base_url)
     binary_base_url = f"{bootstrap_url}/api/agents/{agent_id}/install/windows-binary?ca_id={ca_id}"
     ca_cert_url = f"{bootstrap_url}/api/agents/{agent_id}/install/ca-cert?ca_id={ca_id}"
 

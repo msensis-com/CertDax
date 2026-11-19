@@ -572,11 +572,26 @@ vault_login() {
     echo "$resp" | jq -r '.auth.client_token'
 }
 
+# Names the pki_internal "frontend" role always allows. Used as a temporary
+# fallback when the configured names are rejected: only the post-upgrade
+# bootstrap job updates the role, so a new hostname (a changed
+# ingress.host or agentService.hostname) is refused until that job has
+# run. Exiting instead would crash-loop the new pod, keep the rollout
+# from ever becoming ready and, under `helm upgrade --wait`, keep that
+# job from running at all.
+FALLBACK_CN="frontend.certdax.internal"
+FALLBACK_ALT_NAMES="frontend,frontend.certdax.internal,localhost"
+# Retry interval for the configured names while on the fallback cert.
+DEGRADED_RETRY_INTERVAL="${DEGRADED_RETRY_INTERVAL:-60}"
+
+# issue_cert <token> [cn] [alt_names]
 issue_cert() {
     token="$1"
+    cn="${2:-$FRONTEND_HOSTNAME}"
+    alt="${3:-$FRONTEND_ALT_NAMES}"
     payload="$(jq -n \
-        --arg cn "$FRONTEND_HOSTNAME" \
-        --arg alt "$FRONTEND_ALT_NAMES" \
+        --arg cn "$cn" \
+        --arg alt "$alt" \
         --arg ip  "$FRONTEND_IP_SANS" \
         --arg ttl "$FRONTEND_TTL" \
         '{common_name:$cn, alt_names:$alt, ip_sans:$ip, ttl:$ttl, format:"pem"}')"
@@ -628,29 +643,50 @@ write_certs() {
     mv "$TLS_DIR/ca.crt.new"     "$TLS_DIR/ca.crt"
 }
 
+# issue_and_install [fallback]: issue with the configured names, or with
+# FALLBACK_CN / FALLBACK_ALT_NAMES when called with "fallback".
 issue_and_install() {
     token="$(vault_login)"
     if [ -z "$token" ] || [ "$token" = "null" ]; then
         log "AppRole login failed"
         return 1
     fi
-    json="$(issue_cert "$token")" || {
-        log "Issuing frontend certificate failed"
+    if [ "${1:-}" = "fallback" ]; then
+        req_cn="$FALLBACK_CN"; req_alt="$FALLBACK_ALT_NAMES"
+    else
+        req_cn="$FRONTEND_HOSTNAME"; req_alt="$FRONTEND_ALT_NAMES"
+    fi
+    json="$(issue_cert "$token" "$req_cn" "$req_alt")" || {
+        log "Issuing frontend certificate failed (CN=$req_cn)"
         return 1
     }
     write_certs "$json" || return 1
-    log "Issued frontend cert (CN=$FRONTEND_HOSTNAME)"
+    log "Issued frontend cert (CN=$req_cn)"
+}
+
+# Reload nginx without dropping connections.
+reload_nginx() {
+    for pid_file in /run/nginx.pid /var/run/nginx.pid; do
+        if [ -f "$pid_file" ]; then
+            kill -HUP "$(cat "$pid_file")" 2>/dev/null && log "Reloaded nginx" && break || true
+        fi
+    done
 }
 
 renew_loop() {
+    # On the fallback cert: retry the configured names until the PKI role
+    # accepts them (the bootstrap job has run), then renew normally.
+    while [ "$DEGRADED" = "1" ]; do
+        sleep "$DEGRADED_RETRY_INTERVAL"
+        if issue_and_install; then
+            DEGRADED=0
+            reload_nginx
+            log "Configured certificate names accepted; left the fallback cert"
+        fi
+    done
     while sleep "$RENEW_INTERVAL"; do
         if issue_and_install; then
-            # Reload nginx without dropping connections.
-            for pid_file in /run/nginx.pid /var/run/nginx.pid; do
-                if [ -f "$pid_file" ]; then
-                    kill -HUP "$(cat "$pid_file")" 2>/dev/null && log "Reloaded nginx" && break || true
-                fi
-            done
+            reload_nginx
         else
             log "Renew failed; will retry next interval"
         fi
@@ -659,9 +695,18 @@ renew_loop() {
 
 wait_for_creds
 # Initial issue must succeed; nginx won't start without server.crt.
+# From the 6th failed attempt (~30s) also try the always-allowed fallback
+# names, so the pod can start while the PKI role still lacks a new
+# hostname (see FALLBACK_CN). Only when both keep failing do we give up.
+DEGRADED=0
 i=0
 while ! issue_and_install; do
     i=$((i + 1))
+    if [ $i -ge 6 ] && issue_and_install fallback; then
+        DEGRADED=1
+        log "WARNING: configured certificate names rejected; serving the fallback cert, retrying every ${DEGRADED_RETRY_INTERVAL}s"
+        break
+    fi
     if [ $i -gt 30 ]; then
         log "Giving up after 30 attempts"
         exit 1
