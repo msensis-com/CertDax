@@ -156,6 +156,16 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            {{- $backendEnvNames := list }}
+            {{- range .Values.backend.extraEnv }}
+            {{- $backendEnvNames = append $backendEnvNames .name }}
+            {{- end }}
+            {{- $agentUrl := include "certdax.agentUrl" . }}
+            {{- if and $agentUrl .Values.agentService.setAgentBackendUrl (not (has "AGENT_BACKEND_URL" $backendEnvNames)) }}
+            # Agents connect through the dedicated agent Service.
+            - name: AGENT_BACKEND_URL
+              value: {{ $agentUrl | quote }}
+            {{- end }}
             {{- with .Values.backend.extraEnv }}
             # Extra env from values.yaml backend.extraEnv (e.g.
             # AGENT_BACKEND_URL, INSTALL_BOOTSTRAP_URL, API_BASE_URL

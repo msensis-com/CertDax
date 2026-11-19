@@ -287,6 +287,45 @@ ingress:
     secretName: ""
 
 # ============================================================
+# Agent endpoint (mTLS)
+# ============================================================
+# Optional dedicated Service for the agents: only the mTLS listener
+# (frontend container port 8443, client certificates required) on its
+# own address, e.g. a fixed MetalLB IP, while the dashboard stays
+# behind the Ingress. Agents then dial https://<hostname or IP>:<port>.
+agentService:
+  enabled: false
+  type: LoadBalancer
+  # Fixed LoadBalancer IP. Rendered as the annotation below (MetalLB) and
+  # added as an IP SAN to the frontend server cert, so agents can dial
+  # the IP directly.
+  loadBalancerIP: ""
+  # Annotation that requests loadBalancerIP. MetalLB >= 0.13 reads
+  # metallb.io/loadBalancerIPs; older releases need
+  # metallb.universe.tf/loadBalancerIPs. Empty = do not render it.
+  ipAnnotation: metallb.io/loadBalancerIPs
+  # DNS name agents use (optional). Added as a DNS SAN to the frontend
+  # server cert and preferred over the IP in the agent URL.
+  hostname: ""
+  # External mTLS port. 10443 matches the docker-compose convention and
+  # the default agent configuration.
+  port: 10443
+  # PROXY-protocol listener (container 8444) for an upstream stream proxy.
+  proxyProtocol:
+    enabled: false
+    port: 10444
+  # Local keeps the agents' real source IPs in the audit log.
+  externalTrafficPolicy: Local
+  loadBalancerClass: ""
+  # Restrict which client networks may connect, e.g. ["10.0.0.0/8"].
+  loadBalancerSourceRanges: []
+  # Set the backend's AGENT_BACKEND_URL to this endpoint (unless already
+  # set in backend.extraEnv), so install snippets point agents here.
+  setAgentBackendUrl: true
+  annotations: {}
+  labels: {}
+
+# ============================================================
 # Internal ACME DNS resolver (RFC 0002)
 # ============================================================
 # Off by default — enable when you want CertDax to issue internal

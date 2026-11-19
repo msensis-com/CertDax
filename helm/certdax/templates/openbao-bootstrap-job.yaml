@@ -66,5 +66,5 @@ spec:
             - name: FRONTEND_HOSTNAME
               value: {{ .Values.ingress.host | default "localhost" | quote }}
             - name: FRONTEND_ALT_NAMES
-              value: "frontend,frontend.certdax.internal,localhost,{{ .Values.ingress.host | default "localhost" }}"
+              value: {{ include "certdax.frontendAltNames" . | quote }}
 {{- end }}

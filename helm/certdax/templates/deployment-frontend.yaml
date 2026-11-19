@@ -46,10 +46,14 @@ spec:
             - name: FRONTEND_HOSTNAME
               value: {{ .Values.ingress.host | default "localhost" | quote }}
             - name: FRONTEND_ALT_NAMES
-              value: "frontend,frontend.certdax.internal,localhost,{{ .Values.ingress.host | default "localhost" }}"
+              value: {{ include "certdax.frontendAltNames" . | quote }}
             {{- $extraEnvNames := list }}
             {{- range .Values.frontend.extraEnv }}
             {{- $extraEnvNames = append $extraEnvNames .name }}
+            {{- end }}
+            {{- if not (has "FRONTEND_IP_SANS" $extraEnvNames) }}
+            - name: FRONTEND_IP_SANS
+              value: {{ include "certdax.frontendIpSans" . | quote }}
             {{- end }}
             {{- if and .Values.ingress.enabled (not (has "BEHIND_REVERSE_PROXY" $extraEnvNames)) }}
             # The Ingress terminates TLS and forwards to the plain-HTTP
