@@ -1,5 +1,23 @@
 # Changelog
 
+## v7.3.0 — 2026-11-19
+
+### ✨ Features
+- feat(helm): optional agent LoadBalancer Service for direct mTLS access (c1c815d)
+
+### 🐛 Fixes
+- fix(ci): tag a clean release commit in the automated release (a95c83a)
+- fix(ci): stop the release when the CVE retry build fails (9fd9496)
+
+### 🏗️ Chores & maintenance
+- chore(release): v7.3.0 (7092bf6)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.2.0...v7.3.0)
+
+---
+
+
 ## v7.2.0 — 2026-11-19
 
 ### 🐛 Fixes
