@@ -1,5 +1,68 @@
 # Changelog
 
+## v7.2.0 — 2026-11-19
+
+### 🐛 Fixes
+- fix(ci): pin one version per Python package in the CVE retry (89c7cd2)
+- fix(ci): run signing-tools script from the workflow's own commit (51fef62)
+- fix(ci): pass signing smoke test over stdin instead of a bind mount (09f712c)
+- fix(ci): run python dependency update in a python:3.13 container (b41c3e3)
+- fix(ci): run nightly helm index check without python3 (eadad6e)
+- fix(ci): stop CVE scan on failed retry builds, scan registry images only (3e68be6)
+- fix(ci): run maintenance and nightly workflows on release-container (17ade1b)
+- fix(ci): run maintenance and nightly workflows on release-container (3975344)
+- fix(ci): build amd64 on the runner's DinD, drop retired builder host [skip ci] (63e182b)
+- fix(ci): let auto-release tags trigger the release pipeline [skip ci] (1e8d353)
+
+### 🔧 Other changes
+- Set version to v7.1.6 [skip ci] (5bf118d)
+- Set version to v7.1.6 [skip ci] (0ce6c1f)
+- Set version to v7.1.6 [skip ci] (0db16ba)
+- Set version to v7.1.6 [skip ci] (3ce8122)
+- Update SECURITY.md (a4a1c77)
+- Set version to v7.1.3 [skip ci] (762da40)
+- Set version to v7.1.2 [skip ci] (5d26d42)
+- Set version to v7.1.1 [skip ci] (0000a62)
+- Set version to v7.1.0 [skip ci] (ceeba12)
+- Set version to v7.0.5 [skip ci] (283fca9)
+- Set version to v7.0.4 [skip ci] (7d53d92)
+- Set version to v7.0.3 [skip ci] (0fce73f)
+- Set version to v7.0.2 [skip ci] (329d294)
+- Set version to v7.0.1 [skip ci] (86604f4)
+- Set version to v7.0.0 [skip ci] (c3c2799)
+- Set version to v6.3.0 [skip ci] (a6ae763)
+
+### 🏗️ Chores & maintenance
+- chore(release): v7.2.0 (2191f57)
+- docs(changelog): v7.1.6 [skip ci] (03bc89a)
+- chore(frontend): update Node dependencies [skip ci] (df0f68c)
+- chore(backend): bump signing tools to osslsigncode 2.16, NSIS 3.13 [skip ci] (a615891)
+- docs(changelog): v7.1.3 [skip ci] (01b3a76)
+- docs(changelog): v7.1.2 [skip ci] (98b6df1)
+- docs(changelog): v7.1.1 [skip ci] (4c30362)
+- docs(changelog): v7.1.0 [skip ci] (ca99458)
+- docs(changelog): v7.0.5 [skip ci] (741203f)
+- docs(changelog): v7.0.4 [skip ci] (2ada3da)
+- ci(maintenance): gate Node dependency updates on a successful build (81cd971)
+- ci(maintenance): actually upgrade pinned Python dependencies (71de1c6)
+- ci(maintenance): use npm 11 for Node dependency updates (326e146)
+- ci(maintenance): drop the Helm chart prune workflow (1cc0b55)
+- ci(nightly): also check the public chart repository URL (dd3382f)
+- ci(nightly): check that the Helm index matches the package registry (7a2ddc1)
+- docs(changelog): v7.0.3 [skip ci] (4eff856)
+- docs(changelog): v7.0.2 [skip ci] (011db20)
+- docs(changelog): v7.0.1 [skip ci] (cb5681c)
+- docs(changelog): v7.0.0 [skip ci] (fdc77d3)
+- ci(maintenance): weekly check for new NSIS/osslsigncode releases (2dbf712)
+- ci(mirror): mirror python:3.13-alpine instead of python:3.13-slim (d1938ab)
+- docs(changelog): v6.3.0 [skip ci] (45350e0)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.6...v7.2.0)
+
+---
+
+
 ## v7.1.6 — 2026-11-19
 
 ### 🐛 Fixes
