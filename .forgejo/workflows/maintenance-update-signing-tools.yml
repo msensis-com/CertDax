@@ -27,6 +27,7 @@ jobs:
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
       DRY_RUN_INPUT: ${{ github.event.inputs.dry_run }}
+      WORKFLOW_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +40,16 @@ jobs:
           git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
           git fetch origin
           git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
+
+          # Run the tooling from the same commit as this workflow file, not
+          # from develop: scheduled runs take the workflow from the default
+          # branch, and a stale script on develop would otherwise be used.
+          # Written to the work tree only (not staged); just the Dockerfile
+          # is committed below.
+          for f in .forgejo/scripts/update-signing-tools.sh .forgejo/scripts/signing-toolchain-smoke.py; do
+            git show "${WORKFLOW_SHA}:${f}" > "$f"
+          done
+          chmod +x .forgejo/scripts/update-signing-tools.sh
 
           DRY_RUN=0
           [ "${DRY_RUN_INPUT:-false}" = "true" ] && DRY_RUN=1
