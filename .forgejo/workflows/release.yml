@@ -523,7 +523,7 @@ jobs:
               DISPLAY_IMG=$(printf '%s' "$IMG" | sed -E 's/-cve-retry-[0-9]+//')
               echo ""
               echo "=== Scanning $IMG ==="
-              trivy image \
+              trivy image --image-src remote \
                 --severity HIGH,CRITICAL \
                 --no-progress \
                 $VEX_ARGS \
@@ -531,7 +531,7 @@ jobs:
                 --output "${reports_dir}/${SHORT}.json" \
                 "$IMG"
 
-              trivy image \
+              trivy image --image-src remote \
                 --severity HIGH,CRITICAL \
                 --no-progress \
                 $VEX_ARGS \
@@ -594,7 +594,8 @@ jobs:
               --build-arg BACKEND_PY_FORCE_UPGRADES="${BACKEND_PY_FORCE_UPGRADES:-}" \
               --build-arg GO_MODULE_UPGRADES="${AGENT_GO_UPGRADES:-}" \
               -t "${BACKEND_RETRY_REF}" \
-              -f backend/Dockerfile .
+              -f backend/Dockerfile . \
+              || { echo "CVE retry build failed: backend" >&2; return 1; }
 
             docker buildx build \
               --pull --no-cache \
@@ -602,7 +603,8 @@ jobs:
               --provenance=false --push \
               --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
               -t "${FRONTEND_RETRY_REF}" \
-              frontend/
+              frontend/ \
+              || { echo "CVE retry build failed: frontend" >&2; return 1; }
 
             docker buildx build \
               --pull --no-cache \
@@ -613,7 +615,8 @@ jobs:
               --build-arg OPERATOR_VERSION=${version} \
               --build-arg GO_MODULE_UPGRADES="${OPERATOR_GO_UPGRADES:-}" \
               -t "${OPERATOR_RETRY_REF}" \
-              kubernetes-operator/
+              kubernetes-operator/ \
+              || { echo "CVE retry build failed: operator" >&2; return 1; }
 
             docker buildx build \
               --pull --no-cache \
@@ -622,7 +625,8 @@ jobs:
               --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \
               --build-arg GO_MODULE_UPGRADES="${ACME_GO_UPGRADES:-}" \
               -t "${ACME_RETRY_REF}" \
-              certdax-acme-server/
+              certdax-acme-server/ \
+              || { echo "CVE retry build failed: acme-server" >&2; return 1; }
 
             RETRY_IMAGES=(
               "${BACKEND_RETRY_REF}"
@@ -1023,11 +1027,11 @@ jobs:
                        "operator|${OPERATOR_IMAGE}" "acme-server|${ACME_SERVER_IMAGE}"; do
             name="${entry%%|*}"; base="${entry##*|}"
             prev_json=$(mktemp); cur_json=$(mktemp)
-            if ! trivy image --severity HIGH,CRITICAL --no-progress $VEX_ARGS \
+            if ! trivy image --image-src remote --severity HIGH,CRITICAL --no-progress $VEX_ARGS \
                  --format json --output "$prev_json" "${base}:${PREV_TAG}" 2>/dev/null; then
               echo "WARN: cannot scan ${base}:${PREV_TAG}; skipping ${name}."; continue
             fi
-            if ! trivy image --severity HIGH,CRITICAL --no-progress $VEX_ARGS \
+            if ! trivy image --image-src remote --severity HIGH,CRITICAL --no-progress $VEX_ARGS \
                  --format json --output "$cur_json" "${base}:${CUR_TAG}" 2>/dev/null; then
               echo "WARN: cannot scan ${base}:${CUR_TAG}; skipping ${name}."; continue
             fi
@@ -1109,10 +1113,10 @@ jobs:
           OPERATOR_REF="${OPERATOR_IMAGE}:${TAG}"
           ACME_REF="${ACME_SERVER_IMAGE}:${TAG}"
 
-          trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
-          trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
-          trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
-          trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
+          trivy image --image-src remote --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
+          trivy image --image-src remote --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
+          trivy image --image-src remote --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
+          trivy image --image-src remote --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
       - name: Upload SBOMs
         if: always()
         uses: actions/upload-artifact@v3

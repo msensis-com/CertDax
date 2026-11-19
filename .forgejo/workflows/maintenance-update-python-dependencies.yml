@@ -13,68 +13,29 @@ env:
 jobs:
   update-python-dependencies:
     runs-on: release-container
+    # The release-container runner is not root and has no sudo, so python3
+    # cannot be installed on it. Run in the official Python image instead,
+    # pinned to the backend's Python minor (backend/Dockerfile) so pip
+    # resolves for the same interpreter. The full (non-slim) image ships git
+    # and venv support.
+    container:
+      image: docker.io/library/python:3.13
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Ensure python3 is available
-        run: |
-          set -eu
-          command -v python3 >/dev/null 2>&1 && { python3 --version; exit 0; }
-          SUDO=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO=sudo
-          if command -v apk >/dev/null 2>&1; then
-            $SUDO apk add --no-cache python3
-          elif command -v apt-get >/dev/null 2>&1; then
-            $SUDO apt-get update -qq && $SUDO apt-get install -y -qq python3 python3-venv
-          else
-            echo "python3 is missing and no supported package manager (apk/apt-get) was found" >&2
-            exit 1
-          fi
-          python3 --version
+      # No actions/checkout: it is a JavaScript action and the Python image
+      # has no node. A plain clone of the source branch is all this job needs.
       - name: Update Python deps
         run: |
           set -eu
+          REPO_URL="https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
+          git clone --branch "$RELEASE_SOURCE_BRANCH" "$REPO_URL" repo
+          cd repo
           git config user.email "ci@certdax"
           git config user.name "CertDax CI"
-          git remote set-url origin "https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
-          git fetch origin
-          git checkout -B "$RELEASE_SOURCE_BRANCH" "origin/$RELEASE_SOURCE_BRANCH"
 
-          command -v python3 >/dev/null || { echo "python3 not installed on runner"; exit 1; }
+          python3 --version
           cd backend
-          if ! python3 -m ensurepip --version >/dev/null 2>&1; then
-            echo "python ensurepip unavailable; checking/installing venv package..."
-            command -v apt-get >/dev/null || {
-              echo "ensurepip is unavailable and apt-get is not present on this runner; cannot auto-install venv support."
-              exit 1
-            }
-            PY_MM="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-            VENV_PKG="python${PY_MM}-venv"
-            FALLBACK_VENV_PKG="python3-venv"
-            if dpkg-query -W -f='${Status}' "$VENV_PKG" 2>/dev/null | grep -q 'install ok installed'; then
-              echo "$VENV_PKG already installed."
-            elif dpkg-query -W -f='${Status}' "$FALLBACK_VENV_PKG" 2>/dev/null | grep -q 'install ok installed'; then
-              echo "$FALLBACK_VENV_PKG already installed."
-            else
-              SUDO=""
-              if [ "$(id -u)" -ne 0 ]; then
-                command -v sudo >/dev/null || {
-                  echo "Runner is not root and sudo is unavailable; cannot install $VENV_PKG/$FALLBACK_VENV_PKG."
-                  exit 1
-                }
-                SUDO="sudo"
-              fi
-              if apt-cache show "$VENV_PKG" >/dev/null 2>&1; then
-                INSTALL_VENV_PKG="$VENV_PKG"
-              else
-                INSTALL_VENV_PKG="$FALLBACK_VENV_PKG"
-              fi
-              $SUDO apt-get update
-              $SUDO apt-get install -y "$INSTALL_VENV_PKG"
-            fi
-          fi
           python3 -m venv .venv-update
           # shellcheck disable=SC1091
           . .venv-update/bin/activate

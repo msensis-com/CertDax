@@ -1,5 +1,194 @@
 # Changelog
 
+## v7.1.3 — 2026-10-26
+
+### 🐛 Fixes
+- fix(dns): repair TXT record cleanup and broken provider APIs (3bf9075)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.2...v7.1.3)
+
+---
+
+
+## v7.1.2 — 2026-10-26
+
+### 🐛 Fixes
+- fix(dns): make IONOS TXT cleanup stateless (41579fa)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.1...v7.1.2)
+
+---
+
+
+## v7.1.1 — 2026-10-26
+
+### 🐛 Fixes
+- fix(frontend): match DNS provider name placeholder to selected type (25da947)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.0...v7.1.1)
+
+---
+
+
+## v7.1.0 — 2026-10-26
+
+### ✨ Features
+- feat(dns): add IONOS DNS provider (82472a4)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.5...v7.1.0)
+
+---
+
+
+## v7.0.5 — 2026-10-26
+
+### 🐛 Fixes
+- fix(auth): close MFA bypass and password-reset link forgery (5adcc4b)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.4...v7.0.5)
+
+---
+
+
+## v7.0.4 — 2026-10-25
+
+### 🔐 Security — CVEs fixed since v7.0.3
+
+| Severity | CVE | Package | Was | Fixed in | Image |
+|---|---|---|---|---|---|
+| CRITICAL | CVE-2026-112393 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-112398 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-112403 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-112900 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | CVE-2026-96639 | pillow | 12.3.0 | 13.0.0 | backend |
+| CRITICAL | GHSA-6q48-6c7w-9gw2 | certifi | 2026.7.22 | 2026.10.19 | backend |
+| HIGH | CVE-2026-111497 | brotli-libs | 1.2.0-r1 | 1.2.1-r0 | frontend |
+| HIGH | CVE-2026-111943 | stdlib | v1.26.9 | 1.26.10, 1.27.3 | acme-server |
+| HIGH | CVE-2026-111943 | stdlib | v1.26.9 | 1.26.10, 1.27.3 | backend |
+| HIGH | CVE-2026-111943 | stdlib | v1.26.9 | 1.26.10, 1.27.3 | operator |
+| HIGH | CVE-2026-112390 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112392 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112397 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112399 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112400 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112402 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112404 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112405 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112406 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112892 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112893 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112894 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112895 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112896 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112897 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-112902 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-88806 | libx11 | 1.8.13-r0 | 1.8.14-r0 | frontend |
+| HIGH | CVE-2026-96637 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96640 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96642 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96643 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96644 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | CVE-2026-96778 | pillow | 12.3.0 | 13.0.0 | backend |
+| HIGH | GHSA-78g4-xqwv-q3g8 | pillow | 12.3.0 | 13.0.0 | backend |
+
+### 🐛 Fixes
+- fix(backend): bump pillow to 13.0.0 and certifi to 2026.10.23 (2a4ea73)
+
+### 🔧 Other changes
+- Revert "chore(frontend): update Node dependencies [skip ci]" (4f1a28c)
+
+### 🏗️ Chores & maintenance
+- ci(maintenance): gate Node dependency updates on a successful build (21bfd77)
+- ci(maintenance): actually upgrade pinned Python dependencies (c3f674c)
+- chore(frontend): update Node dependencies [skip ci] (c326a3f)
+- ci(maintenance): use npm 11 for Node dependency updates (c256ee3)
+- ci(maintenance): drop the Helm chart prune workflow (e445dfc)
+- ci(nightly): also check the public chart repository URL (215501d)
+- ci(nightly): check that the Helm index matches the package registry (c6ed514)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.3...v7.0.4)
+
+---
+
+
+## v7.0.3 — 2026-10-17
+
+### 🐛 Fixes
+- fix(agent): remove certificate from the Windows store when a deployment is removed (0b44f15)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.2...v7.0.3)
+
+---
+
+
+## v7.0.2 — 2026-10-17
+
+### 🐛 Fixes
+- fix(agents): clear stale enrolment state when the NSIS installer reinstalls (05e16b9)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.1...v7.0.2)
+
+---
+
+
+## v7.0.1 — 2026-10-17
+
+### 🐛 Fixes
+- fix(agents): point the Windows NSIS installer at the agent mTLS endpoint (d09c054)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.0.0...v7.0.1)
+
+---
+
+
+## v7.0.0 — 2026-10-17
+
+### 🔐 Security — CVEs fixed since v6.3.0
+
+| Severity | CVE | Package | Was | Fixed in | Image |
+|---|---|---|---|---|---|
+| CRITICAL | CVE-2025-70888 | osslsigncode | 2.9-2 | - | backend |
+| HIGH | CVE-2025-69720 | libncursesw6 | 6.5+20250216-2 | - | backend |
+| HIGH | CVE-2026-16742 | libsystemd0 | 257.13-1~deb13u1 | - | backend |
+| HIGH | CVE-2026-54369 | libacl1 | 2.3.2-2+b1 | - | backend |
+| HIGH | CVE-2026-76642 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-78408 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-78409 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-78410 | bsdutils | 1:2.41.5-0+deb13u1 | - | backend |
+| HIGH | CVE-2026-9538 | perl-base | 5.40.1-6+deb13u1 | - | backend |
+
+### 🏗️ Chores & maintenance
+- ci(maintenance): weekly check for new NSIS/osslsigncode releases (e168d4f)
+- ci(scripts): add updater and smoke test for source-built signing tools (1be1a29)
+- ci(mirror): mirror python:3.13-alpine instead of python:3.13-slim (187441c)
+- build(backend): move backend image from Debian to Alpine (ed69d8a)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.3.0...v7.0.0)
+
+---
+
+
+## v6.3.0 — 2026-10-17
+
+### 🐛 Fixes
+- fix(mobile): keep layout within visible viewport and darken PWA nav bar (2fcf108)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v6.2.20...v6.3.0)
+
+---
+
+
 ## v6.2.19 — 2026-10-12
 
 ### 🔧 Other changes

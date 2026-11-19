@@ -1018,7 +1018,7 @@ cve-scan:
           DISPLAY_IMG=$(printf '%s' "$IMG" | sed -E 's/-cve-retry-[0-9]+//')
           echo ""
           echo "=== Scanning $IMG ==="
-          trivy image \
+          trivy image --image-src remote \
             --severity HIGH,CRITICAL \
             --no-progress \
             $VEX_ARGS \
@@ -1027,7 +1027,7 @@ cve-scan:
             "$IMG"
 
           # Also produce a human-readable table for the job log + artifact.
-          trivy image \
+          trivy image --image-src remote \
             --severity HIGH,CRITICAL \
             --no-progress \
             $VEX_ARGS \
@@ -1077,7 +1077,8 @@ cve-scan:
           --build-arg APP_VERSION=${version} \
           --build-arg BACKEND_PY_FORCE_UPGRADES="${BACKEND_PY_FORCE_UPGRADES:-}" \
           -t "${BACKEND_RETRY_REF}" \
-          -f backend/Dockerfile .
+          -f backend/Dockerfile . \
+          || { echo "CVE retry build failed: backend" >&2; return 1; }
 
         docker buildx build \
           --pull \
@@ -1086,7 +1087,8 @@ cve-scan:
           --provenance=false \
           --push \
           -t "${FRONTEND_RETRY_REF}" \
-          frontend/
+          frontend/ \
+          || { echo "CVE retry build failed: frontend" >&2; return 1; }
 
         docker buildx build \
           --pull \
@@ -1096,7 +1098,8 @@ cve-scan:
           --push \
           --build-arg OPERATOR_VERSION=${version} \
           -t "${OPERATOR_RETRY_REF}" \
-          kubernetes-operator/
+          kubernetes-operator/ \
+          || { echo "CVE retry build failed: operator" >&2; return 1; }
 
         docker buildx build \
           --pull \
@@ -1105,7 +1108,8 @@ cve-scan:
           --provenance=false \
           --push \
           -t "${ACME_RETRY_REF}" \
-          certdax-acme-server/
+          certdax-acme-server/ \
+          || { echo "CVE retry build failed: acme-server" >&2; return 1; }
 
         RETRY_IMAGES=(
           "${BACKEND_RETRY_REF}"
@@ -1493,10 +1497,10 @@ generate-release-sbom:
       OPERATOR_REF=$(resolve_ref "${OPERATOR_IMAGE_REF:-}" operator-image-metadata.json "${OPERATOR_IMAGE}")
       ACME_REF=$(resolve_ref "${ACME_SERVER_IMAGE_REF:-}" acme-image-metadata.json "${ACME_SERVER_IMAGE}")
 
-      trivy image --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
-      trivy image --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
-      trivy image --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
-      trivy image --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
+      trivy image --image-src remote --quiet --format cyclonedx --output sbom/backend.cdx.json "${BACKEND_REF}"
+      trivy image --image-src remote --quiet --format cyclonedx --output sbom/frontend.cdx.json "${FRONTEND_REF}"
+      trivy image --image-src remote --quiet --format cyclonedx --output sbom/operator.cdx.json "${OPERATOR_REF}"
+      trivy image --image-src remote --quiet --format cyclonedx --output sbom/acme-server.cdx.json "${ACME_REF}"
   artifacts:
     when: always
     paths:
@@ -1977,7 +1981,7 @@ nightly-cve-patch-check:
         echo ""
         echo "=== Patch check for $IMG ==="
 
-        trivy image \
+        trivy image --image-src remote \
           --severity HIGH,CRITICAL \
           --ignore-unfixed \
           --no-progress \
@@ -1985,7 +1989,7 @@ nightly-cve-patch-check:
           --output "${REPORT_DIR}/${SHORT}.json" \
           "$IMG"
 
-        trivy image \
+        trivy image --image-src remote \
           --severity HIGH,CRITICAL \
           --ignore-unfixed \
           --no-progress \

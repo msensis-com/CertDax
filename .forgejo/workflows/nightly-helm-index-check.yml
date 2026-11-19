@@ -37,122 +37,100 @@ jobs:
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
-      - name: Ensure python3 is available
-        run: |
-          set -eu
-          command -v python3 >/dev/null 2>&1 && { python3 --version; exit 0; }
-          SUDO=""; [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO=sudo
-          if command -v apk >/dev/null 2>&1; then
-            $SUDO apk add --no-cache python3
-          elif command -v apt-get >/dev/null 2>&1; then
-            $SUDO apt-get update -qq && $SUDO apt-get install -y -qq python3 python3-venv
-          else
-            echo "python3 is missing and no supported package manager (apk/apt-get) was found" >&2
-            exit 1
-          fi
-          python3 --version
+      # Plain curl + jq + yq (all present on release-container): the runner is
+      # not root and has no sudo, so installing python3 there is not possible.
       - name: Compare index.yaml with the package registry
+        shell: bash
         run: |
-          set -eu
-          command -v python3 >/dev/null 2>&1 || { echo "python3 is required" >&2; exit 1; }
-          python3 - <<'PY'
-          import collections, json, os, re, sys, urllib.error, urllib.request
+          set -euo pipefail
+          for tool in curl jq yq; do
+            command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required" >&2; exit 1; }
+          done
 
-          server = os.environ["FORGEJO_SERVER_URL"].rstrip("/")
-          owner = os.environ["REPO_OWNER"]
-          token = os.environ.get("FORGEJO_TOKEN", "")
-          # The index served by Forgejo itself, plus (optionally) the public chart repo URL
-          # users add with `helm repo add`, which may sit behind a proxy/cache.
-          sources = {"forgejo": f"{server}/api/packages/{owner}/helm/index.yaml"}
-          if os.environ.get("HELM_REPO_URL"):
-              sources["public"] = os.environ["HELM_REPO_URL"].rstrip("/") + "/index.yaml"
+          SERVER="${FORGEJO_SERVER_URL%/}"
+          WORK=$(mktemp -d)
+          trap 'rm -rf "$WORK"' EXIT
 
+          # The index served by Forgejo itself, plus (optionally) the public chart
+          # repo URL users add with `helm repo add`, which may sit behind a proxy/cache.
+          SOURCES=("forgejo|${SERVER}/api/packages/${REPO_OWNER}/helm/index.yaml")
+          if [ -n "${HELM_REPO_URL:-}" ]; then
+            SOURCES+=("public|${HELM_REPO_URL%/}/index.yaml")
+          fi
 
-          def fetch(url, method="GET", headers=None, auth=False):
-              h = dict(headers or {})
-              if auth and token:
-                  h["Authorization"] = f"token {token}"
-              req = urllib.request.Request(url, method=method, headers=h)
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  return r.status, r.read()
+          AUTH=()
+          [ -z "${FORGEJO_TOKEN:-}" ] || AUTH=(-H "Authorization: token ${FORGEJO_TOKEN}")
 
+          PROBLEMS=()
 
-          def parse_index(raw):
-              indexed = collections.defaultdict(set)
-              urls = {}
-              for entry in re.split(r"\n\s+- apiVersion", raw.decode())[1:]:
-                  name = re.search(r"\n\s+name:\s*\"?([\w.\-]+)\"?", entry)
-                  ver = re.search(r"\n\s+version:\s*\"?([\w.\-+]+)\"?", entry)
-                  url = re.search(r"\n\s+urls:\s*\n\s+-\s*(\S+)", entry)
-                  if name and ver:
-                      indexed[name.group(1)].add(ver.group(1))
-                      if url:
-                          urls[(name.group(1), ver.group(1))] = url.group(1)
-              return indexed, urls
+          # 1) What Forgejo says exists (package registry): "name<TAB>version" lines.
+          : > "$WORK/packages.tsv"
+          page=1
+          while [ "$page" -le 200 ]; do
+            body=$(curl -fsS --max-time 30 "${AUTH[@]}" \
+              "${SERVER}/api/v1/packages/${REPO_OWNER}?type=helm&page=${page}&limit=50")
+            [ "$(printf '%s' "$body" | jq 'length')" -gt 0 ] || break
+            printf '%s' "$body" | jq -r '.[] | [.name, .version] | @tsv' >> "$WORK/packages.tsv"
+            page=$((page + 1))
+          done
+          sort -u -o "$WORK/packages.tsv" "$WORK/packages.tsv"
+          [ -s "$WORK/packages.tsv" ] || PROBLEMS+=("no Helm packages found via the API (is the owner/token right?)")
 
+          # 2) What users get from each chart repository, fetched exactly as
+          #    `helm repo update` does it (plain GET, no cache-busting).
+          : > "$WORK/urls.tsv"
+          for src in "${SOURCES[@]}"; do
+            label="${src%%|*}"; index_url="${src#*|}"
+            if ! curl -fsS --max-time 30 -o "$WORK/${label}.yaml" "$index_url" 2> "$WORK/err"; then
+              PROBLEMS+=("[${label}] cannot fetch ${index_url}: $(cat "$WORK/err")")
+              continue
+            fi
+            yq -o=json '.' "$WORK/${label}.yaml" > "$WORK/${label}.json"
+            jq -r '.entries // {} | to_entries[] | .key as $n | .value[]
+                   | [$n, (.version | tostring), (.urls[0] // "")] | @tsv' \
+              "$WORK/${label}.json" | sort -u > "$WORK/${label}.entries.tsv"
+            cut -f1,2 "$WORK/${label}.entries.tsv" | sort -u > "$WORK/${label}.indexed.tsv"
+            awk -F'\t' '$3 != ""' "$WORK/${label}.entries.tsv" >> "$WORK/urls.tsv"
 
-          # 1) What Forgejo says exists (package registry).
-          packages = collections.defaultdict(set)
-          page = 1
-          while True:
-              _, body = fetch(f"{server}/api/v1/packages/{owner}?type=helm&page={page}&limit=50", auth=True)
-              rows = json.loads(body)
-              if not rows:
-                  break
-              for p in rows:
-                  packages[p["name"]].add(p["version"])
-              page += 1
-              if page > 200:
-                  break
-
-          problems = []
-          if not packages:
-              problems.append("no Helm packages found via the API (is the owner/token right?)")
-
-          # 2) What users get from each chart repository, fetched exactly as `helm repo update`
-          #    does it (plain GET, no cache-busting).
-          all_urls = {}
-          for label, index_url in sources.items():
-              try:
-                  _, raw = fetch(index_url)
-              except Exception as e:
-                  problems.append(f"[{label}] cannot fetch {index_url}: {e}")
-                  continue
-              indexed, urls = parse_index(raw)
-              all_urls.update(urls)
-              for chart in sorted(set(packages) | set(indexed)):
-                  gone = sorted(indexed[chart] - packages[chart])
-                  missing = sorted(packages[chart] - indexed[chart])
-                  print(f"[{label}] {chart}: packages={len(packages[chart])} index={len(indexed[chart])}")
-                  if gone:
-                      problems.append(f"[{label}] {chart}: in index.yaml but NOT in the package registry ({len(gone)}): {gone[:10]}")
-                  if missing:
-                      problems.append(f"[{label}] {chart}: in the package registry but NOT in index.yaml ({len(missing)}): {missing[:10]}")
+            for chart in $(cut -f1 "$WORK/packages.tsv" "$WORK/${label}.indexed.tsv" | sort -u); do
+              pkg_n=$(awk -F'\t' -v c="$chart" '$1 == c' "$WORK/packages.tsv" | wc -l)
+              idx_n=$(awk -F'\t' -v c="$chart" '$1 == c' "$WORK/${label}.indexed.tsv" | wc -l)
+              echo "[${label}] ${chart}: packages=${pkg_n} index=${idx_n}"
+              gone=$(comm -23 "$WORK/${label}.indexed.tsv" "$WORK/packages.tsv" | awk -F'\t' -v c="$chart" '$1 == c {print $2}')
+              missing=$(comm -13 "$WORK/${label}.indexed.tsv" "$WORK/packages.tsv" | awk -F'\t' -v c="$chart" '$1 == c {print $2}')
+              if [ -n "$gone" ]; then
+                PROBLEMS+=("[${label}] ${chart}: in index.yaml but NOT in the package registry ($(printf '%s\n' "$gone" | wc -l)): $(printf '%s\n' "$gone" | head -n 10 | paste -sd' ' -)")
+              fi
+              if [ -n "$missing" ]; then
+                PROBLEMS+=("[${label}] ${chart}: in the package registry but NOT in index.yaml ($(printf '%s\n' "$missing" | wc -l)): $(printf '%s\n' "$missing" | head -n 10 | paste -sd' ' -)")
+              fi
+            done
+          done
 
           # 3) Every chart an index advertises must actually be downloadable.
-          broken = []
-          for (chart, ver), url in sorted(all_urls.items()):
-              try:
-                  try:
-                      status, _ = fetch(url, method="HEAD")
-                  except urllib.error.HTTPError as e:
-                      if e.code not in (405, 501):
-                          raise
-                      status, _ = fetch(url, headers={"Range": "bytes=0-0"})
-                  if status not in (200, 206):
-                      broken.append(f"{chart} {ver}: HTTP {status}")
-              except urllib.error.HTTPError as e:
-                  broken.append(f"{chart} {ver}: HTTP {e.code}")
-              except Exception as e:
-                  broken.append(f"{chart} {ver}: {e}")
-          print(f"checked {len(all_urls)} chart download URLs, {len(broken)} not downloadable")
-          if broken:
-              problems.append(f"{len(broken)} chart(s) listed in index.yaml cannot be downloaded: {broken[:10]}")
+          sort -u -t$'\t' -k1,2 -o "$WORK/urls.tsv" "$WORK/urls.tsv"
+          BROKEN=()
+          checked=0
+          while IFS=$'\t' read -r chart ver url; do
+            checked=$((checked + 1))
+            code=$(curl -sS -L -I --max-time 30 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo 000)
+            if [ "$code" = 405 ] || [ "$code" = 501 ]; then
+              code=$(curl -sS -L -r 0-0 --max-time 30 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo 000)
+            fi
+            case "$code" in
+              200|206) ;;
+              *) BROKEN+=("${chart} ${ver}: HTTP ${code}") ;;
+            esac
+          done < "$WORK/urls.tsv"
+          echo "checked ${checked} chart download URLs, ${#BROKEN[@]} not downloadable"
+          if [ "${#BROKEN[@]}" -gt 0 ]; then
+            PROBLEMS+=("${#BROKEN[@]} chart(s) listed in index.yaml cannot be downloaded: $(printf '%s; ' "${BROKEN[@]:0:10}")")
+          fi
 
-          if problems:
-              print("\nHELM INDEX DRIFT DETECTED:")
-              for p in problems:
-                  print(" -", p)
-              sys.exit(1)
-          print("OK: every index matches the package registry and every listed chart is downloadable.")
-          PY
+          if [ "${#PROBLEMS[@]}" -gt 0 ]; then
+            echo ""
+            echo "HELM INDEX DRIFT DETECTED:"
+            printf ' - %s\n' "${PROBLEMS[@]}"
+            exit 1
+          fi
+          echo "OK: every index matches the package registry and every listed chart is downloadable."
