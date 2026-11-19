@@ -60,6 +60,19 @@ jobs:
             PATCH=$((PATCH + 1)); NEW="v${MAJOR}.${MINOR}.${PATCH}"
           done
 
+          # Forgejo skips the tag-push workflow when the tagged commit's message
+          # contains a CI skip marker anywhere (subject or body). The develop
+          # head is often a bot commit marked that way, so tag a fresh empty
+          # commit instead. Its message must not quote a marker either.
+          if git log -1 --format=%B HEAD | grep -qiE '\[(skip ci|ci skip|no ci|skip actions|actions skip)\]'; then
+            git commit --allow-empty -m "chore(release): ${NEW}" \
+              -m "Release commit for the automated ${NEW} tag; the previous head carries a CI skip marker."
+            PUSH_BRANCH="HEAD:refs/heads/${RELEASE_SOURCE_BRANCH}"
+          else
+            PUSH_BRANCH=""
+          fi
+
           git tag -a "$NEW" -m "Automated release of accumulated updates on ${RELEASE_SOURCE_BRANCH}"
-          git push origin "$NEW"
+          # Atomic: never a tag without its release commit on the branch.
+          git push --atomic origin $PUSH_BRANCH "refs/tags/${NEW}"
           echo "Pushed ${NEW} — the release pipeline will build, scan, sign and publish."
