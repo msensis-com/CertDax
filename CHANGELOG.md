@@ -1,5 +1,22 @@
 # Changelog
 
+## v7.1.6 — 2026-11-19
+
+### 🐛 Fixes
+- fix(ci): build amd64 on the runner's DinD, drop retired builder host [skip ci] (d4a2e52)
+- fix(ci): let auto-release tags trigger the release pipeline [skip ci] (9afaecd)
+- fix(helm): set BEHIND_REVERSE_PROXY when ingress is enabled (c492af8)
+
+### 🏗️ Chores & maintenance
+- chore(release): v7.1.6 (5baa47a)
+- chore(helm): add chart icon for certdax and certdax-operator (4dcb763)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.1.5...v7.1.6)
+
+---
+
+
 ## v7.1.3 — 2026-10-26
 
 ### 🐛 Fixes
