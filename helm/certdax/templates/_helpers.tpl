@@ -179,3 +179,42 @@ secret without widening the backend SA's permissions.
 {{- printf "%s-openbao-bootstrap" (include "certdax.fullname" .) }}
 {{- end }}
 
+
+{{/*
+DNS SANs for the frontend server cert, also the allowed names of the
+pki_internal "frontend" role (bootstrap job). Includes the agent
+hostname when the agent LoadBalancer Service is enabled, so agents that
+dial that name pass hostname verification.
+*/}}
+{{- define "certdax.frontendAltNames" -}}
+{{- $names := list "frontend" "frontend.certdax.internal" "localhost" (.Values.ingress.host | default "localhost") }}
+{{- if and .Values.agentService.enabled .Values.agentService.hostname }}
+{{- $names = append $names .Values.agentService.hostname }}
+{{- end }}
+{{- join "," (uniq $names) }}
+{{- end }}
+
+{{/*
+IP SANs for the frontend server cert: loopback plus the agent
+LoadBalancer IP, so agents can dial the MetalLB IP directly.
+*/}}
+{{- define "certdax.frontendIpSans" -}}
+{{- $ips := list "127.0.0.1" }}
+{{- if and .Values.agentService.enabled .Values.agentService.loadBalancerIP }}
+{{- $ips = append $ips .Values.agentService.loadBalancerIP }}
+{{- end }}
+{{- join "," (uniq $ips) }}
+{{- end }}
+
+{{/*
+URL agents use for the mTLS control plane when the agent Service is
+enabled: https://<hostname or LoadBalancer IP>:<port>. Empty otherwise.
+*/}}
+{{- define "certdax.agentUrl" -}}
+{{- if .Values.agentService.enabled }}
+{{- $host := .Values.agentService.hostname | default .Values.agentService.loadBalancerIP }}
+{{- if $host }}
+{{- printf "https://%s:%v" $host .Values.agentService.port }}
+{{- end }}
+{{- end }}
+{{- end }}

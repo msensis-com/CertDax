@@ -1,0 +1,55 @@
+{{- if .Values.agentService.enabled }}
+{{- $type := .Values.agentService.type | default "LoadBalancer" }}
+# Agent-only entry point: exposes just the mTLS listener (container 8443,
+# ssl_verify_client on) on its own IP, e.g. a fixed MetalLB address, so
+# agents connect directly while the dashboard stays behind the Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "certdax.fullname" . }}-agent
+  labels:
+    {{- include "certdax.labels" . | nindent 4 }}
+    app.kubernetes.io/component: agent-endpoint
+    {{- with .Values.agentService.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- $ann := deepCopy (.Values.agentService.annotations | default dict) }}
+  {{- if and (eq $type "LoadBalancer") .Values.agentService.loadBalancerIP .Values.agentService.ipAnnotation }}
+  {{- if not (hasKey $ann .Values.agentService.ipAnnotation) }}
+  {{- $_ := set $ann .Values.agentService.ipAnnotation .Values.agentService.loadBalancerIP }}
+  {{- end }}
+  {{- end }}
+  {{- with $ann }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $type }}
+  {{- if eq $type "LoadBalancer" }}
+  {{- with .Values.agentService.loadBalancerClass }}
+  loadBalancerClass: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.agentService.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
+  {{- if or (eq $type "LoadBalancer") (eq $type "NodePort") }}
+  # Local keeps the agents' real source IPs for the audit log.
+  externalTrafficPolicy: {{ .Values.agentService.externalTrafficPolicy | default "Local" }}
+  {{- end }}
+  ports:
+    - name: https
+      port: {{ .Values.agentService.port }}
+      targetPort: https
+      protocol: TCP
+    {{- if .Values.agentService.proxyProtocol.enabled }}
+    # PROXY-protocol variant (container 8444) for an upstream stream proxy.
+    - name: https-proxy
+      port: {{ .Values.agentService.proxyProtocol.port }}
+      targetPort: https-proxy
+      protocol: TCP
+    {{- end }}
+  selector:
+    {{- include "certdax.frontendSelectorLabels" . | nindent 4 }}
+{{- end }}
