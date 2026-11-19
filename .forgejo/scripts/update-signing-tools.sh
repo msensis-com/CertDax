@@ -95,8 +95,11 @@ if [ "$SMOKE_TEST" = "1" ]; then
     echo "Image build failed with the updated tools."; exit 1
   fi
   echo "=== Signing toolchain smoke test ==="
-  if ! docker run --rm -e EXPECT_NSIS="$target_nsis" -e EXPECT_OSSLSIGNCODE="$target_ossl" \
-        -v "$SCRIPT_DIR/signing-toolchain-smoke.py:/smoke.py:ro" "$image" python /smoke.py; then
+  # Feed the smoke test over stdin instead of bind-mounting it: on the
+  # release-container runner the Docker daemon (DinD) cannot see the job's
+  # workspace, so a -v mount of a workspace file becomes an empty directory.
+  if ! docker run --rm -i -e EXPECT_NSIS="$target_nsis" -e EXPECT_OSSLSIGNCODE="$target_ossl" \
+        "$image" python - < "$SCRIPT_DIR/signing-toolchain-smoke.py"; then
     echo "Smoke test failed with the updated tools."; docker rmi "$image" >/dev/null 2>&1 || true
     exit 1
   fi
