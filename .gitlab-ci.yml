@@ -1134,10 +1134,16 @@ cve-scan:
             | select(.Type == "python-pkg")
             | .Vulnerabilities[]?
             | select((.Severity == "HIGH" or .Severity == "CRITICAL") and ((.FixedVersion // "") != ""))
-            | ((.PkgName | sub(" \\(METADATA\\)$"; "")) + "==" + .FixedVersion)
+            | { pkg: (.PkgName | sub(" \\(METADATA\\)$"; "")),
+                fv: (.FixedVersion | split(", ")[0]) }
           ]
-          | unique
+          # One pin per package: several CVEs on the same package each report
+          # their own fixed version, and pip rejects conflicting pins
+          # (dnspython==2.9.0 dnspython==2.9.2). The highest wins.
+          | group_by(.pkg | ascii_downcase)
+          | map(max_by(.fv | split(".") | map(tonumber? // 0)))
           | .[]
+          | "\(.pkg)==\(.fv)"
         ' "$backend_report" | paste -sd' ' -)
 
         if [ -n "$BACKEND_PY_FORCE_UPGRADES" ]; then
