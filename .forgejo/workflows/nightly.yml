@@ -99,11 +99,11 @@ jobs:
             echo ""
             echo "=== Patch check for $IMG ==="
 
-            trivy image \
+            trivy image --image-src remote \
               --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
               --format json --output "${REPORT_DIR}/${SHORT}.json" "$IMG"
 
-            trivy image \
+            trivy image --image-src remote \
               --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
               --format table --output "${REPORT_DIR}/${SHORT}.txt" "$IMG" || true
 
