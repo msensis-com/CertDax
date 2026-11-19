@@ -1,5 +1,19 @@
 # Changelog
 
+## v7.3.1 — 2026-11-19
+
+### 🐛 Fixes
+- fix(agents): keep installs off the mTLS port, survive new cert names (c19d6ca)
+
+### 🏗️ Chores & maintenance
+- chore(release): v7.3.1 (4db97f8)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.3.0...v7.3.1)
+
+---
+
+
 ## v7.3.0 — 2026-11-19
 
 ### ✨ Features
