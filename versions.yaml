@@ -11,21 +11,16 @@
 
 # CertDax release (no "v"). Written by the release pipeline; drives the
 # Helm charts' appVersion, which is also the default image tag in Helm.
-certdax: "7.3.1"
-
+certdax: "7.4.0"
 # OpenBao server, migration and init images. Keep on 2.7.x: 2.7 is the last
 # release whose `bao operator migrate` still reads the legacy `file`
 # backend, which the compose and Helm migrations rely on (removed in 2.8).
 openbao: "2.7.0"
-
 postgres: "16-alpine"
-
 # Helm: backend wait-for-* init containers and the OpenBao unseal watcher.
 busybox: "1.36"
-
 # Ops scripts (backup / restore / recovery) and the runner smoke test.
 alpine: "3.20"
-
 # Base images of the CertDax images (Dockerfile FROM lines, the base-image
 # mirror list and the CVE-retry pulls).
 golang: "1.26-alpine"
@@ -33,10 +28,8 @@ node: "24-alpine"
 nginx: "alpine"
 python: "3.13-alpine"
 distroless-static: "nonroot"
-
 # Compose self-updater base image.
 docker-cli: "27-cli"
-
 # Release tooling.
 cosign: "v2.4.1"
 helm: "v3.16.4"
