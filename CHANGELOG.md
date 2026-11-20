@@ -1,5 +1,17 @@
 # Changelog
 
+## v7.4.2 — 2026-11-20
+
+### 🏗️ Chores & maintenance
+- ci: remove buildx builders and their state after each job (9ea8b0c)
+- docs(helm): backups are the cluster's job on Kubernetes (c22fe1b)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.4.1...v7.4.2)
+
+---
+
+
 ## v7.4.1 — 2026-11-20
 
 ### 🐛 Fixes
