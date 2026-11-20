@@ -108,7 +108,7 @@ mark() {
 CHARTS=(helm/certdax/Chart.yaml kubernetes-operator/helm/certdax-operator/Chart.yaml)
 VALUES=helm/certdax/values.yaml
 MIRROR_LISTS=(.forgejo/workflows/maintenance-mirror-base-images.yml .gitlab-ci.yml)
-CVE_PULLS=(.forgejo/workflows/release.yml .forgejo/workflows/nightly.yml .gitlab-ci.yml)
+CVE_REFS=(.forgejo/workflows/release.yml .forgejo/workflows/nightly.yml .gitlab-ci.yml)
 
 # CertDax release -> Helm appVersion (the default image tag in Helm).
 mark certdax "${CHARTS[@]}"
@@ -128,7 +128,7 @@ image alpine '((^|[^A-Za-z0-9_.-])alpine:)' \
 
 image golang '(golang:)' \
   agent/Dockerfile backend/Dockerfile certdax-acme-server/Dockerfile kubernetes-operator/Dockerfile \
-  "${MIRROR_LISTS[@]}" "${CVE_PULLS[@]}"
+  "${MIRROR_LISTS[@]}" "${CVE_REFS[@]}"
 
 image node '((^|[^A-Za-z0-9_.-])node:)' \
   frontend/Dockerfile "${MIRROR_LISTS[@]}" .forgejo/workflows/release.yml .gitlab-ci.yml
@@ -140,7 +140,7 @@ image python '((^|[^A-Za-z0-9_.-])python:)' \
   backend/Dockerfile "${MIRROR_LISTS[@]}" .forgejo/workflows/maintenance-update-python-dependencies.yml
 
 image distroless-static '((distroless|DISTROLESS_REGISTRY\})/static:)' \
-  kubernetes-operator/Dockerfile "${MIRROR_LISTS[@]}" "${CVE_PULLS[@]}"
+  kubernetes-operator/Dockerfile "${MIRROR_LISTS[@]}" "${CVE_REFS[@]}"
 
 image docker-cli '((^|[^A-Za-z0-9_.-])docker:)' updater/Dockerfile
 

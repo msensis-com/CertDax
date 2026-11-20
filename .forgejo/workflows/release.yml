@@ -446,6 +446,15 @@ jobs:
             operator-image-metadata.json
             acme-image-metadata.json
 
+      # Drop the builder and its BuildKit state volume on every node (local
+      # DinD + remote builders): the images are pushed, and the next run
+      # recreates the builder with --no-cache, so the state is never reused.
+      - name: Remove buildx builder
+        if: ${{ always() }}
+        run: |
+          docker buildx rm multiarch 2>/dev/null || true
+          docker image prune -f >/dev/null 2>&1 || true
+
   # ---------------------------------------------------------------------------
   # Scan candidate images for CVEs, actively remediate fixable findings, and
   # publish a status badge + HTML report. Report-only by default.
@@ -567,11 +576,6 @@ jobs:
             OPERATOR_RETRY_REF="${OPERATOR_IMAGE}:${RETRY_SUFFIX}"
             ACME_RETRY_REF="${ACME_SERVER_IMAGE}:${RETRY_SUFFIX}"
 
-            echo "Refreshing upstream Alpine-related tags before retry build..."
-            docker pull docker.io/library/alpine:3.20 || true
-            docker pull docker.io/library/nginx:alpine || true
-            docker pull docker.io/library/node:24-alpine || true
-
             # CVE rebuilds must not be capped by the monthly base-image mirror.
             # The Go stdlib fixes (net/http, crypto/tls, ...) ship in the
             # upstream golang:1.26-alpine tag, but the mirror only re-syncs
@@ -582,8 +586,8 @@ jobs:
             # BASE_REGISTRY/DISTROLESS_REGISTRY.
             GO_BASE_REGISTRY="docker.io/library"
             GO_DISTROLESS_REGISTRY="gcr.io/distroless"
-            docker pull docker.io/library/golang:1.26-alpine || true
-            docker pull gcr.io/distroless/static:nonroot || true
+            # No local `docker pull`: the docker-container builder has its own
+            # image store, and `--pull` fetches fresh base images itself.
 
             docker buildx build \
               --pull --no-cache \
@@ -1086,6 +1090,15 @@ jobs:
             fixed-cves.md
             reports/
 
+      # Drop the builder and its BuildKit state volume on every node (local
+      # DinD + remote builders): the images are pushed, and the next run
+      # recreates the builder with --no-cache, so the state is never reused.
+      - name: Remove buildx builder
+        if: ${{ always() }}
+        run: |
+          docker buildx rm cve-rebuild 2>/dev/null || true
+          docker image prune -f >/dev/null 2>&1 || true
+
   # ---------------------------------------------------------------------------
   # Generate CycloneDX SBOM artifacts for all candidate release images.
   # ---------------------------------------------------------------------------
@@ -1272,6 +1285,15 @@ jobs:
             --tag "${ACME_SERVER_IMAGE}:${CI_COMMIT_TAG}" \
             --tag "${ACME_SERVER_IMAGE}:latest" \
             "${APPROVED_ACME_SOURCE}"
+
+      # Drop the builder and its BuildKit state volume on every node (local
+      # DinD + remote builders): the images are pushed, and the next run
+      # recreates the builder with --no-cache, so the state is never reused.
+      - name: Remove buildx builder
+        if: ${{ always() }}
+        run: |
+          docker buildx rm publish-release 2>/dev/null || true
+          docker image prune -f >/dev/null 2>&1 || true
 
   # ---------------------------------------------------------------------------
   # Package both Helm charts and upload them to the Forgejo Helm registry.
@@ -1468,6 +1490,15 @@ jobs:
             published-signature-summary.md
             cosign-published-*.json
 
+      # Drop the builder and its BuildKit state volume on every node (local
+      # DinD + remote builders): the images are pushed, and the next run
+      # recreates the builder with --no-cache, so the state is never reused.
+      - name: Remove buildx builder
+        if: ${{ always() }}
+        run: |
+          docker buildx rm release-sign 2>/dev/null || true
+          docker image prune -f >/dev/null 2>&1 || true
+
   # ---------------------------------------------------------------------------
   # Publish machine + human-readable release metadata (digests, refs, context).
   # ---------------------------------------------------------------------------
@@ -1552,6 +1583,15 @@ jobs:
           path: |
             release-image-metadata.json
             release-image-metadata.md
+
+      # Drop the builder and its BuildKit state volume on every node (local
+      # DinD + remote builders): the images are pushed, and the next run
+      # recreates the builder with --no-cache, so the state is never reused.
+      - name: Remove buildx builder
+        if: ${{ always() }}
+        run: |
+          docker buildx rm release-metadata 2>/dev/null || true
+          docker image prune -f >/dev/null 2>&1 || true
 
   # ---------------------------------------------------------------------------
   # Publish the CVE badge + report to the dedicated `cve-report` branch.
