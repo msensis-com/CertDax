@@ -56,6 +56,18 @@ Using external database: {{ .Values.certdax.externalDatabaseUrl }}
 {{- end }}
 
 ================================================================
+BACKUPS — handled by your cluster, not by CertDax
+================================================================
+
+This chart does not create or restore backups (there is no Helm
+counterpart of the docker-compose `make snapshot` / `make restore`).
+Cover the {{ .Release.Namespace }} namespace with your cluster's
+backup tooling (Velero, CSI snapshots, ...): the PostgreSQL and
+OpenBao PVCs, plus the keys Secret below, kept offline and apart
+from the volume backups. Back up before every `helm upgrade`:
+`helm rollback` reverts the manifests, not the data in the PVCs.
+
+================================================================
 SECURITY ACTION REQUIRED — export your OpenBao recovery file
 ================================================================
 

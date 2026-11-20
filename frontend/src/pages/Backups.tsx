@@ -41,6 +41,7 @@ function formatSize(bytes: number): string {
 export default function Backups() {
   const navigate = useNavigate();
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [kubernetes, setKubernetes] = useState(false);
   const [loading, setLoading] = useState(true);
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [keep, setKeep] = useState<number>(7);
@@ -62,6 +63,7 @@ export default function Backups() {
     api.get('/system/update/available')
       .then(({ data }) => {
         setEnabled(!!data.enabled);
+        setKubernetes(!!data.kubernetes);
         if (data.enabled) {
           loadSnapshots();
           api.get('/system/backups/retention')
@@ -164,7 +166,9 @@ export default function Backups() {
           Backups &amp; Restore
         </h1>
         <p className="text-slate-500 mt-1">
-          Full snapshots of all CertDax state. One is taken automatically before every in-place update.
+          {kubernetes
+            ? 'On Kubernetes, backups and restores are the job of the cluster, not of CertDax.'
+            : 'Full snapshots of all CertDax state. One is taken automatically before every in-place update.'}
         </p>
       </div>
 
@@ -187,6 +191,28 @@ export default function Backups() {
             <div className="w-10 h-10 shrink-0 bg-slate-100 rounded-lg flex items-center justify-center">
               <HardDrive className="w-5 h-5 text-slate-500" />
             </div>
+            {kubernetes ? (
+            <div className="text-sm text-slate-600 space-y-2">
+              <p className="font-semibold text-slate-900">Backups are handled by your Kubernetes cluster.</p>
+              <p>
+                CertDax does not make or restore backups itself when it runs from the Helm chart. Use your
+                cluster&apos;s backup tooling (for example Velero, CSI volume snapshots or your storage platform)
+                and make sure it covers the release namespace:
+              </p>
+              <ul className="list-disc pl-5 space-y-1">
+                <li>the PostgreSQL volume (or your external database),</li>
+                <li>the OpenBao data volume,</li>
+                <li>
+                  the <code className="px-1 bg-slate-100 rounded">&lt;release&gt;-openbao-keys</code> Secret. Keep
+                  it offline and apart from the volume backups; without it a restored OpenBao cannot be unsealed.
+                </li>
+              </ul>
+              <p className="text-slate-500">
+                Take a backup before every <code className="px-1 bg-slate-100 rounded">helm upgrade</code>:{' '}
+                <code className="px-1 bg-slate-100 rounded">helm rollback</code> restores the manifests, not your data.
+              </p>
+            </div>
+            ) : (
             <div className="text-sm text-slate-600 space-y-2">
               <p className="font-semibold text-slate-900">Managed backups are not enabled for this deployment.</p>
               <p>
@@ -195,8 +221,8 @@ export default function Backups() {
               </p>
               <pre className="bg-slate-900 text-slate-100 rounded-lg p-3 text-xs overflow-x-auto">{`make snapshot
 make restore FILE=backups/<stamp>.tar FORCE=1`}</pre>
-              <p className="text-slate-500">Kubernetes deployments use the standard Helm upgrade and backup workflow instead.</p>
             </div>
+            )}
           </div>
         </div>
       ) : (

@@ -194,7 +194,8 @@ docker compose --profile updater up -d
 > `certdax-updater` whenever you run a compose command without
 > `--profile updater`. The helper image is built locally (not pulled).
 
-Kubernetes deployments intentionally keep the manual upgrade path.
+Kubernetes deployments intentionally keep the manual upgrade path, and
+leave backups to the cluster (see [Backups and upgrades (Helm)](#backups-and-upgrades-helm)).
 
 When the `updater` profile is enabled, **Settings → Backups & Restore** lets
 admins view snapshots, create one on demand, set the retention policy (keep
@@ -237,6 +238,24 @@ To override the auto-generated `SECRET_KEY` (e.g. when running multiple
 backend replicas across clusters that need to share JWTs), pass
 `--set certdax.secretKey=...` or point at a pre-existing Secret with
 `--set certdax.existingSecret=my-secret`.
+
+#### Backups and upgrades (Helm)
+
+CertDax does **not** create or restore backups itself when it is deployed
+with the Helm chart: there is no counterpart of `make snapshot` /
+`make restore` or of the compose updater's pre-upgrade snapshot. Backups
+are the job of the cluster. Use your cluster's backup tooling (Velero,
+CSI volume snapshots, your storage platform, ...) and make sure it
+covers, for the release namespace:
+
+- the PostgreSQL PVC (or your external database),
+- the OpenBao data PVC,
+- the `<release>-openbao-keys` Secret, kept offline and **apart** from
+  the volume backups (see below). Volume backups without it cannot be
+  unsealed; stored next to them, anyone with the backups can unseal.
+
+Take a backup before every `helm upgrade`. `helm rollback` only reverts
+the manifests (image versions, settings), never the data in the PVCs.
 
 #### Save your recovery file (Helm)
 

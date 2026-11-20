@@ -88,8 +88,16 @@ def _retention_keep(db: Session) -> int:
 
 @router.get("/update/available")
 def update_feature(user: User = Depends(require_admin)):
-    """Report whether one-click self-update is configured for this deployment."""
-    return {"enabled": _enabled()}
+    """Report whether one-click self-update is configured for this deployment.
+
+    ``kubernetes`` is true inside a pod (the kubelet always sets
+    KUBERNETES_SERVICE_HOST); the UI then points at cluster-level backup
+    tooling instead of the docker-compose ``make`` commands.
+    """
+    return {
+        "enabled": _enabled(),
+        "kubernetes": bool(os.environ.get("KUBERNETES_SERVICE_HOST")),
+    }
 @router.get("/update/status")
 def update_status(user: User = Depends(require_admin)):
     if not _enabled():
