@@ -9,6 +9,12 @@
 # Kubernetes Secret in the release namespace. Treat that Secret as
 # break-glass material: copy it offline + delete from the cluster
 # once you've rotated the root token.
+#
+# Runs in the CertDax backend image with a stdlib-only Python script:
+# that image is pinned to the release (versions.yaml), already pulled
+# for the backend, and needs neither root, a package mirror nor curl.
+# (The OpenBao 2.7 image runs as non-root and ships no curl, so the old
+# "apk add curl jq" approach cannot work there.)
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -24,7 +30,9 @@ metadata:
     "helm.sh/hook-delete-policy": before-hook-creation
 spec:
   backoffLimit: 5
-  ttlSecondsAfterFinished: 600
+  # Keep a finished (or failed) Job and its pod logs for a day so a
+  # failed upgrade can still be diagnosed; the next upgrade replaces it.
+  ttlSecondsAfterFinished: 86400
   template:
     metadata:
       labels:
@@ -33,10 +41,14 @@ spec:
     spec:
       restartPolicy: OnFailure
       serviceAccountName: {{ include "certdax.openbaoBootstrapSAName" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: init
-          image: "{{ .Values.openbao.init.image.repository }}:{{ .Values.openbao.init.image.tag }}"
-          imagePullPolicy: {{ .Values.openbao.init.image.pullPolicy | default "IfNotPresent" }}
+          image: {{ include "certdax.appImage" (dict "image" .Values.backend.image "root" .) | quote }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
           env:
             # Talk to pod-0 directly via the headless service which
             # has publishNotReadyAddresses=true. The regular Service
@@ -62,182 +74,185 @@ spec:
               value: {{ printf "%s-internal" (include "certdax.openbaoFullname" .) | quote }}
             - name: STS_NAME
               value: {{ include "certdax.openbaoFullname" . | quote }}
+            # How long to wait for an OpenBao pod to answer (seconds).
+            # Covers image pulls and the one-time file -> pebbledb
+            # migration during an upgrade.
+            - name: WAIT_SECONDS
+              value: "600"
+            - name: PYTHONUNBUFFERED
+              value: "1"
           command:
-            - /bin/sh
+            - python
             - -c
             - |
-              set -eu
+              import base64, json, os, ssl, sys, time
+              import urllib.error, urllib.request
 
-              # curl + jq from the image's package manager. The keys Secret
-              # is read and written through the Kubernetes API directly
-              # with the Job's ServiceAccount token: no kubectl download, so
-              # no floating version and no amd64-only binary.
-              for tool in curl jq; do
-                command -v "$tool" >/dev/null 2>&1 || apk add --no-cache "$tool" >/dev/null
-              done
+              ENV = os.environ
+              NS = ENV["NAMESPACE"]
+              KEYS_SECRET = ENV["KEYS_SECRET"]
+              STORAGE = ENV["STORAGE_TYPE"]
+              REPLICAS = int(ENV["REPLICAS"])
+              WAIT = int(ENV.get("WAIT_SECONDS", "600"))
+              SA_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
+              K8S_API = "https://kubernetes.default.svc"
+              SECRET_URL = f"{K8S_API}/api/v1/namespaces/{NS}/secrets"
 
-              SA_DIR=/var/run/secrets/kubernetes.io/serviceaccount
-              K8S_API="https://kubernetes.default.svc"
-              SECRETS_PATH="/api/v1/namespaces/${NAMESPACE}/secrets"
-              # k8s METHOD PATH [JSON-BODY]: prints the response body and
-              # returns non-zero on a non-2xx status.
-              k8s() {
-                out=$(mktemp)
-                set -- "$1" "$2" "${3:-}"
-                if [ -n "$3" ]; then
-                  code=$(curl -sS -o "$out" -w '%{http_code}' -X "$1" \
-                    --cacert "$SA_DIR/ca.crt" -H "Authorization: Bearer $(cat "$SA_DIR/token")" \
-                    -H 'Content-Type: application/json' --data-binary "$3" "$K8S_API$2")
-                else
-                  code=$(curl -sS -o "$out" -w '%{http_code}' -X "$1" \
-                    --cacert "$SA_DIR/ca.crt" -H "Authorization: Bearer $(cat "$SA_DIR/token")" \
-                    "$K8S_API$2")
-                fi
-                cat "$out"; rm -f "$out"
-                case "$code" in
-                  2*) return 0 ;;
-                  *) echo "[init] k8s API $1 $2 -> HTTP $code" >&2; return 1 ;;
-                esac
-              }
 
-              echo "[init] waiting for OpenBao at ${BAO_ADDR}..."
-              for i in $(seq 1 60); do
-                # Any HTTP response (even 501 "not initialized") means
-                # the listener is up — that's all we need to proceed.
-                if curl -fsS -o /dev/null -w '%{http_code}' "${BAO_ADDR}/v1/sys/health" | grep -qE '^(200|429|472|473|501|503)$'; then
-                  break
-                fi
-                sleep 2
-              done
+              def log(msg):
+                  print(f"[init] {msg}", flush=True)
 
-              # Per-pod address helper. In raft mode we must talk
-              # directly to the StatefulSet pod (via the headless
-              # service) for init / unseal / raft-join — the regular
-              # Service round-robins, which makes those calls
-              # non-deterministic.
-              pod_addr() {
-                # $1 = ordinal (0-based)
-                echo "http://${STS_NAME}-${1}.${HEADLESS_SVC}.${NAMESPACE}.svc:8200"
-              }
 
-              # Where do we send the cluster-init call? Pod-0 in raft
-              # mode (it becomes the bootstrap leader); the regular
-              # Service in file-storage mode.
-              if [ "${STORAGE_TYPE}" = "raft" ]; then
-                LEADER_ADDR=$(pod_addr 0)
-                # Wait for pod-0 specifically.
-                for i in $(seq 1 60); do
-                  if curl -fsS -o /dev/null -w '%{http_code}' "${LEADER_ADDR}/v1/sys/health" | grep -qE '^(200|429|472|473|501|503)$'; then
-                    break
-                  fi
-                  sleep 2
-                done
-              else
-                LEADER_ADDR="${BAO_ADDR}"
-              fi
+              def http(method, url, body=None, headers=None, ctx=None, timeout=10):
+                  """Return (status, parsed JSON or None). Never raises on HTTP status."""
+                  data = json.dumps(body).encode() if body is not None else None
+                  req = urllib.request.Request(url, data=data, method=method)
+                  req.add_header("Content-Type", "application/json")
+                  for k, v in (headers or {}).items():
+                      req.add_header(k, v)
+                  try:
+                      with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+                          status, raw = r.status, r.read()
+                  except urllib.error.HTTPError as e:
+                      status, raw = e.code, e.read()
+                  try:
+                      return status, json.loads(raw) if raw else None
+                  except ValueError:
+                      return status, None
+
+
+              # --- Kubernetes API (keys Secret) -------------------------------
+              K8S_CTX = ssl.create_default_context(cafile=f"{SA_DIR}/ca.crt")
+
+
+              def k8s(method, url, body=None):
+                  with open(f"{SA_DIR}/token") as fh:
+                      token = fh.read().strip()
+                  return http(method, url, body,
+                              {"Authorization": f"Bearer {token}"}, ctx=K8S_CTX)
+
+
+              def read_unseal_keys():
+                  status, sec = k8s("GET", f"{SECRET_URL}/{KEYS_SECRET}")
+                  if status != 200:
+                      log(f"FATAL: cannot read secret/{KEYS_SECRET}: HTTP {status}")
+                      sys.exit(1)
+                  data = (sec or {}).get("data") or {}
+                  keys, i = [], 0
+                  while f"unseal-key-{i}" in data:
+                      keys.append(base64.b64decode(data[f"unseal-key-{i}"]).decode())
+                      i += 1
+                  if not keys:
+                      log(f"FATAL: secret/{KEYS_SECRET} holds no unseal-key-N entries")
+                      sys.exit(1)
+                  return keys
+
+
+              def write_keys_secret(init_resp):
+                  string_data = {"root-token": init_resp["root_token"]}
+                  for i, key in enumerate(init_resp["keys_base64"]):
+                      string_data[f"unseal-key-{i}"] = key
+                  secret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+                            "metadata": {"name": KEYS_SECRET},
+                            "stringData": string_data}
+                  status, _ = k8s("POST", SECRET_URL, secret)
+                  if status == 409:  # already exists: replace it
+                      status, _ = k8s("PUT", f"{SECRET_URL}/{KEYS_SECRET}", secret)
+                  if status not in (200, 201):
+                      # Do NOT continue: the cluster is initialised and these
+                      # keys exist nowhere else.
+                      log(f"FATAL: writing secret/{KEYS_SECRET} failed: HTTP {status}")
+                      sys.exit(1)
+                  log(f"unseal keys + root token written to secret/{KEYS_SECRET}")
+
+
+              # --- OpenBao ----------------------------------------------------
+              def pod_addr(ordinal):
+                  return f"http://{ENV['STS_NAME']}-{ordinal}.{ENV['HEADLESS_SVC']}.{NS}.svc:8200"
+
+
+              def bao(method, addr, path, body=None):
+                  try:
+                      return http(method, f"{addr}/v1/{path}", body)
+                  except OSError:  # DNS / connection refused / timeout
+                      return None, None
+
+
+              def wait_listener(addr):
+                  """Any HTTP answer (even 501 "not initialised") means it is up."""
+                  log(f"waiting for OpenBao at {addr} (up to {WAIT}s)...")
+                  deadline = time.time() + WAIT
+                  while time.time() < deadline:
+                      status, _ = bao("GET", addr, "sys/health")
+                      if status is not None:
+                          return
+                      time.sleep(3)
+                  log(f"FATAL: OpenBao at {addr} did not answer within {WAIT}s")
+                  sys.exit(1)
+
+
+              def sealed(addr):
+                  status, body = bao("GET", addr, "sys/seal-status")
+                  return not (status == 200 and body and body.get("sealed") is False)
+
+
+              def unseal(addr, name):
+                  deadline = time.time() + WAIT
+                  keys = None
+                  while time.time() < deadline:
+                      if not sealed(addr):
+                          log(f"{name} is unsealed")
+                          return
+                      keys = keys or read_unseal_keys()
+                      log(f"unsealing {name}...")
+                      for key in keys:
+                          bao("PUT", addr, "sys/unseal", {"key": key})
+                          if not sealed(addr):
+                              break
+                      time.sleep(2)
+                  log(f"FATAL: {name} did not unseal within {WAIT}s")
+                  sys.exit(1)
+
+
+              leader = pod_addr(0) if STORAGE == "raft" else ENV["BAO_ADDR"]
+              wait_listener(leader)
 
               # 1. Initialise the cluster if necessary.
-              status=$(curl -sS "${LEADER_ADDR}/v1/sys/init")
-              initialised=$(echo "${status}" | jq -r '.initialized // false')
-              if [ "${initialised}" != "true" ]; then
-                echo "[init] initialising cluster (shares=${KEY_SHARES} threshold=${KEY_THRESHOLD})"
-                init_resp=$(curl -fsS -X POST -d "{\"secret_shares\":${KEY_SHARES},\"secret_threshold\":${KEY_THRESHOLD}}" "${LEADER_ADDR}/v1/sys/init")
-                # Persist into a Kubernetes Secret: root-token plus
-                # unseal-key-N for any number of shares.
-                secret_json=$(echo "${init_resp}" | jq -c --arg name "${KEYS_SECRET}" '
-                  {apiVersion: "v1", kind: "Secret", type: "Opaque",
-                   metadata: {name: $name},
-                   stringData: ({"root-token": .root_token}
-                     + ([.keys_base64 | to_entries[] | {("unseal-key-" + (.key | tostring)): .value}] | add))}')
-                # Create, or replace when the Secret already exists.
-                if ! k8s POST "${SECRETS_PATH}" "${secret_json}" >/dev/null 2>&1; then
-                  k8s PUT "${SECRETS_PATH}/${KEYS_SECRET}" "${secret_json}" >/dev/null
-                fi
-                echo "[init] unseal keys + root token written to secret/${KEYS_SECRET}"
-              else
-                echo "[init] cluster already initialised"
-              fi
+              status, body = bao("GET", leader, "sys/init")
+              if status != 200 or body is None:
+                  log(f"FATAL: GET sys/init returned HTTP {status}")
+                  sys.exit(1)
+              if body.get("initialized"):
+                  log("cluster already initialised")
+              else:
+                  shares, threshold = int(ENV["KEY_SHARES"]), int(ENV["KEY_THRESHOLD"])
+                  log(f"initialising cluster (shares={shares} threshold={threshold})")
+                  status, init_resp = bao("PUT", leader, "sys/init",
+                                          {"secret_shares": shares,
+                                           "secret_threshold": threshold})
+                  if status != 200 or not init_resp:
+                      log(f"FATAL: sys/init returned HTTP {status}")
+                      sys.exit(1)
+                  write_keys_secret(init_resp)
 
-              # Helper: replay all unseal keys from the Secret against $1.
-              unseal_one() {
-                addr="$1"
-                jdx=0
-                while true; do
-                  k=$(k8s GET "${SECRETS_PATH}/${KEYS_SECRET}" 2>/dev/null \
-                    | jq -r --arg k "unseal-key-${jdx}" '.data[$k] // empty' | base64 -d 2>/dev/null || true)
-                  if [ -z "${k}" ]; then
-                    break
-                  fi
-                  curl -fsS -X POST -d "{\"key\":\"${k}\"}" "${addr}/v1/sys/unseal" >/dev/null || true
-                  jdx=$((jdx + 1))
-                done
-              }
+              # 2. Unseal: the leader / single node first, then raft followers.
+              unseal(leader, "leader (pod-0)" if STORAGE == "raft" else "cluster")
+              if STORAGE == "raft":
+                  for ordinal in range(1, REPLICAS):
+                      addr = pod_addr(ordinal)
+                      name = f"{ENV['STS_NAME']}-{ordinal}"
+                      wait_listener(addr)
+                      _, fbody = bao("GET", addr, "sys/init")
+                      if not (fbody or {}).get("initialized"):
+                          log(f"joining {name} to raft via {leader}")
+                          bao("PUT", addr, "sys/storage/raft/join",
+                              {"leader_api_addr": leader})
+                      unseal(addr, name)
 
-              if [ "${STORAGE_TYPE}" = "raft" ]; then
-                # 2a. Unseal pod-0 (the raft bootstrap leader) first.
-                for i in $(seq 1 60); do
-                  sealed=$(curl -sS "${LEADER_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
-                  if [ "${sealed}" = "false" ]; then
-                    echo "[init] leader (pod-0) is unsealed"
-                    break
-                  fi
-                  echo "[init] unsealing leader..."
-                  unseal_one "${LEADER_ADDR}"
-                  sleep 2
-                done
-
-                # 2b. Each follower joins the raft cluster, then is
-                # unsealed with the same keys (shamir keys are shared
-                # across all peers in a non-auto-unseal raft setup).
-                ord=1
-                while [ "${ord}" -lt "${REPLICAS}" ]; do
-                  follower_addr=$(pod_addr "${ord}")
-                  # Wait for the follower's listener.
-                  for i in $(seq 1 60); do
-                    if curl -fsS -o /dev/null -w '%{http_code}' "${follower_addr}/v1/sys/health" | grep -qE '^(200|429|472|473|501|503)$'; then
-                      break
-                    fi
-                    sleep 2
-                  done
-                  # Skip if already part of the raft cluster.
-                  fstatus=$(curl -sS "${follower_addr}/v1/sys/init" | jq -r '.initialized // false')
-                  if [ "${fstatus}" != "true" ]; then
-                    echo "[init] joining ${STS_NAME}-${ord} to raft via ${LEADER_ADDR}"
-                    curl -fsS -X POST \
-                      -d "{\"leader_api_addr\":\"${LEADER_ADDR}\"}" \
-                      "${follower_addr}/v1/sys/storage/raft/join" >/dev/null || true
-                  fi
-                  for i in $(seq 1 60); do
-                    sealed=$(curl -sS "${follower_addr}/v1/sys/seal-status" | jq -r '.sealed')
-                    if [ "${sealed}" = "false" ]; then
-                      echo "[init] ${STS_NAME}-${ord} is unsealed"
-                      break
-                    fi
-                    unseal_one "${follower_addr}"
-                    sleep 2
-                  done
-                  ord=$((ord + 1))
-                done
-              else
-                # 2. (file storage) Unseal until the cluster Service
-                # reports unsealed. Single replica → single seal state.
-                for i in $(seq 1 60); do
-                  sealed=$(curl -sS "${BAO_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
-                  if [ "${sealed}" = "false" ]; then
-                    echo "[init] cluster is unsealed"
-                    break
-                  fi
-                  echo "[init] unsealing..."
-                  unseal_one "${BAO_ADDR}"
-                  sleep 2
-                done
-              fi
-
-              # 3. Final readiness check — fail the Job if still sealed
-              # so the bootstrap Job won't even start.
-              sealed=$(curl -sS "${BAO_ADDR}/v1/sys/seal-status" | jq -r '.sealed')
-              if [ "${sealed}" != "false" ]; then
-                echo "[init] FATAL: cluster did not unseal in time"
-                exit 1
-              fi
+              # 3. Final check: fail the Job if still sealed so the bootstrap
+              # Job (weight 10) never starts against a sealed OpenBao.
+              if sealed(ENV["BAO_ADDR"]):
+                  log("FATAL: cluster is still sealed")
+                  sys.exit(1)
+              log("done")
 {{- end }}

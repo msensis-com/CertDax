@@ -53,6 +53,24 @@ v() {
   printf '%s' "$val"
 }
 
+# ---- in-place edit -------------------------------------------------------
+# sed_edit EXPR FILE: apply a sed -E expression and rewrite FILE only when
+# its content changes. GNU sed gets -b (binary) so Git Bash on Windows keeps
+# CRLF line endings intact; busybox sed has no -b and needs none.
+SED_FLAGS=(-E)
+if printf 'x\n' | sed -b -E 's/x/x/' >/dev/null 2>&1; then
+  SED_FLAGS=(-b -E)
+fi
+sed_edit() {
+  local expr="$1" f="$2" tmp
+  tmp=$(mktemp)
+  sed "${SED_FLAGS[@]}" "$expr" "$f" >"$tmp"
+  if ! cmp -s "$tmp" "$f"; then
+    cat "$tmp" >"$f"   # in place, so the file keeps its mode (+x)
+  fi
+  rm -f "$tmp"
+}
+
 # ---- rules ---------------------------------------------------------------
 # Every file a rule touches, for --files and --check.
 MANAGED=()
@@ -67,7 +85,7 @@ image() {
     [ -f "$f" ] || { echo "sync-versions: missing file $f (rule $key)" >&2; exit 1; }
     MANAGED+=("$f")
     [ "$MODE" = "files" ] && continue
-    sed -E -i "s#${re}[A-Za-z0-9_.-]+#\\1${val}#g" "$f"
+    sed_edit "s#${re}[A-Za-z0-9_.-]+#\\1${val}#g" "$f"
   done
 }
 
@@ -83,7 +101,7 @@ mark() {
       || { echo "sync-versions: no '# versions:${key}' marker in $f" >&2; exit 1; }
     MANAGED+=("$f")
     [ "$MODE" = "files" ] && continue
-    sed -E -i "/# versions:${key}([^A-Za-z0-9_-]|\$)/ s#((tag|appVersion):[[:space:]]*)\"[^\"]*\"#\\1\"${val}\"#" "$f"
+    sed_edit "/# versions:${key}([^A-Za-z0-9_-]|\$)/ s#((tag|appVersion):[[:space:]]*)\"[^\"]*\"#\\1\"${val}\"#" "$f"
   done
 }
 
