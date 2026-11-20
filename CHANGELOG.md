@@ -1,5 +1,19 @@
 # Changelog
 
+## v7.4.0 — 2026-11-20
+
+### ✨ Features
+- feat: one source of truth for versions, OpenBao 2.7 parity on Kubernetes (3c39849)
+
+### 🏗️ Chores & maintenance
+- chore(release): v7.4.0 (6a8ac22)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.3.1...v7.4.0)
+
+---
+
+
 ## v7.3.1 — 2026-11-19
 
 ### 🐛 Fixes
