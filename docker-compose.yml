@@ -201,7 +201,7 @@ services:
   # writes AppRole credentials for the backend to a shared volume.
   # Idempotent — exits 0 on second run without changes.
   openbao-bootstrap:
-    image: ghcr.certdax.com/certdax/certdax/backend:latest
+    image: ghcr.certdax.com/certdax/certdax/backend:${CERTDAX_VERSION:-latest}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -243,7 +243,7 @@ services:
         max-file: "3"
 
   backend:
-    image: ghcr.certdax.com/certdax/certdax/backend:latest
+    image: ghcr.certdax.com/certdax/certdax/backend:${CERTDAX_VERSION:-latest}
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -326,7 +326,7 @@ services:
         max-file: "3"
 
   frontend:
-    image: ghcr.certdax.com/certdax/certdax/frontend:latest
+    image: ghcr.certdax.com/certdax/certdax/frontend:${CERTDAX_VERSION:-latest}
     build: ./frontend
     restart: unless-stopped
     ports:
@@ -405,7 +405,7 @@ services:
   # only needs to be reachable from OpenBao on the Compose network,
   # which uses the internal port 53 regardless.
   certdax-acme-server:
-    image: ghcr.certdax.com/certdax/certdax/acme-server:latest
+    image: ghcr.certdax.com/certdax/certdax/acme-server:${CERTDAX_VERSION:-latest}
     build:
       context: ./certdax-acme-server
       dockerfile: Dockerfile

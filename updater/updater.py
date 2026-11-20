@@ -198,6 +198,13 @@ def _run_job() -> None:
     for k, v in env_values.items():
         base_env.setdefault(k, v)
     base_env["COMPOSE_PROJECT_NAME"] = project
+    # docker-compose.yml tags the CertDax images ${CERTDAX_VERSION:-latest}.
+    # Verify and pull exactly the tag compose will run: UPDATER_TAG when
+    # set, else the deployment's CERTDAX_VERSION, else "latest".
+    global TAG
+    TAG = os.environ.get("UPDATER_TAG") or base_env.get("CERTDAX_VERSION") or "latest"
+    base_env["CERTDAX_VERSION"] = TAG
+    _job["target_tag"] = TAG
 
     # Compose is driven from *inside* this helper container, so its CLI reads
     # the compose file AND every `env_file:` entry from *its own* filesystem,

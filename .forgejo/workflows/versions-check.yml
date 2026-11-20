@@ -1,0 +1,20 @@
+name: versions-check
+
+# Fails when any pinned version disagrees with versions.yaml, the single
+# source of truth for third-party versions (docker-compose, Helm, the
+# Dockerfiles, CI, ops scripts). Fix by running scripts/sync-versions.sh
+# and committing the result.
+
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  versions-check:
+    runs-on: release-container
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check versions against versions.yaml
+        run: bash scripts/sync-versions.sh --check

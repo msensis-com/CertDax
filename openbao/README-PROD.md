@@ -61,7 +61,7 @@ exported the recovery file in step 1.
 2. On the host, edit the file and remove the last entry from the
    `unseal_keys_b64` array:
    ```bash
-   docker run --rm -v certdax_openbao-keys:/k alpine \
+   docker run --rm -v certdax_openbao-keys:/k alpine:3.20 \
      sh -c 'jq ".unseal_keys_b64 = .unseal_keys_b64[0:2]" /k/init.json > /k/init.json.tmp && mv /k/init.json.tmp /k/init.json'
    ```
 3. Now `openbao-init` can apply 2 of the 3 required shares automatically;

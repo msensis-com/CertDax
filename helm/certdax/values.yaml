@@ -6,8 +6,11 @@
 backend:
   image:
     repository: ghcr.certdax.com/certdax/certdax/backend
-    tag: latest
-    pullPolicy: Always
+    # Empty = "v<Chart appVersion>", i.e. exactly the release this chart was
+    # published with (versions.yaml `certdax`). Set e.g. "latest" to follow
+    # the newest build instead (then also set pullPolicy: Always).
+    tag: ""
+    pullPolicy: IfNotPresent
   replicaCount: 1
   autoscaling:
     enabled: false
@@ -50,8 +53,9 @@ backend:
 frontend:
   image:
     repository: ghcr.certdax.com/certdax/certdax/frontend
-    tag: latest
-    pullPolicy: Always
+    # Empty = "v<Chart appVersion>" (see backend.image.tag).
+    tag: ""
+    pullPolicy: IfNotPresent
   replicaCount: 1
   autoscaling:
     enabled: false
@@ -111,7 +115,7 @@ postgresql:
   enabled: true
   image:
     repository: postgres
-    tag: "16-alpine"
+    tag: "16-alpine"  # versions:postgres
     pullPolicy: IfNotPresent
   # Database credentials (also used to build DATABASE_URL)
   auth:
@@ -174,15 +178,24 @@ openbao:
   enabled: true
   image:
     repository: openbao/openbao
-    tag: "2.0.0"
+    # Must stay on 2.7.x for now: the storage migration below needs 2.7's
+    # `bao operator migrate` (versions.yaml `openbao`).
+    tag: "2.7.0"  # versions:openbao
     pullPolicy: IfNotPresent
   replicaCount: 1
   service:
     type: ClusterIP
     port: 8200
   storage:
-    # "file" (single node, PVC) or "raft" (multi-replica HA, requires
-    # replicaCount >= 3 for quorum).
+    # "file" = single node on a PVC, or "raft" = multi-replica HA
+    # (replicaCount >= 3 for quorum).
+    #
+    # "file" is kept as the name for the single-node mode, but OpenBao 2.7
+    # removed the file backend: the server now runs on pebbledb at
+    # /openbao/data/db, the same as docker-compose. A `migrate-storage` init
+    # container converts an existing file store once (`bao operator
+    # migrate`) and keeps the old data in /openbao/data/file-legacy as a
+    # rollback point.
     type: file
     size: 4Gi
     storageClass: ""
@@ -199,9 +212,13 @@ openbao:
   init:
     image:
       repository: openbao/openbao
-      tag: "2.0.0"
-    keyShares: 1
-    keyThreshold: 1
+      tag: "2.7.0"  # versions:openbao
+      pullPolicy: IfNotPresent
+    # Shamir split on first init, the same as docker-compose (5 shares,
+    # threshold 3). Only applies to a new install; an initialised OpenBao
+    # keeps its split until you rekey it.
+    keyShares: 5
+    keyThreshold: 3
     # Name of the Secret that will hold init keys + root token. Created
     # in the release namespace.
     secretName: ""  # defaults to "<release>-openbao-keys"
@@ -218,11 +235,15 @@ openbao:
   # filesystem. For stricter security use a real cloud-KMS
   # auto-unseal seal stanza in openbao-configmap.yaml instead and
   # leave this disabled.
+  #
+  # Enabled by default, matching docker-compose where openbao-init keeps
+  # re-unsealing after every restart. Without it OpenBao stays sealed after
+  # a pod restart until the next ``helm upgrade``, and CertDax is down.
   autoUnseal:
-    enabled: false
+    enabled: true
     image:
       repository: busybox
-      tag: "1.36"
+      tag: "1.36"  # versions:busybox
       pullPolicy: IfNotPresent
     pollInterval: 10
     resources:
@@ -232,6 +253,29 @@ openbao:
       requests:
         cpu: 10m
         memory: 16Mi
+  # ------------------------------------------------------------
+  # Audit log (same file audit device as docker-compose)
+  # ------------------------------------------------------------
+  # OpenBao writes every request to /openbao/audit/audit.log. The
+  # audit-shipper sidecar (backend image, read-only mount) ingests it into
+  # the CertDax database every pollSeconds, which feeds the "OpenBao
+  # activity" audit view. In docker-compose the backend reads the file
+  # from a shared volume; in Kubernetes the pods cannot share it, so the
+  # reader runs next to OpenBao instead.
+  #
+  # The log lives on an emptyDir: it resets when the pod is recreated,
+  # after the events are already stored in the database.
+  audit:
+    enabled: true
+    pollSeconds: 15
+    shipper:
+      resources:
+        limits:
+          cpu: 200m
+          memory: 256Mi
+        requests:
+          cpu: 20m
+          memory: 96Mi
   # ------------------------------------------------------------
   # PodDisruptionBudget — protects raft quorum during node drains
   # ------------------------------------------------------------
@@ -338,8 +382,9 @@ acmeServer:
   enabled: false
   image:
     repository: ghcr.certdax.com/certdax/certdax/acme-server
-    tag: latest
-    pullPolicy: Always
+    # Empty = "v<Chart appVersion>" (see backend.image.tag).
+    tag: ""
+    pullPolicy: IfNotPresent
   replicaCount: 1
   resolverDomain: "acme.certdax.internal"
   # Reachable IP(s) of the resolver itself (comma-separated for
@@ -417,6 +462,13 @@ acmeServer:
 # General
 # ============================================================
 imagePullSecrets: []
+
+# Small helper image for the backend wait-for-postgresql / wait-for-vault
+# init containers.
+utilityImage:
+  repository: busybox
+  tag: "1.36"  # versions:busybox
+  pullPolicy: IfNotPresent
 nameOverride: ""
 fullnameOverride: ""
 

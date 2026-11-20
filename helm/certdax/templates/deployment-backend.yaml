@@ -27,7 +27,8 @@ spec:
       {{- if .Values.postgresql.enabled }}
       initContainers:
         - name: wait-for-postgresql
-          image: busybox:1.36
+          image: {{ include "certdax.utilityImage" . | quote }}
+          imagePullPolicy: {{ .Values.utilityImage.pullPolicy }}
           command:
             - sh
             - -c
@@ -39,7 +40,8 @@ spec:
               echo "PostgreSQL is ready"
         {{- if .Values.openbao.enabled }}
         - name: wait-for-vault
-          image: busybox:1.36
+          image: {{ include "certdax.utilityImage" . | quote }}
+          imagePullPolicy: {{ .Values.utilityImage.pullPolicy }}
           command:
             - sh
             - -c
@@ -61,7 +63,8 @@ spec:
       {{- else if .Values.openbao.enabled }}
       initContainers:
         - name: wait-for-vault
-          image: busybox:1.36
+          image: {{ include "certdax.utilityImage" . | quote }}
+          imagePullPolicy: {{ .Values.utilityImage.pullPolicy }}
           command:
             - sh
             - -c
@@ -81,7 +84,7 @@ spec:
       {{- end }}
       containers:
         - name: backend
-          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          image: {{ include "certdax.appImage" (dict "image" .Values.backend.image "root" .) | quote }}
           imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -95,18 +98,7 @@ spec:
                 secretKeyRef:
                   name: {{ include "certdax.secretName" . }}
                   key: secret-key
-            {{- if .Values.postgresql.enabled }}
-            - name: DB_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "certdax.postgresqlSecretName" . }}
-                  key: {{ .Values.postgresql.auth.existingSecretKey | default "postgresql-password" }}
-            - name: DATABASE_URL
-              value: {{ include "certdax.databaseUrl" . | quote }}
-            {{- else }}
-            - name: DATABASE_URL
-              value: {{ .Values.certdax.externalDatabaseUrl | quote }}
-            {{- end }}
+            {{- include "certdax.databaseEnv" . | nindent 12 }}
             - name: CORS_ORIGINS
               value: {{ include "certdax.publicUrl" . | quote }}
             - name: FRONTEND_URL

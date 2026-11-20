@@ -25,6 +25,10 @@ spec:
         checksum/config: {{ include (print $.Template.BasePath "/openbao-configmap.yaml") . | sha256sum }}
     spec:
       serviceAccountName: {{ include "certdax.openbaoFullname" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -62,6 +66,66 @@ spec:
       {{- with .Values.openbao.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if ne .Values.openbao.storage.type "raft" }}
+      initContainers:
+        # One-shot file -> pebbledb migration, the Kubernetes counterpart
+        # of docker-compose's openbao-migrate (openbao/migrate.sh). OpenBao
+        # 2.7 removed the file backend from the server; the data must be
+        # converted before the server can start. The volumeClaimTemplate is
+        # immutable, so the old store is moved aside on the same PVC
+        # instead of onto a new volume.
+        #
+        # Idempotent: the marker file makes every later start a no-op. The
+        # legacy store is kept in /openbao/data/file-legacy (rollback).
+        - name: migrate-storage
+          image: "{{ .Values.openbao.image.repository }}:{{ .Values.openbao.image.tag }}"
+          imagePullPolicy: {{ .Values.openbao.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              DATA=/openbao/data
+              DST="$DATA/db"
+              LEGACY="$DATA/file-legacy"
+              MARKER="$DATA/.migrated-from-file"
+              log() { echo "[openbao-migrate] $*" >&2; }
+
+              if [ -f "$MARKER" ]; then
+                log "migration already completed; nothing to do."
+                mkdir -p "$DST"
+                exit 0
+              fi
+
+              # Top-level entries of a legacy file store (everything that is
+              # not ours or the filesystem's own lost+found).
+              entries=$(ls -A "$DATA" | grep -vxE 'lost\+found|db|file-legacy|\.migrated-from-file' || true)
+              if [ -z "$entries" ] && [ -z "$(ls -A "$LEGACY" 2>/dev/null || true)" ]; then
+                log "no file-storage data found; fresh install."
+                mkdir -p "$DST"
+                : > "$MARKER"
+                exit 0
+              fi
+
+              mkdir -p "$LEGACY"
+              for e in $entries; do
+                mv "$DATA/$e" "$LEGACY/"
+              done
+              # `bao operator migrate` needs an empty destination; clear a
+              # partial one left by an earlier failed run.
+              rm -rf "$DST"
+              log "migrating file storage -> pebbledb ..."
+              bao operator migrate -config=/etc/openbao/migrate.hcl
+              : > "$MARKER"
+              mkdir -p "$DST"
+              log "migration complete; legacy data kept in $LEGACY"
+          volumeMounts:
+            - name: data
+              mountPath: /openbao/data
+            - name: config
+              mountPath: /etc/openbao
+              readOnly: true
       {{- end }}
       containers:
         - name: openbao
@@ -139,7 +203,7 @@ spec:
         # there too); for stricter isolation use a real cloud KMS
         # auto-unseal seal stanza instead.
         - name: unseal-watcher
-          image: "{{ $autoUnsealImage.repository | default "busybox" }}:{{ $autoUnsealImage.tag | default "1.36" }}"
+          image: "{{ $autoUnsealImage.repository | default .Values.utilityImage.repository }}:{{ $autoUnsealImage.tag | default .Values.utilityImage.tag }}"
           imagePullPolicy: {{ $autoUnsealImage.pullPolicy | default "IfNotPresent" }}
           command:
             - /bin/sh
@@ -177,6 +241,34 @@ spec:
               readOnly: true
           resources:
             {{- toYaml ($autoUnseal.resources | default dict) | nindent 12 }}
+        {{- end }}
+        {{- if .Values.openbao.audit.enabled }}
+        # Ships the file audit device into the CertDax database for the
+        # "OpenBao activity" audit view. docker-compose gets the same by
+        # mounting the audit volume into the backend; pods cannot share an
+        # emptyDir, so the reader runs here (backend image, same poller and
+        # cursor; the backend's own poller finds no file and stays idle).
+        # It never exits on errors, so it cannot make this pod NotReady.
+        - name: audit-shipper
+          image: {{ include "certdax.appImage" (dict "image" .Values.backend.image "root" .) | quote }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command: ["python", "-m", "app.services.openbao_audit"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            {{- include "certdax.databaseEnv" . | nindent 12 }}
+            - name: OPENBAO_AUDIT_LOG_PATH
+              value: /openbao/audit/audit.log
+            - name: OPENBAO_AUDIT_POLL_SECONDS
+              value: {{ .Values.openbao.audit.pollSeconds | quote }}
+          volumeMounts:
+            - name: audit
+              mountPath: /openbao/audit
+              readOnly: true
+          resources:
+            {{- toYaml .Values.openbao.audit.shipper.resources | nindent 12 }}
         {{- end }}
       volumes:
         - name: config

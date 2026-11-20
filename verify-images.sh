@@ -8,7 +8,7 @@
 set -euo pipefail
 
 COSIGN_KEY="${COSIGN_KEY:-https://certdax.com/cosign.pub}"
-COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:latest}"
+COSIGN_IMAGE="${COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v2.4.1}"
 CRANE_IMAGE="${CRANE_IMAGE:-gcr.io/go-containerregistry/crane:debug}"
 
 # Space-separated override via CERTDAX_IMAGES, else the default four.

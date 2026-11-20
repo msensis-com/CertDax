@@ -17,9 +17,8 @@ metadata:
     {{- include "certdax.labels" . | nindent 4 }}
     app.kubernetes.io/component: openbao-init
   annotations:
-    # Pre-install + pre-upgrade so we always converge to "unsealed"
-    # before the bootstrap Job (which runs as a regular post-install
-    # hook) tries to talk to Vault.
+    # Post-install + post-upgrade, weight 0: converges to "unsealed"
+    # before the bootstrap Job (weight 10) talks to OpenBao.
     "helm.sh/hook": post-install,post-upgrade
     "helm.sh/hook-weight": "0"
     "helm.sh/hook-delete-policy": before-hook-creation
@@ -37,6 +36,7 @@ spec:
       containers:
         - name: init
           image: "{{ .Values.openbao.init.image.repository }}:{{ .Values.openbao.init.image.tag }}"
+          imagePullPolicy: {{ .Values.openbao.init.image.pullPolicy | default "IfNotPresent" }}
           env:
             # Talk to pod-0 directly via the headless service which
             # has publishNotReadyAddresses=true. The regular Service
@@ -68,16 +68,37 @@ spec:
             - |
               set -eu
 
-              # Tiny kubectl needed to read/write the Secret. We keep
-              # the dependency local to this Job so the Vault server
-              # image stays clean.
-              if ! command -v kubectl >/dev/null 2>&1; then
-                apk add --no-cache curl jq >/dev/null 2>&1 || true
-                KUBECTL_VERSION=$(curl -sL https://dl.k8s.io/release/stable.txt)
-                curl -sL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /tmp/kubectl
-                chmod +x /tmp/kubectl
-                export PATH="/tmp:${PATH}"
-              fi
+              # curl + jq from the image's package manager. The keys Secret
+              # is read and written through the Kubernetes API directly
+              # with the Job's ServiceAccount token: no kubectl download, so
+              # no floating version and no amd64-only binary.
+              for tool in curl jq; do
+                command -v "$tool" >/dev/null 2>&1 || apk add --no-cache "$tool" >/dev/null
+              done
+
+              SA_DIR=/var/run/secrets/kubernetes.io/serviceaccount
+              K8S_API="https://kubernetes.default.svc"
+              SECRETS_PATH="/api/v1/namespaces/${NAMESPACE}/secrets"
+              # k8s METHOD PATH [JSON-BODY]: prints the response body and
+              # returns non-zero on a non-2xx status.
+              k8s() {
+                out=$(mktemp)
+                set -- "$1" "$2" "${3:-}"
+                if [ -n "$3" ]; then
+                  code=$(curl -sS -o "$out" -w '%{http_code}' -X "$1" \
+                    --cacert "$SA_DIR/ca.crt" -H "Authorization: Bearer $(cat "$SA_DIR/token")" \
+                    -H 'Content-Type: application/json' --data-binary "$3" "$K8S_API$2")
+                else
+                  code=$(curl -sS -o "$out" -w '%{http_code}' -X "$1" \
+                    --cacert "$SA_DIR/ca.crt" -H "Authorization: Bearer $(cat "$SA_DIR/token")" \
+                    "$K8S_API$2")
+                fi
+                cat "$out"; rm -f "$out"
+                case "$code" in
+                  2*) return 0 ;;
+                  *) echo "[init] k8s API $1 $2 -> HTTP $code" >&2; return 1 ;;
+                esac
+              }
 
               echo "[init] waiting for OpenBao at ${BAO_ADDR}..."
               for i in $(seq 1 60); do
@@ -121,21 +142,17 @@ spec:
               if [ "${initialised}" != "true" ]; then
                 echo "[init] initialising cluster (shares=${KEY_SHARES} threshold=${KEY_THRESHOLD})"
                 init_resp=$(curl -fsS -X POST -d "{\"secret_shares\":${KEY_SHARES},\"secret_threshold\":${KEY_THRESHOLD}}" "${LEADER_ADDR}/v1/sys/init")
-                # Persist into a Kubernetes Secret. ``--save-config`` is
-                # avoided so we don't leak the keys into an annotation.
-                root_token=$(echo "${init_resp}" | jq -r '.root_token')
-                # Build a literal-flag list dynamically so we can write
-                # arbitrary numbers of unseal keys.
-                set -- --from-literal=root-token="${root_token}"
-                idx=0
-                for key in $(echo "${init_resp}" | jq -r '.keys_base64[]'); do
-                  set -- "$@" --from-literal="unseal-key-${idx}=${key}"
-                  idx=$((idx + 1))
-                done
-                # ``--dry-run=client -o yaml | kubectl apply`` so this
-                # works whether the Secret pre-exists or not.
-                kubectl create secret generic "${KEYS_SECRET}" -n "${NAMESPACE}" "$@" \
-                  --dry-run=client -o yaml | kubectl apply -f -
+                # Persist into a Kubernetes Secret: root-token plus
+                # unseal-key-N for any number of shares.
+                secret_json=$(echo "${init_resp}" | jq -c --arg name "${KEYS_SECRET}" '
+                  {apiVersion: "v1", kind: "Secret", type: "Opaque",
+                   metadata: {name: $name},
+                   stringData: ({"root-token": .root_token}
+                     + ([.keys_base64 | to_entries[] | {("unseal-key-" + (.key | tostring)): .value}] | add))}')
+                # Create, or replace when the Secret already exists.
+                if ! k8s POST "${SECRETS_PATH}" "${secret_json}" >/dev/null 2>&1; then
+                  k8s PUT "${SECRETS_PATH}/${KEYS_SECRET}" "${secret_json}" >/dev/null
+                fi
                 echo "[init] unseal keys + root token written to secret/${KEYS_SECRET}"
               else
                 echo "[init] cluster already initialised"
@@ -146,7 +163,8 @@ spec:
                 addr="$1"
                 jdx=0
                 while true; do
-                  k=$(kubectl get secret "${KEYS_SECRET}" -n "${NAMESPACE}" -o jsonpath="{.data.unseal-key-${jdx}}" 2>/dev/null | base64 -d || true)
+                  k=$(k8s GET "${SECRETS_PATH}/${KEYS_SECRET}" 2>/dev/null \
+                    | jq -r --arg k "unseal-key-${jdx}" '.data[$k] // empty' | base64 -d 2>/dev/null || true)
                   if [ -z "${k}" ]; then
                     break
                   fi
