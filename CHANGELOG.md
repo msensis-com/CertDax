@@ -1,5 +1,26 @@
 # Changelog
 
+## v7.4.1 — 2026-11-20
+
+### 🐛 Fixes
+- fix(helm): run OpenBao init job in the backend image (5ff9ad8)
+
+### 🔧 Other changes
+- Set version to v7.3.1 [skip ci] (49ef8db)
+- Set version to v7.3.0 [skip ci] (5db815b)
+- Set version to v7.2.0 [skip ci] (bf097e4)
+
+### 🏗️ Chores & maintenance
+- docs(changelog): v7.3.1 [skip ci] (84f7a33)
+- docs(changelog): v7.3.0 [skip ci] (a03a39f)
+- docs(changelog): v7.2.0 [skip ci] (6506a75)
+
+---
+[Full changelog](https://forgejo.certdax.com/CertDax/CertDax/compare/v7.4.0...v7.4.1)
+
+---
+
+
 ## v7.4.0 — 2026-11-20
 
 ### ✨ Features
