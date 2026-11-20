@@ -612,6 +612,11 @@ update-version-and-build:
     - docker buildx rm multiarch 2>/dev/null || true
     - docker buildx create --use --name multiarch --driver docker-container
     - docker buildx inspect --bootstrap
+  # Drop the builder and its BuildKit state on every node: images are
+  # pushed and the next run recreates it with --no-cache.
+  after_script:
+    - docker buildx rm multiarch 2>/dev/null || true
+    - docker image prune -f >/dev/null 2>&1 || true
   script:
     # Guard: release tags are immutable. If an image for this exact tag
     # already exists, fail fast instead of silently overwriting it.
@@ -965,6 +970,11 @@ cve-scan:
     - docker buildx rm cve-rebuild 2>/dev/null || true
     - docker buildx create --use --name cve-rebuild --driver docker-container
     - docker buildx inspect --bootstrap
+  # Drop the builder and its BuildKit state on every node: images are
+  # pushed and the next run recreates it with --no-cache.
+  after_script:
+    - docker buildx rm cve-rebuild 2>/dev/null || true
+    - docker image prune -f >/dev/null 2>&1 || true
   script:
     - |
       set -eu
@@ -1065,11 +1075,6 @@ cve-scan:
         FRONTEND_RETRY_REF="${FRONTEND_IMAGE}:${RETRY_SUFFIX}"
         OPERATOR_RETRY_REF="${OPERATOR_IMAGE}:${RETRY_SUFFIX}"
         ACME_RETRY_REF="${ACME_SERVER_IMAGE}:${RETRY_SUFFIX}"
-
-        echo "Refreshing upstream Alpine-related tags before retry build..."
-        docker pull docker.io/library/alpine:3.20 || true
-        docker pull docker.io/library/nginx:alpine || true
-        docker pull docker.io/library/node:24-alpine || true
 
         docker buildx build \
           --pull \
@@ -1774,6 +1779,11 @@ publish-release-images:
     - docker buildx rm publish-release 2>/dev/null || true
     - docker buildx create --use --name publish-release --driver docker-container
     - docker buildx inspect --bootstrap
+  # Drop the builder and its BuildKit state on every node: images are
+  # pushed and the next run recreates it with --no-cache.
+  after_script:
+    - docker buildx rm publish-release 2>/dev/null || true
+    - docker image prune -f >/dev/null 2>&1 || true
   script:
     - |
       set -eu
@@ -1830,6 +1840,11 @@ sign-and-verify-published-release-images:
     - docker buildx rm release-sign 2>/dev/null || true
     - docker buildx create --use --name release-sign --driver docker-container
     - docker buildx inspect --bootstrap
+  # Drop the builder and its BuildKit state on every node: images are
+  # pushed and the next run recreates it with --no-cache.
+  after_script:
+    - docker buildx rm release-sign 2>/dev/null || true
+    - docker image prune -f >/dev/null 2>&1 || true
   script:
     - |
       set -eu
@@ -2052,6 +2067,12 @@ nightly-cve-patch-check:
               PRE_FRONTEND="certdax-nightly/frontend:${CAND_SUFFIX}"
               PRE_OPERATOR="certdax-nightly/operator:${CAND_SUFFIX}"
               PRE_ACME="certdax-nightly/acme:${CAND_SUFFIX}"
+              # The preflight images are only scanned, never pushed: remove
+              # them and the builder (with its BuildKit state) on exit,
+              # whether the preflight passes or fails.
+              trap 'docker rmi "${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}" >/dev/null 2>&1 || true
+                    docker buildx rm nightly-precheck >/dev/null 2>&1 || true
+                    docker image prune -f >/dev/null 2>&1 || true' EXIT
 
               docker buildx build \
                 --pull \
@@ -2239,6 +2260,11 @@ publish-release-metadata:
     - docker buildx rm release-metadata 2>/dev/null || true
     - docker buildx create --use --name release-metadata --driver docker-container
     - docker buildx inspect --bootstrap
+  # Drop the builder and its BuildKit state on every node: images are
+  # pushed and the next run recreates it with --no-cache.
+  after_script:
+    - docker buildx rm release-metadata 2>/dev/null || true
+    - docker image prune -f >/dev/null 2>&1 || true
   script:
     - |
       set -eu

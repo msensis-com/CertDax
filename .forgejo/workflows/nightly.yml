@@ -204,6 +204,12 @@ jobs:
                   PRE_FRONTEND="certdax-nightly/frontend:${CAND_SUFFIX}"
                   PRE_OPERATOR="certdax-nightly/operator:${CAND_SUFFIX}"
                   PRE_ACME="certdax-nightly/acme:${CAND_SUFFIX}"
+                  # The preflight images are only scanned, never pushed: remove
+                  # them and the builder (with its BuildKit state) on exit,
+                  # whether the preflight passes or fails.
+                  trap 'docker rmi "${PRE_BACKEND}" "${PRE_FRONTEND}" "${PRE_OPERATOR}" "${PRE_ACME}" >/dev/null 2>&1 || true
+                        docker buildx rm nightly-precheck >/dev/null 2>&1 || true
+                        docker image prune -f >/dev/null 2>&1 || true' EXIT
 
                   docker buildx build --pull --no-cache --provenance=false --load \
                     --build-arg BASE_REGISTRY=${BASE_REGISTRY} \
@@ -221,8 +227,6 @@ jobs:
                   # pinned mirror.
                   GO_BASE_REGISTRY="docker.io/library"
                   GO_DISTROLESS_REGISTRY="gcr.io/distroless"
-                  docker pull docker.io/library/golang:1.26-alpine || true
-                  docker pull gcr.io/distroless/static:nonroot || true
 
                   docker buildx build --pull --no-cache --provenance=false --load \
                     --build-arg BASE_REGISTRY=${GO_BASE_REGISTRY} \

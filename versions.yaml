@@ -22,7 +22,7 @@ busybox: "1.36"
 # Ops scripts (backup / restore / recovery) and the runner smoke test.
 alpine: "3.20"
 # Base images of the CertDax images (Dockerfile FROM lines, the base-image
-# mirror list and the CVE-retry pulls).
+# mirror list and the CVE-rebuild comments).
 golang: "1.26-alpine"
 node: "24-alpine"
 nginx: "alpine"
