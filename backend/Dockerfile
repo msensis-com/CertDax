@@ -32,7 +32,7 @@ RUN CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.vers
     printf '%s' "${AGENT_VERSION}" > /out/VERSION
 
 # Stage 2: Build makensis (NSIS) and osslsigncode from pinned upstream sources.
-# Neither is packaged for Alpine. The builder reuses the python:alpine base so
+# Neither is packaged for Alpine. The builder reuses the python:3.13-alpine base so
 # musl/OpenSSL match the runtime stage exactly. Nothing from this stage except
 # /opt/nsis and /opt/osslsigncode reaches the final image.
 FROM ${BASE_REGISTRY}/python:3.13-alpine AS tools-builder

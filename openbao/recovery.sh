@@ -89,7 +89,7 @@ in_keys_volume() {
   docker run --rm -i \
     -v "$KEYS_VOLUME:/k" \
     --entrypoint sh \
-    alpine:3 \
+    alpine:3.20 \
     -c "$1"
 }
 
@@ -205,7 +205,7 @@ volume first:
   printf '%s' "$payload" | docker run --rm -i \
     -v "$KEYS_VOLUME:/k" \
     --entrypoint sh \
-    alpine:3 \
+    alpine:3.20 \
     -c 'umask 077; cat > /k/init.json && chmod 600 /k/init.json && \
         chown -R 100:1000 /k 2>/dev/null || true; ls -la /k/init.json'
 

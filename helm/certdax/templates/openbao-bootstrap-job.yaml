@@ -27,7 +27,7 @@ spec:
       serviceAccountName: {{ include "certdax.openbaoBootstrapSAName" . }}
       containers:
         - name: bootstrap
-          image: "{{ .Values.backend.image.repository }}:{{ .Values.backend.image.tag }}"
+          image: {{ include "certdax.appImage" (dict "image" .Values.backend.image "root" .) | quote }}
           imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
           command: ["python", "-m", "app.bootstrap.vault"]
           env:

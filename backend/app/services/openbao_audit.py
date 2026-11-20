@@ -293,3 +293,36 @@ def cleanup_old_events(retention_days: int = 30) -> None:
             db.close()
     finally:
         release_lock("scheduler:openbao_audit_cleanup")
+
+
+def run_forever() -> None:
+    """Standalone tail-poll loop: ``python -m app.services.openbao_audit``.
+
+    Used by the Helm chart's ``audit-shipper`` sidecar in the OpenBao pod.
+    In docker-compose the backend reads the audit log from a shared volume
+    through its scheduler; in Kubernetes pods cannot share OpenBao's audit
+    emptyDir, so this loop runs next to OpenBao instead and writes to the
+    same tables with the same cursor and lock.
+
+    Never exits on errors (a DB that is not reachable yet, missing tables
+    before the backend's first start): a crashing sidecar would make the
+    OpenBao pod NotReady and take CertDax down with it.
+    """
+    import time
+
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    interval = max(1, int(getattr(settings, "OPENBAO_AUDIT_POLL_SECONDS", 15)))
+    logger.info("openbao audit shipper: tailing %s every %ss", _audit_path(), interval)
+    while True:
+        try:
+            tick()
+        except Exception:  # noqa: BLE001 - keep the loop alive no matter what
+            logger.exception("openbao audit shipper tick failed")
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    run_forever()

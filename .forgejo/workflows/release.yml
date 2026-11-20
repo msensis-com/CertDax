@@ -305,9 +305,11 @@ jobs:
           bump_chart_version helm/certdax/Chart.yaml
           bump_chart_version kubernetes-operator/helm/certdax-operator/Chart.yaml
 
-          # Track the release tag in appVersion.
-          yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
-          yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" helm/certdax/Chart.yaml
+          # Track the release in versions.yaml (the single source of truth)
+          # and sync it into both charts' appVersion, which is also the
+          # default image tag of the Helm chart.
+          yq e -i ".certdax = \"${CI_COMMIT_TAG#v}\"" versions.yaml
+          bash scripts/sync-versions.sh
 
           VERSION="${CI_COMMIT_TAG#v}"
 
@@ -413,7 +415,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           # Commit updated version files back to default branch.
-          git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
+          git add $(bash scripts/sync-versions.sh --files) kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
           if git diff --staged --quiet; then
             echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
           else
@@ -566,7 +568,7 @@ jobs:
             ACME_RETRY_REF="${ACME_SERVER_IMAGE}:${RETRY_SUFFIX}"
 
             echo "Refreshing upstream Alpine-related tags before retry build..."
-            docker pull docker.io/library/alpine:latest || true
+            docker pull docker.io/library/alpine:3.20 || true
             docker pull docker.io/library/nginx:alpine || true
             docker pull docker.io/library/node:24-alpine || true
 

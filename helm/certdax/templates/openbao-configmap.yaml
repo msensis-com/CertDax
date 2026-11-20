@@ -1,4 +1,13 @@
 {{- if .Values.openbao.enabled }}
+{{- /* pebbledb storage, its migration and the declarative audit device need
+OpenBao 2.7. Refuse older pins instead of rolling out a server that cannot
+start (non-semver tags such as "latest" are not checked). */}}
+{{- range $img := list .Values.openbao.image .Values.openbao.init.image }}
+{{- $tag := $img.tag | toString }}
+{{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<2.7.0-0" $tag) }}
+{{- fail (printf "OpenBao %s is too old for this chart (needs >= 2.7.0: pebbledb storage, its file -> pebbledb migration and the declarative audit device). Set openbao.image.tag and openbao.init.image.tag to the chart default (versions.yaml) or remove them from your values." $tag) }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -7,8 +16,9 @@ metadata:
     {{- include "certdax.labels" . | nindent 4 }}
     app.kubernetes.io/component: openbao
 data:
+  # Kept in line with docker-compose's openbao/server.hcl.
   openbao.hcl: |
-    ui = true
+    ui = false
     disable_mlock = true
 
     listener "tcp" {
@@ -24,9 +34,42 @@ data:
     cluster_addr  = "http://POD_IP:8201"
     api_addr      = "http://POD_IP:8200"
     {{- else }}
-    storage "file" {
-      path = "/openbao/data"
+    # Single node. OpenBao 2.7 removed the `file` backend; pebbledb is its
+    # single-node durable replacement (as in docker-compose). An existing
+    # file store is converted by the migrate-storage init container.
+    storage "pebbledb" {
+      path = "/openbao/data/db"
     }
     api_addr = "http://0.0.0.0:8200"
     {{- end }}
+    {{- if .Values.openbao.audit.enabled }}
+
+    # File audit device, the same as docker-compose. Read by the
+    # audit-shipper sidecar (group-readable through fsGroup).
+    #
+    # IMPORTANT: never change the fields of this block once it has been
+    # deployed. OpenBao validates the declared device against its stored
+    # audit table on every unseal; a modified device makes unseal fail
+    # with "modifications to audit devices are not allowed".
+    audit "file" "audit-log" {
+      description = "File audit device for the Helm deployment"
+      options = {
+        file_path = "/openbao/audit/audit.log"
+        mode      = "0640"
+      }
+    }
+    {{- end }}
+  {{- if ne .Values.openbao.storage.type "raft" }}
+  # One-shot `bao operator migrate` config for the migrate-storage init
+  # container: legacy file store -> pebbledb. The source is moved aside to
+  # /openbao/data/file-legacy first and never modified (rollback point).
+  migrate.hcl: |
+    storage_source "file" {
+      path = "/openbao/data/file-legacy"
+    }
+
+    storage_destination "pebbledb" {
+      path = "/openbao/data/db"
+    }
+  {{- end }}
 {{- end }}

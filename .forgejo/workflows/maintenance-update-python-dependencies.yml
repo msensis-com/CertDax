@@ -14,12 +14,12 @@ jobs:
   update-python-dependencies:
     runs-on: release-container
     # The release-container runner is not root and has no sudo, so python3
-    # cannot be installed on it. Run in the official Python image instead,
-    # pinned to the backend's Python minor (backend/Dockerfile) so pip
-    # resolves for the same interpreter. The full (non-slim) image ships git
-    # and venv support.
+    # cannot be installed on it. Run in the same Python base image as the
+    # backend runtime (versions.yaml `python`, synced by
+    # scripts/sync-versions.sh) so pip resolves the same musllinux wheels
+    # the backend image installs with --only-binary.
     container:
-      image: docker.io/library/python:3.13
+      image: docker.io/library/python:3.13-alpine
     env:
       FORGEJO_TOKEN: ${{ secrets.CI_TOKEN }}
     steps:
@@ -28,6 +28,7 @@ jobs:
       - name: Update Python deps
         run: |
           set -eu
+          command -v git >/dev/null 2>&1 || apk add --no-cache git >/dev/null
           REPO_URL="https://oauth2:${FORGEJO_TOKEN}@${FORGEJO_SERVER_URL#https://}/${CI_PROJECT_PATH}.git"
           git clone --branch "$RELEASE_SOURCE_BRANCH" "$REPO_URL" repo
           cd repo
@@ -52,7 +53,7 @@ jobs:
             # nothing. Strip the pins to let pip resolve the latest releases.
             sed -E 's/[[:space:]]*(==|~=|>=|<=|!=|<|>).*$//; /^[[:space:]]*(#|$)/d' \
               requirements.txt > requirements.unpinned
-            pip install --quiet --upgrade -r requirements.unpinned
+            pip install --quiet --only-binary=:all: --upgrade -r requirements.unpinned
             rm -f requirements.unpinned
             pip freeze --exclude pip --exclude pip-tools --exclude setuptools --exclude wheel \
               | sort -f > requirements.txt.new

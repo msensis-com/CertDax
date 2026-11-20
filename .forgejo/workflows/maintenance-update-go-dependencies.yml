@@ -50,28 +50,37 @@ jobs:
               go mod tidy
               "$HOME/go/bin/govulncheck" ./...
             ); then
-              if [ -f "$MOD/Dockerfile" ]; then
-                GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
-                sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" "$MOD/Dockerfile"
-                echo "$MOD/Dockerfile pinned to golang:${GO_MM}-alpine"
-              fi
-              if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" ${MOD:+"$MOD/Dockerfile"} 2>/dev/null; then
+              if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" 2>/dev/null; then
                 CHANGED="$CHANGED $MOD"
               fi
             else
               echo "WARNING: failed to update/validate module $MOD; skipping this module."
               FAILED="$FAILED $MOD"
               git restore "$MOD/go.mod" "$MOD/go.sum" 2>/dev/null || true
-              [ -f "$MOD/Dockerfile" ] && git restore "$MOD/Dockerfile" 2>/dev/null || true
             fi
           done
+
+          # One Go builder for every image (agent, the backend's
+          # agent-builder, acme-server, operator, the mirror list and the
+          # CVE-retry pulls): the highest go directive across the modules
+          # goes into versions.yaml and scripts/sync-versions.sh writes it
+          # everywhere.
+          GO_MM=$(for M in $MODULES; do awk '/^go /{print $2; exit}' "$M/go.mod"; done \
+            | cut -d. -f1,2 | sort -t. -k1,1n -k2,2n | tail -n1)
+          sed -i -E "s|^(golang:[[:space:]]*\")[^\"]*(\")|\1${GO_MM}-alpine\2|" versions.yaml
+          bash scripts/sync-versions.sh
+          VERSION_FILES=$(bash scripts/sync-versions.sh --files)
+          if ! git diff --quiet -- $VERSION_FILES; then
+            echo "Go builder image synced to golang:${GO_MM}-alpine"
+            CHANGED="$CHANGED versions"
+          fi
           if [ -n "$FAILED" ]; then
             echo "Skipped module(s) due to update/validation failure:$FAILED"
           fi
           if [ -z "$CHANGED" ]; then
             echo "No Go dependency updates available across any module."
           else
-            git add $(for M in $CHANGED; do echo "$M/go.mod" "$M/go.sum"; [ -f "$M/Dockerfile" ] && echo "$M/Dockerfile"; done)
+            git add $VERSION_FILES $(for M in $MODULES; do echo "$M/go.mod" "$M/go.sum"; done)
             git commit -m "chore(go): dependency + builder bump for$CHANGED [skip ci]"
             git push origin "$RELEASE_SOURCE_BRANCH"
             echo "Dependency updates committed and pushed for:$CHANGED"

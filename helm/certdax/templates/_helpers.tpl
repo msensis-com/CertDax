@@ -218,3 +218,40 @@ enabled: https://<hostname or LoadBalancer IP>:<port>. Empty otherwise.
 {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+Image reference for a CertDax image. An empty tag defaults to
+"v<Chart appVersion>", the release this chart was published with
+(versions.yaml `certdax`), so chart and images never drift apart.
+Usage: {{ include "certdax.appImage" (dict "image" .Values.backend.image "root" .) }}
+*/}}
+{{- define "certdax.appImage" -}}
+{{- $tag := .image.tag | default (printf "v%s" .root.Chart.AppVersion) -}}
+{{- printf "%s:%s" .image.repository $tag -}}
+{{- end }}
+
+{{/*
+Utility image (busybox) for small helper containers.
+*/}}
+{{- define "certdax.utilityImage" -}}
+{{- printf "%s:%s" .Values.utilityImage.repository (.Values.utilityImage.tag | toString) -}}
+{{- end }}
+
+{{/*
+Database connection env vars, shared by the backend and the OpenBao
+audit-shipper sidecar.
+*/}}
+{{- define "certdax.databaseEnv" -}}
+{{- if .Values.postgresql.enabled }}
+- name: DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "certdax.postgresqlSecretName" . }}
+      key: {{ .Values.postgresql.auth.existingSecretKey | default "postgresql-password" }}
+- name: DATABASE_URL
+  value: {{ include "certdax.databaseUrl" . | quote }}
+{{- else }}
+- name: DATABASE_URL
+  value: {{ .Values.certdax.externalDatabaseUrl | quote }}
+{{- end }}
+{{- end }}

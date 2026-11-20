@@ -129,7 +129,7 @@ wait-for-pipeline-turn:
 #
 # This is the canonical "weekly Go CVE patch round": running it picks up
 # new minor/patch releases of every direct + transitive dependency and
-# bumps each Dockerfile's golang:X.Y-alpine pin to whatever the module
+# bumps each Dockerfile's golang:<X.Y>-alpine pin to whatever the module
 # now declares in `go.mod`, so a fresh stdlib lands in every image on
 # the next tagged release. govulncheck gates the commit — known CVEs
 # block the patch round and fail the schedule loudly.
@@ -166,22 +166,28 @@ update-go-dependencies:
         # job if any known Go vulnerability remains — we never push a
         # weekly patch round that still ships a known CVE.
         ( cd "$MOD" && "$HOME/go/bin/govulncheck" ./... )
-        # Keep each Dockerfile's builder image in sync with go.mod so
-        # `golang:X.Y-alpine` matches the module's declared toolchain
-        # version. This is what actually ships the new stdlib.
-        if [ -f "$MOD/Dockerfile" ]; then
-          GO_MM=$(awk '/^go /{print $2; exit}' "$MOD/go.mod" | cut -d. -f1,2)
-          sed -i -E "s|(golang:)[0-9]+\.[0-9]+(-alpine)|\1${GO_MM}\2|" "$MOD/Dockerfile"
-          echo "$MOD/Dockerfile pinned to golang:${GO_MM}-alpine"
-        fi
-        if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" ${MOD:+"$MOD/Dockerfile"} 2>/dev/null; then
+        if ! git diff --quiet "$MOD/go.mod" "$MOD/go.sum" 2>/dev/null; then
           CHANGED="$CHANGED $MOD"
         fi
       done
+      # One Go builder for every image: the highest go directive across the
+      # modules goes into versions.yaml (`golang`), and
+      # scripts/sync-versions.sh writes it into every Dockerfile, the
+      # mirror list and the CVE-retry pulls. This is what actually ships
+      # the new stdlib.
+      GO_MM=$(for M in $MODULES; do awk '/^go /{print $2; exit}' "$M/go.mod"; done \
+        | cut -d. -f1,2 | sort -t. -k1,1n -k2,2n | tail -n1)
+      sed -i -E "s|^(golang:[[:space:]]*\")[^\"]*(\")|\1${GO_MM}-alpine\2|" versions.yaml
+      bash scripts/sync-versions.sh
+      VERSION_FILES=$(bash scripts/sync-versions.sh --files)
+      if ! git diff --quiet -- $VERSION_FILES; then
+        echo "Go builder image synced to golang:${GO_MM}-alpine"
+        CHANGED="$CHANGED versions"
+      fi
       if [ -z "$CHANGED" ]; then
         echo "No Go dependency updates available across any module."
       else
-        git add $(for M in $CHANGED; do echo "$M/go.mod" "$M/go.sum"; [ -f "$M/Dockerfile" ] && echo "$M/Dockerfile"; done)
+        git add $VERSION_FILES $(for M in $MODULES; do echo "$M/go.mod" "$M/go.sum"; done)
         git commit -m "chore(go): weekly dependency + builder bump for$CHANGED [skip ci]"
         git push origin "$CI_DEFAULT_BRANCH"
         echo "Dependency updates committed and pushed for:$CHANGED"
@@ -444,7 +450,6 @@ mirror-base-images:
       # Source → destination mirror table. Edit this list when bumping
       # base image versions in any Dockerfile across the repo.
       MIRRORS=(
-        "docker.io/library/golang:1.24-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.24-alpine"
         "docker.io/library/golang:1.26-alpine|ghcr.certdax.com/certdax/certdax/library/golang:1.26-alpine"
         "docker.io/library/node:24-alpine|ghcr.certdax.com/certdax/certdax/library/node:24-alpine"
         "docker.io/library/python:3.13-alpine|ghcr.certdax.com/certdax/certdax/library/python:3.13-alpine"
@@ -667,11 +672,10 @@ update-version-and-build:
       bump_chart_version helm/certdax/Chart.yaml
       bump_chart_version kubernetes-operator/helm/certdax-operator/Chart.yaml
 
-    # Update appVersion in the operator Helm chart
-    - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" kubernetes-operator/helm/certdax-operator/Chart.yaml
-
-    # Update appVersion in the main Helm chart
-    - yq e -i ".appVersion = \"${CI_COMMIT_TAG#v}\"" helm/certdax/Chart.yaml
+    # Track the release in versions.yaml (the single source of truth) and
+    # sync it into both charts' appVersion (the Helm default image tag).
+    - yq e -i ".certdax = \"${CI_COMMIT_TAG#v}\"" versions.yaml
+    - bash scripts/sync-versions.sh
 
     # Build and push all three images in parallel
     - |
@@ -783,7 +787,7 @@ update-version-and-build:
       } > build-image-refs.env
 
     # Commit updated version files back to default branch
-    - git add backend/Dockerfile backend/app/main.py kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
+    - git add $(bash scripts/sync-versions.sh --files) kubernetes-operator/helm/certdax-operator/Chart.yaml helm/certdax/Chart.yaml
     - |
       if git diff --staged --quiet; then
         echo "Files already set to ${CI_COMMIT_TAG}, skipping commit"
@@ -1063,7 +1067,7 @@ cve-scan:
         ACME_RETRY_REF="${ACME_SERVER_IMAGE}:${RETRY_SUFFIX}"
 
         echo "Refreshing upstream Alpine-related tags before retry build..."
-        docker pull docker.io/library/alpine:latest || true
+        docker pull docker.io/library/alpine:3.20 || true
         docker pull docker.io/library/nginx:alpine || true
         docker pull docker.io/library/node:24-alpine || true
 
