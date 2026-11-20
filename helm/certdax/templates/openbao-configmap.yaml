@@ -2,11 +2,9 @@
 {{- /* pebbledb storage, its migration and the declarative audit device need
 OpenBao 2.7. Refuse older pins instead of rolling out a server that cannot
 start (non-semver tags such as "latest" are not checked). */}}
-{{- range $img := list .Values.openbao.image .Values.openbao.init.image }}
-{{- $tag := $img.tag | toString }}
+{{- $tag := .Values.openbao.image.tag | toString }}
 {{- if and (regexMatch "^v?[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare "<2.7.0-0" $tag) }}
-{{- fail (printf "OpenBao %s is too old for this chart (needs >= 2.7.0: pebbledb storage, its file -> pebbledb migration and the declarative audit device). Set openbao.image.tag and openbao.init.image.tag to the chart default (versions.yaml) or remove them from your values." $tag) }}
-{{- end }}
+{{- fail (printf "OpenBao %s is too old for this chart (needs >= 2.7.0: pebbledb storage, its file -> pebbledb migration and the declarative audit device). Set openbao.image.tag to the chart default (versions.yaml) or remove it from your values." $tag) }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap

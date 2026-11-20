@@ -210,10 +210,8 @@ openbao:
   # stores the unseal/recovery keys in a Kubernetes Secret. Set
   # auto-unseal options here if you want to use a cloud KMS instead.
   init:
-    image:
-      repository: openbao/openbao
-      tag: "2.7.0"  # versions:openbao
-      pullPolicy: IfNotPresent
+    # The init Job runs in the backend image (backend.image) with a
+    # stdlib-only Python script; it has no image setting of its own.
     # Shamir split on first init, the same as docker-compose (5 shares,
     # threshold 3). Only applies to a new install; an initialised OpenBao
     # keeps its split until you rekey it.
